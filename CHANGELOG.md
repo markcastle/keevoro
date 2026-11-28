@@ -9,6 +9,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ### Changed
 
 - **Tiny pictures are backed up unless you choose otherwise.** Pictures under 300 px used to be set aside as probably not photos. They are now backed up like any other photo, as a small scan of an old print may be the only copy. If you would rather leave them out, as they are mostly thumbnails and icon-sized pictures, switch on "Leave out tiny pictures" in Settings, This backup. Any picture you kept or left out yourself stays as you chose, and app icons and other leftovers are still set aside.
+
+## [0.60.1] - 2026-11-28
+
+### Changed
+
+- **Comparing cloud storage looks like the rest of Keevoro.** "Compare providers", on the backup screen and in Help, now shows Keevoro's own list in place of Stratus's web page: the options that fit, cheapest first, with what each costs a month and a year, how much storage it is and what kind of thing it is, and the cheapest Keevoro can use marked. Change the size or the currency and the prices are fetched again. "Set this up" opens Keevoro's form for anything it can back up to. Prices still come from Stratus, fetched each time and never kept, and Stratus is told only the size and your currency. If the prices can't be fetched, Keevoro says why and offers Try again. Thanks to Adam Sparshott for the idea.
 - **The two choices on "Where the space goes" line up.** "By folder / By kind of file" and "Map / List" now sit on one row above the list, level with each other, where one sat above the other at opposite sides. Thanks to Adam Sparshott for the idea.
 - **"Where the space goes" opens as a short list.** It now opens as a list by kind of file, with the ring above it, so you see at a glance what takes the room. The map and the list by folder are each one press away, and Keevoro remembers which you chose. Thanks to Adam Sparshott for the idea.
 - **A calmer, clearer map.** The map of where the space goes is drawn as soft-cornered blocks with a little space between them instead of heavy outlines. Names are always easy to read, even over the stripes and dots, and a name that would not fit is left to the list rather than cut to a few letters. The key beneath it lines up in columns. Thanks to Adam Sparshott for the idea.
@@ -1009,7 +1015,8 @@ Posters and conversion use ffmpeg, which needs to be installed on the computer. 
 - **An index of every backup.** Each backup ends by writing one file that lists every album and photo, under a long random name that cannot be guessed, plus a `gallery.json` for the existing gallery site.
 - **Install in one line, update in one command.** A one-line installer for Windows, macOS and Linux, and `keevoro update` to move to the newest version. Every download is checked against the release's checksum before it is installed. Keevoro only contacts the internet for this when you ask it to.
 
-[Unreleased]: https://github.com/markcastle/keevoro/compare/v0.60.0...HEAD
+[Unreleased]: https://github.com/markcastle/keevoro/compare/v0.60.1...HEAD
+[0.60.1]: https://github.com/markcastle/keevoro/compare/v0.60.0...v0.60.1
 [0.60.0]: https://github.com/markcastle/keevoro/compare/v0.59.1...v0.60.0
 [0.59.1]: https://github.com/markcastle/keevoro/compare/v0.59.0...v0.59.1
 [0.59.0]: https://github.com/markcastle/keevoro/compare/v0.58.1...v0.59.0
