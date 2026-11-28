@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Changed
 
+- **Tiny pictures are backed up unless you choose otherwise.** Pictures under 300 px used to be set aside as probably not photos. They are now backed up like any other photo, as a small scan of an old print may be the only copy. If you would rather leave them out, as they are mostly thumbnails and icon-sized pictures, switch on "Leave out tiny pictures" in Settings, This backup. Any picture you kept or left out yourself stays as you chose, and app icons and other leftovers are still set aside.
 - **The two choices on "Where the space goes" line up.** "By folder / By kind of file" and "Map / List" now sit on one row above the list, level with each other, where one sat above the other at opposite sides. Thanks to Adam Sparshott for the idea.
 - **"Where the space goes" opens as a short list.** It now opens as a list by kind of file, with the ring above it, so you see at a glance what takes the room. The map and the list by folder are each one press away, and Keevoro remembers which you chose. Thanks to Adam Sparshott for the idea.
 - **A calmer, clearer map.** The map of where the space goes is drawn as soft-cornered blocks with a little space between them instead of heavy outlines. Names are always easy to read, even over the stripes and dots, and a name that would not fit is left to the list rather than cut to a few letters. The key beneath it lines up in columns. Thanks to Adam Sparshott for the idea.

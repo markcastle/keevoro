@@ -861,6 +861,24 @@ pub fn set_previews_wanted(shared: State<'_, Shared>, wanted: bool) -> Said<()> 
     Ok(())
 }
 
+/// Whether this backup leaves out tiny images as probably not photos.
+#[tauri::command]
+pub fn tiny_images_left_out(shared: State<'_, Shared>) -> Said<bool> {
+    backup(&shared)?.tiny_images_left_out().map_err(say)
+}
+
+/// Sets, for this backup, whether tiny images are left out.
+#[tauri::command]
+pub fn set_tiny_images_left_out(shared: State<'_, Shared>, left_out: bool) -> Said<()> {
+    backup(&shared)?.set_tiny_images_left_out(left_out).map_err(say)?;
+    shared.keevoro.log().say(if left_out {
+        "This backup will leave out tiny images as probably not photos"
+    } else {
+        "This backup will keep tiny images like any other photo"
+    });
+    Ok(())
+}
+
 /// Weighs what is waiting to be sent against where it is going, first
 /// looking at what is really at each destination unless that was done a
 /// moment ago, which across a network can take a moment, so it is done off

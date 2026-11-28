@@ -76,6 +76,7 @@ export const ROWS: RowInfo[] = [
   { id: 'backups', section: 'backup', title: 'Manage backups', words: 'rename remove delete open put back removed backups' },
   { id: 'wants', section: 'backup', title: 'What it backs up', words: 'photos videos other files only for kinds' },
   { id: 'previews', section: 'backup', title: 'Previews for a gallery', words: 'thumbnails renditions gallery originals only quicker small screen-sized still video' },
+  { id: 'tinyImages', section: 'backup', title: 'Leave out tiny pictures', words: 'tiny small little images thumbnails icon-sized icons 300 px pixels junk set aside skip' },
   { id: 'arrange', section: 'backup', title: 'How files are arranged', words: 'by date keep my folders organise organize structure layout year month scans from now on' },
   { id: 'schedule', section: 'byItself', title: 'Back up by itself', words: 'schedule automatic automatically timer daily weekly monthly every day night' },
   { id: 'notify', section: 'byItself', title: 'Tell me when a backup by itself finishes', words: 'notifications notices alerts messages tell' },

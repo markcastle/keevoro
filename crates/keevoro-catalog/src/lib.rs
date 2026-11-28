@@ -343,6 +343,10 @@ const LEFT_OUT_FOLDERS: &str = "left_out_folders";
 /// Missing means by date, and not chosen yet.
 const ARRANGE: &str = "arrange";
 
+/// Whether this backup leaves out tiny images, kept in its settings as
+/// `on` or `off`. Missing means they are not left out.
+pub(crate) const TINY_IMAGES: &str = "leave_out_tiny_images";
+
 /// The arrangement the places were last agreed under, so a backup knows
 /// when it has changed.
 const ARRANGED_AS: &str = "arranged_as";
@@ -1084,6 +1088,24 @@ impl Catalog {
         self.set_setting(ARRANGE, &serde_json::to_string(&arrange).map_err(damaged)?)
     }
 
+    /// Whether this backup leaves out tiny images (under
+    /// [`keevoro_core::junk::TINY_EDGE_PX`] on their longest side) as
+    /// probably not photos. Unless the person has said so, it does not.
+    pub fn tiny_images_left_out(&self) -> Result<bool> {
+        Ok(match self.setting(TINY_IMAGES)?.as_deref() {
+            Some("on") => true,
+            Some("off") => false,
+            _ => keevoro_core::TINY_IMAGES_LEFT_OUT_UNLESS_ASKED,
+        })
+    }
+
+    /// Remembers whether this backup leaves out tiny images. Only what is
+    /// offered changes: what was found, and every keep or skip the person
+    /// made, stay exactly as they were.
+    pub fn set_tiny_images_left_out(&self, left_out: bool) -> Result<()> {
+        self.set_setting(TINY_IMAGES, if left_out { "on" } else { "off" })
+    }
+
     /// A source's own arrangement; `None` when it follows the backup's.
     pub fn source_arrange(&self, source: i64) -> Result<Option<Arrange>> {
         match self.root_of(source)? {
@@ -1195,7 +1217,8 @@ impl Catalog {
         self.reports(true)
     }
 
-    /// As [`Catalog::load_reports`], with every album as it was found:
+    /// As [`Catalog::load_reports`], with every album as it was found, and
+    /// every file found tiny still marked so whatever the person chose:
     /// for what is written back with [`Catalog::save_scan`].
     pub fn load_reports_as_found(&self) -> Result<Vec<ScanReport>> {
         self.reports(false)
@@ -1203,6 +1226,7 @@ impl Catalog {
 
     fn reports(&self, arranged: bool) -> Result<Vec<ScanReport>> {
         let choices = self.choices()?;
+        let tiny_left_out = self.tiny_images_left_out()?;
         let mut sources = self
             .conn
             .prepare("SELECT id, root, other_files, name FROM sources ORDER BY id")?;
@@ -1235,6 +1259,16 @@ impl Catalog {
                             };
                             choices.offered_in(&facts, &root).is_ok()
                         });
+                        if arranged {
+                            // Being tiny is a reason only while the person
+                            // asks for it. Kept as found, so asking again
+                            // sets the same pictures aside.
+                            for item in &mut items {
+                                if item.junk.is_some_and(|r| !r.sets_aside(tiny_left_out)) {
+                                    item.junk = None;
+                                }
+                            }
+                        }
                         if arranged && choices.arrangement_in(&root) == Arrange::Folders {
                             for item in items.iter_mut().filter(|i| i.kind.is_media()) {
                                 item.folder = FolderHints {

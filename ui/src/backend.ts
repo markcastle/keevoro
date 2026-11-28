@@ -1330,6 +1330,9 @@ export interface Backend {
   /** Whether this backup also makes and sends previews for a gallery. */
   previewsWanted(): Promise<boolean>
   setPreviewsWanted(wanted: boolean): Promise<void>
+  /** Whether this backup leaves out tiny pictures (under 300 px) as probably not photos. Off unless the person asks. */
+  tinyImagesLeftOut(): Promise<boolean>
+  setTinyImagesLeftOut(leftOut: boolean): Promise<void>
   /** Shows a folder Keevoro has mentioned (a source, a destination) in the file manager. */
   openPlace(path: string): Promise<void>
   /** Shows the folder this backup sends to, when it sends to a folder. */
@@ -1558,6 +1561,8 @@ async function tauriBackend(): Promise<Backend> {
     room: () => invoke('room'),
     previewsWanted: () => invoke('previews_wanted'),
     setPreviewsWanted: (wanted) => invoke('set_previews_wanted', { wanted }),
+    tinyImagesLeftOut: () => invoke('tiny_images_left_out'),
+    setTinyImagesLeftOut: (leftOut) => invoke('set_tiny_images_left_out', { leftOut }),
     acceleration: () => invoke('acceleration'),
     setAcceleration: (on) => invoke('set_acceleration', { on }),
     agentAccess: () => invoke('agent_access'),

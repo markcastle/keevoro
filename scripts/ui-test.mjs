@@ -535,9 +535,33 @@ try {
   await page.getByRole('button', { name: '‹ Back' }).click()
 
   // What was set aside can be looked at, with the reason, and rescued.
+  // Tiny pictures are backed up like any photo unless the person asks, so
+  // only the icon is here at first.
   await page.getByRole('button', { name: /^Set aside/ }).click()
   await page.getByRole('heading', { name: 'Set aside', level: 1 }).waitFor()
+  await page.locator('.tiles .tile').first().waitFor()
+  assert.equal(await page.locator('.tiles .tile').count(), 1, 'tiny pictures are not set aside unless asked')
   assert.equal(await text('.tiles .tile .why'), 'Looks like app icons')
+  assert.match(await text('.photos .status'), /^These look like app pictures or leftovers, not memories\./)
+  await page.getByRole('button', { name: '‹ Back' }).click()
+  // Leaving them out is one switch in Settings, This backup, off unless asked.
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await page.getByRole('heading', { name: 'This backup', level: 2 }).waitFor()
+  const tinySwitch = page.getByRole('switch', { name: 'Leave out tiny pictures' })
+  assert.equal(await tinySwitch.getAttribute('aria-checked'), 'false', 'tiny pictures are kept unless asked')
+  assert.equal(
+    await tinySwitch.evaluate((el) => document.getElementById(el.getAttribute('aria-describedby')).textContent),
+    'Thumbnails and icon-sized pictures, under 300 px. Off, they are backed up like any photo.',
+  )
+  await tinySwitch.click()
+  assert.equal(await tinySwitch.getAttribute('aria-checked'), 'true', 'switched on')
+  await page.getByRole('button', { name: '‹ Back', exact: true }).click()
+  // Switched on, the tiny ones are set aside too, and the screen says so.
+  await page.getByRole('button', { name: /^Set aside/ }).click()
+  await page.getByRole('heading', { name: 'Set aside', level: 1 }).waitFor()
+  await page.locator('.tiles .tile').nth(2).waitFor()
+  assert.equal(await page.locator('.tiles .tile').count(), 3)
+  assert.match(await text('.photos .status'), /^These look like app pictures, leftovers or tiny pictures, not memories\./)
   await page.locator('.tiles .tile').last().getByRole('switch').click()
   assert.equal(await page.locator('.tiles .tile').count(), 2, 'a rescued picture leaves the list')
   await page.getByRole('button', { name: '‹ Back' }).click()

@@ -74,6 +74,47 @@ fn a_scan_comes_back_exactly_as_it_went_in() {
 }
 
 #[test]
+fn a_tiny_image_is_set_aside_only_while_the_person_asks_and_is_always_remembered_as_tiny() {
+    let mut c = Catalog::in_memory().unwrap();
+    let mut original = report("/media/dell");
+    let mut tiny = photo("/media/dell/Holidays/IMG_0048.jpg", "d");
+    tiny.junk = Some(JunkReason::TinyImage);
+    (tiny.width, tiny.height) = (Some(240), Some(180));
+    original.items.push(tiny);
+    c.save_scan("Dell", &original, 100).unwrap();
+    let junk_of = |reports: Vec<ScanReport>, name: &str| {
+        reports[0]
+            .items
+            .iter()
+            .find(|i| i.path.ends_with(name))
+            .and_then(|i| i.junk)
+    };
+
+    // Nobody has said, so it is offered like any photo.
+    assert!(!c.tiny_images_left_out().unwrap());
+    assert_eq!(junk_of(c.load_reports().unwrap(), "IMG_0048.jpg"), None);
+    assert_eq!(
+        junk_of(c.load_reports().unwrap(), "save.png"),
+        Some(JunkReason::AppIcons),
+        "an icon keeps its own rule"
+    );
+    // What was found still says it is tiny, so written back it stays so.
+    assert_eq!(
+        junk_of(c.load_reports_as_found().unwrap(), "IMG_0048.jpg"),
+        Some(JunkReason::TinyImage)
+    );
+
+    c.set_tiny_images_left_out(true).unwrap();
+    assert!(c.tiny_images_left_out().unwrap());
+    assert_eq!(
+        junk_of(c.load_reports().unwrap(), "IMG_0048.jpg"),
+        Some(JunkReason::TinyImage)
+    );
+    c.set_tiny_images_left_out(false).unwrap();
+    assert_eq!(junk_of(c.load_reports().unwrap(), "IMG_0048.jpg"), None);
+}
+
+#[test]
 fn sources_are_listed_with_their_friendly_names() {
     let mut c = Catalog::in_memory().unwrap();
     c.save_scan("Dad's old Dell", &report("/media/dell"), 100).unwrap();
@@ -928,7 +969,8 @@ fn raw_files_wrongly_set_aside_by_an_earlier_version_are_put_back() {
         c.conn.pragma_update(None, "user_version", 6).unwrap();
     }
     let c = Catalog::open(&file).unwrap();
-    for item in &c.load_reports().unwrap()[0].items {
+    // As found: whether a tiny one is left out is the person's say, later.
+    for item in &c.load_reports_as_found().unwrap()[0].items {
         let raw = item.path.extension().unwrap() == "DNG";
         assert_eq!(item.junk.is_none(), raw, "{}", item.path.display());
         assert_eq!(item.width.is_none(), raw, "{}", item.path.display());

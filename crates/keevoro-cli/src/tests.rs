@@ -179,8 +179,9 @@ fn card(dir: &Path) -> PathBuf {
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
         std::fs::write(p, jpeg(shade)).unwrap();
     }
-    let tiny = image::RgbImage::from_pixel(240, 180, image::Rgb([90, 90, 90]));
-    tiny.save(card.join("DCIM/1952.png")).unwrap();
+    // Set aside whatever the backup says about tiny images.
+    let icon = image::RgbImage::from_pixel(32, 32, image::Rgb([90, 90, 90]));
+    icon.save(card.join("DCIM/favicon.png")).unwrap();
     card
 }
 
@@ -376,8 +377,14 @@ fn a_first_backup_from_start_to_finish() {
     );
     let ran = at.keevoro(&["keep", "--photo", &first]);
     assert!(ran.out.starts_with("Keeping that one"), "{}", ran.out);
+    let ran = at.keevoro(&["tiny-images"]);
+    assert!(ran.out.contains("keeps tiny pictures"), "unless asked: {}", ran.out);
+    let ran = at.keevoro(&["tiny-images", "on"]);
+    assert!(ran.out.contains("leaves out tiny pictures"), "{}", ran.out);
+    let ran = at.keevoro(&["tiny-images", "off"]);
+    assert!(ran.out.contains("keeps tiny pictures"), "{}", ran.out);
     let ran = at.keevoro(&["set-aside"]);
-    assert!(ran.out.contains("1952.png"), "{}", ran.out);
+    assert!(ran.out.contains("favicon.png"), "an icon either way: {}", ran.out);
 
     let ran = at.keevoro(&["destinations", "add", "--folder", &text(&usb)]);
     assert_eq!(ran.code, Code::Worked, "{}", ran.err);
@@ -441,7 +448,7 @@ fn a_first_backup_from_start_to_finish() {
     let ran = at.keevoro(&["sources", "forget", "Card"]);
     assert_eq!(ran.code, Code::Worked, "{}", ran.err);
     assert!(
-        card.join("DCIM/1952.png").is_file(),
+        card.join("DCIM/favicon.png").is_file(),
         "nothing on the source was touched"
     );
 }
@@ -472,6 +479,7 @@ fn json_is_exactly_what_the_api_answers() {
         (vec!["rehearse"], Op::BackupRehearse, json!({})),
         (vec!["history"], Op::BackupHistory, json!({})),
         (vec!["previews"], Op::BackupPreviews, json!({})),
+        (vec!["tiny-images"], Op::BackupTinyImages, json!({})),
         (vec!["about"], Op::KeevoroAbout, Value::Null),
         (vec!["settings"], Op::KeevoroSettings, json!({})),
         (vec!["agents"], Op::AgentsAccess, json!({})),

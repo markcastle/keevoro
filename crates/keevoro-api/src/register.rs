@@ -278,6 +278,9 @@ register! {
     BackupPreviews = "backup.previews",
         "Whether previews are made, and switching that on or off",
         changes: OnlyWhenAsked, job: false, command_line: true, agents: Agents::Yes, implemented: true;
+    BackupTinyImages = "backup.tiny_images",
+        "Whether tiny pictures, under 300 px, are left out as probably not photos, and changing it",
+        changes: OnlyWhenAsked, job: false, command_line: true, agents: Agents::Yes, implemented: true;
 
     // Jobs
     JobsStatus = "jobs.status",
@@ -457,6 +460,7 @@ impl Op {
             Changes::Always => true,
             Changes::OnlyWhenAsked => match self {
                 Op::BackupPreviews => given("wanted"),
+                Op::BackupTinyImages => given("leftOut"),
                 Op::BackupWants | Op::SourcesWants => given("wants"),
                 Op::BackupArrange | Op::SourcesArrange => given("arrange"),
                 Op::SourcesOnArrival => given("on"),
@@ -493,7 +497,7 @@ impl Op {
         use crate::picture::PictureRequest;
         use crate::{
             CollectionRequest, HistoryRequest, IncludeTypeRequest, JobRequest, KeepCollectionRequest, KeepPhotoRequest,
-            LookAgainRequest, Nothing, PlaceRequest, PreviewsRequest, SourceRequest, StatusRequest,
+            LookAgainRequest, Nothing, PlaceRequest, PreviewsRequest, SourceRequest, StatusRequest, TinyImagesRequest,
         };
         match self {
             Op::BackupsStart => schema::<StartBackupRequest>(),
@@ -516,6 +520,7 @@ impl Op {
             Op::SourcesAddBucket => schema::<crate::bucket_sources::AddBucketRequest>(),
             Op::DestinationsRemove => schema::<Remove>(),
             Op::BackupPreviews => schema::<PreviewsRequest>(),
+            Op::BackupTinyImages => schema::<TinyImagesRequest>(),
             Op::JobsStatus => schema::<StatusRequest>(),
             Op::JobsFollow | Op::JobsStop | Op::JobsPause | Op::JobsCarryOn => schema::<JobRequest>(),
             Op::KeevoroLog => schema::<LogRequest>(),
@@ -750,8 +755,9 @@ impl Op {
             ),
             Op::SetAsideList => (
                 "list_set_aside",
-                "Lists pictures Keevoro set aside as probably not photos (screenshots, icons, tiny images), each with \
-                 the reason. Any of them can be kept after all with keep_photo. Changes nothing.",
+                "Lists pictures Keevoro set aside as probably not photos (icons, browser and game leftovers, and \
+                 tiny images when the backup leaves them out, see tiny_images), each with the reason. Any of them \
+                 can be kept after all with keep_photo. Changes nothing.",
             ),
             Op::DuplicatesList => (
                 "list_duplicates",
@@ -842,6 +848,14 @@ impl Op {
                 "set_previews",
                 "Says whether a backup also makes previews for a gallery, or sends the originals alone. Give wanted \
                  to change it; leave it out to only ask.",
+            ),
+            Op::BackupTinyImages => (
+                "tiny_images",
+                "Says whether a backup leaves out tiny pictures, under 300 pixels on their longest side, as \
+                 probably not photos (leftOut). They are not left out unless the person asks; they are then set \
+                 aside, listed by list_set_aside, and not backed up. Give leftOut to change it; leave it out to \
+                 only ask. A picture the person kept or left out themselves stays as they chose either way, and \
+                 nothing already backed up is touched. Icons, caches and game artwork are set aside as before.",
             ),
             Op::JobsStatus => (
                 "job_status",
@@ -1002,7 +1016,7 @@ mod tests {
 
     #[test]
     fn the_register_has_every_operation_in_the_plan() {
-        assert_eq!(Op::ALL.len(), 82);
+        assert_eq!(Op::ALL.len(), 83);
         // Each entry is the one for its own operation.
         for op in Op::ALL {
             assert_eq!(op.entry().op, *op);
@@ -1204,6 +1218,7 @@ mod tests {
         "backup_wants",
         "backup_arrange",
         "set_previews",
+        "tiny_images",
         "job_status",
         "pause_jobs",
         "carry_on",
@@ -1324,6 +1339,8 @@ mod tests {
         assert!(!Op::BackupPreviews.changes_with(&json!({})));
         assert!(!Op::BackupPreviews.changes_with(&json!({ "wanted": null })));
         assert!(Op::BackupPreviews.changes_with(&json!({ "wanted": false })));
+        assert!(!Op::BackupTinyImages.changes_with(&json!({})));
+        assert!(Op::BackupTinyImages.changes_with(&json!({ "leftOut": true })));
         assert!(!Op::KeevoroSettings.changes_with(&Value::Null));
         assert!(Op::KeevoroSettings.changes_with(&json!({ "ownCodecs": true })));
         assert!(!Op::AgentsAccess.changes_with(&json!({})));

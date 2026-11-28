@@ -1040,6 +1040,19 @@ pub static ROWS: &[Row] = &[
         show: show::previews,
     },
     Row {
+        words: &["tiny-images"],
+        ops: &[Op::BackupTinyImages],
+        about: Some(
+            "Whether this backup leaves out tiny pictures, under 300 px, as probably not photos. Give on or off to change it.",
+        ),
+        args: |c| c.arg(arg("left-out", "on or off")),
+        ask: |_, m, _| {
+            let left_out = text(m, "left-out").map(|w| on_off(&w)).transpose()?;
+            Ok((Op::BackupTinyImages, json!({ "leftOut": left_out })))
+        },
+        show: show::tiny_images,
+    },
+    Row {
         words: &["wants"],
         ops: &[Op::BackupWants],
         about: Some(

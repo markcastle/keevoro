@@ -3421,6 +3421,20 @@ function PhotosScreen(props: {
 }) {
   const { api, collection, onProblem } = props
   const [photos, setPhotos] = useState<PhotoChoice[] | null>(null)
+  // Whether tiny pictures are among those set aside: only when the backup leaves them out.
+  const [tinyLeftOut, setTinyLeftOut] = useState(false)
+
+  useEffect(() => {
+    if (collection) return
+    let current = true
+    api
+      .tinyImagesLeftOut()
+      .then((leftOut) => current && setTinyLeftOut(leftOut))
+      .catch(() => {})
+    return () => {
+      current = false
+    }
+  }, [api, collection])
 
   useEffect(() => {
     let current = true
@@ -3479,7 +3493,7 @@ function PhotosScreen(props: {
             ? photos
               ? `Keeping ${thousands(keeping)} of ${thousands(photos.length)}. Click a picture to see it larger. Double-click it, or click its tick, to leave it out or put it back.`
               : collection.summary
-            : 'These look like app pictures or leftovers, not memories. Click one to see it larger. Double-click it, or click its tick, to keep it after all.'}
+            : `These look like ${tinyLeftOut ? 'app pictures, leftovers or tiny pictures' : 'app pictures or leftovers'}, not memories. Click one to see it larger. Double-click it, or click its tick, to keep it after all.`}
         </p>
         {collection && photos && photos.length > 0 && (
           <p className="choices within">

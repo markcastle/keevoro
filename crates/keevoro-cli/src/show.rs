@@ -908,6 +908,21 @@ pub fn previews(io: &mut Io<'_>, _: &ArgMatches, wanted: &Value) -> Said_ {
     Ok(Code::Worked)
 }
 
+pub fn tiny_images(io: &mut Io<'_>, _: &ArgMatches, left_out: &Value) -> Said_ {
+    if left_out.as_bool().unwrap_or(false) {
+        writeln!(
+            io.out,
+            "This backup leaves out tiny pictures, under 300 px, as probably not photos. `keevoro set-aside` lists them."
+        )?;
+    } else {
+        writeln!(
+            io.out,
+            "This backup keeps tiny pictures, under 300 px, like any other photo."
+        )?;
+    }
+    Ok(Code::Worked)
+}
+
 fn job_in_words(job: &Value) -> String {
     let backup = job
         .get("backup")

@@ -1047,6 +1047,7 @@ pub(crate) mod tests {
         tiny.save(drive.join("Grandad/1952.png")).unwrap();
         let library = dir.path().join("library");
         let mut catalog = Catalog::open_in_library(&library).unwrap();
+        catalog.set_tiny_images_left_out(true).unwrap();
         scan_into(&mut catalog, &drive, None, &mut |_| {}).unwrap();
 
         assert_eq!(discover(&library, &catalog).unwrap().junk, 1);
@@ -1061,6 +1062,59 @@ pub(crate) mod tests {
         let d = discover(&library, &catalog).unwrap();
         assert_eq!((d.junk, d.photos), (0, 2), "it is back among the photos");
         assert_eq!(collection_photos(&library, &catalog, "Grandad").unwrap().len(), 2);
+    }
+
+    #[test]
+    fn tiny_images_are_kept_unless_asked_and_asking_never_overrules_what_the_person_chose() {
+        let dir = tempfile::tempdir().unwrap();
+        let drive = dir.path().join("drive");
+        fs::create_dir_all(drive.join("Grandad")).unwrap();
+        fs::write(drive.join("Grandad/portrait.jpg"), real_jpeg(30)).unwrap();
+        for (name, shade) in [("IMG_0048.png", 40), ("IMG_0049.png", 80), ("IMG_0050.png", 120)] {
+            let tiny = image::RgbImage::from_pixel(240, 180, image::Rgb([shade, shade, shade]));
+            tiny.save(drive.join("Grandad").join(name)).unwrap();
+        }
+        let library = dir.path().join("library");
+        let mut catalog = Catalog::open_in_library(&library).unwrap();
+        scan_into(&mut catalog, &drive, None, &mut |_| {}).unwrap();
+
+        // Nobody has asked, so tiny images are photos like any other.
+        let d = discover(&library, &catalog).unwrap();
+        assert_eq!((d.junk, d.photos), (0, 4), "{d:?}");
+        assert!(set_aside(&library, &catalog).unwrap().is_empty());
+        let photos = collection_photos(&library, &catalog, "Grandad").unwrap();
+        assert!(photos.iter().all(|p| p.kept && p.junk_reason.is_none()));
+        let id = |name: &str| photos.iter().find(|p| p.photo.name == name).unwrap().photo.id.clone();
+        // The person leaves one out by hand and keeps another by hand.
+        set_photo_kept(&catalog, &id("IMG_0049.png"), false).unwrap();
+        set_photo_kept(&catalog, &id("IMG_0050.png"), true).unwrap();
+
+        // Asked, the tiny one nobody chose about is set aside, and so is the
+        // one left out; the one kept by hand stays kept.
+        catalog.set_tiny_images_left_out(true).unwrap();
+        let aside = set_aside(&library, &catalog).unwrap();
+        let mut names: Vec<&str> = aside.iter().map(|p| p.photo.name.as_str()).collect();
+        names.sort_unstable();
+        assert_eq!(names, ["IMG_0048.png", "IMG_0049.png"]);
+        assert!(aside.iter().all(|p| !p.kept));
+        assert_eq!(aside[0].junk_reason.as_deref(), Some("Tiny images (under 300 px)"));
+
+        // Asked no longer, they come back, and each choice is as it was made.
+        catalog.set_tiny_images_left_out(false).unwrap();
+        assert!(set_aside(&library, &catalog).unwrap().is_empty());
+        let kept: Vec<(String, bool)> = collection_photos(&library, &catalog, "Grandad")
+            .unwrap()
+            .into_iter()
+            .map(|p| (p.photo.name, p.kept))
+            .collect();
+        for (name, keep) in [
+            ("portrait.jpg", true),
+            ("IMG_0048.png", true),
+            ("IMG_0049.png", false),
+            ("IMG_0050.png", true),
+        ] {
+            assert!(kept.contains(&(name.to_string(), keep)), "{name}: {kept:?}");
+        }
     }
 
     #[test]
