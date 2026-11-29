@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.64.0] - 2026-11-29
+
 ### Added
 
 - **Galleries on Cloudflare are ready to be offered.** Keevoro can now put a gallery of pictures you choose in front of a backup in Cloudflare R2, at an address on your own `workers.dev` name, without making your bucket public: visitors reach only the pictures you chose, by a link nobody can guess or with a password you share, and originals only if you allow downloads. Taking a gallery down removes it and never touches your backup. Nothing changes for you yet, as the screens to publish one come in a later version. [The guide](docs/gallery-cloudflare.md) says what it makes in your Cloudflare account and which permissions its API token needs.
@@ -1045,7 +1049,8 @@ Posters and conversion use ffmpeg, which needs to be installed on the computer. 
 - **An index of every backup.** Each backup ends by writing one file that lists every album and photo, under a long random name that cannot be guessed, plus a `gallery.json` for the existing gallery site.
 - **Install in one line, update in one command.** A one-line installer for Windows, macOS and Linux, and `keevoro update` to move to the newest version. Every download is checked against the release's checksum before it is installed. Keevoro only contacts the internet for this when you ask it to.
 
-[Unreleased]: https://github.com/markcastle/keevoro/compare/v0.63.0...HEAD
+[Unreleased]: https://github.com/markcastle/keevoro/compare/v0.64.0...HEAD
+[0.64.0]: https://github.com/markcastle/keevoro/compare/v0.63.0...v0.64.0
 [0.63.0]: https://github.com/markcastle/keevoro/compare/v0.62.0...v0.63.0
 [0.62.0]: https://github.com/markcastle/keevoro/compare/v0.61.0...v0.62.0
 [0.61.0]: https://github.com/markcastle/keevoro/compare/v0.60.2...v0.61.0
