@@ -117,12 +117,14 @@ Agreed in [docs/plugins.md](docs/plugins.md), built in its order of work, one pu
 - [x] Packs: the loader for data-only plugins, the template format, and the index format written down as a contract (the `template@1` contract in [docs/gallery-templates.md](docs/gallery-templates.md), and the first template, Plain)
 - [x] The Cloudflare gallery: the publisher component, the Worker it deploys, and one template, for anyone with the link and behind a shared password ([docs/gallery-cloudflare.md](docs/gallery-cloudflare.md)). Checked against Cloudflare's documentation; trying it on a real account is the checklist at the end of that page
 - [x] The operations for step 5 (5a): the Plain template and the Cloudflare gallery built into every Keevoro program and opened as plugins are, marked "Built in"; `plugins.list`, `gallery.templates`, `gallery.look`, `gallery.save_key`, `gallery.publish` (a job with progress and Stop), `gallery.status` and `gallery.take_down` in the register, the app, the command line and the agents' tools (publishing and taking down refused for agents unless a person allowed changes); the gallery made from the very index the backup wrote, with only what has previews in the bucket; what was published kept per backup in `galleries.json`; a gallery entry in About's "What leaves this computer"; and the demo backend's stand-ins (`ui/src/demoGallery.ts`)
-- [ ] The screens: a Plugins page and Publish a gallery with its choices and warnings, built on the operations above and tested against the demo. For the gallery, that means:
-  - [ ] The Cloudflare API token typed into Keevoro's own form (`saveGalleryKey`), with a link to which permissions it needs
-  - [ ] Choose collections and pictures, the look and its settings, who may see it (with a password typed twice) and whether originals may be downloaded, with the warning about what originals carry
-  - [ ] Publish with its steps and Stop (`onGallery`), the address to copy, Take down, and asking whether it is still up
-  - [ ] The cost warning from plugins.md, once before the first publish, and "12 new pictures are not in your gallery yet" after a backup
-  - [ ] Installing third-party plugins, with the install and consent screens
+- [x] The screens (5b): Settings, Plugins (each built-in plugin with its marks, what it may reach and its keys, with Forget) and Share a gallery, reached from the backup screen, its More menu and Help, built on the operations above and tested against the demo (`ui/src/gallery.tsx`, `ui/src/settings/plugins.tsx`). For the gallery:
+  - [x] The Cloudflare API token typed into a password box (`saveGalleryKey`), with how to make one, its two permissions, opening in place, and the box opened again with the reason when Cloudflare refuses it (`problemAbout`)
+  - [x] Choose collections, the look and its settings, who may see it (a password with Show, rather than typed twice) and whether originals may be downloaded, with what originals carry; pictures with no preview yet asked about only when chosen
+  - [x] Publish with its steps and Stop (`onGallery`), the address to copy, Publish changes, Take down asked once in place, and asking whether it is still up
+  - [x] The cost warning from plugins.md, once before the first publish, and "12 new pictures are not in your gallery yet" when a backup has added to a collection that is up
+- [ ] Choosing single pictures inside a collection for a gallery (the operations take them; the screen chooses whole collections)
+- [ ] Choosing your own workers.dev name from the screen when Cloudflare refuses the one Keevoro picked (the operations take `workersName`; the screen says what Cloudflare said and offers Try again)
+- [ ] Installing third-party plugins, with the install and consent screens
 - [ ] Try the Cloudflare gallery on a real account, as listed in docs/gallery-cloudflare.md, and fix what differs
 - [ ] The other shapes (a second public bucket, the backup made public) and named people with Cloudflare Access
 - [ ] Destinations as plugins, moving S3-compatible storage behind the same machinery
