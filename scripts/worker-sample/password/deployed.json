@@ -1,0 +1,139 @@
+{
+  "about": "Made by the gallery tests in crates/keevoro-api from what the Cloudflare gallery plugin uploaded. Run them with KEEVORO_WRITE_WORKER_SAMPLE=1 to write it again.",
+  "assets": {
+    "/Q7cWm2Lx9pTzR4vNa8bKe3/README.md": {
+      "from": "plugins/templates/plain/README.md",
+      "type": "text/markdown; charset=utf-8"
+    },
+    "/Q7cWm2Lx9pTzR4vNa8bKe3/gallery.json": {
+      "file": "assets/Q7cWm2Lx9pTzR4vNa8bKe3/gallery.json",
+      "type": "application/json"
+    },
+    "/Q7cWm2Lx9pTzR4vNa8bKe3/icon.svg": {
+      "from": "plugins/templates/plain/icon.svg",
+      "type": "image/svg+xml"
+    },
+    "/Q7cWm2Lx9pTzR4vNa8bKe3/index.html": {
+      "from": "plugins/templates/plain/index.html",
+      "type": "text/html; charset=utf-8"
+    },
+    "/Q7cWm2Lx9pTzR4vNa8bKe3/list/0.json": {
+      "file": "assets/Q7cWm2Lx9pTzR4vNa8bKe3/list/0.json",
+      "type": "application/json"
+    },
+    "/Q7cWm2Lx9pTzR4vNa8bKe3/plain.css": {
+      "from": "plugins/templates/plain/plain.css",
+      "type": "text/css; charset=utf-8"
+    },
+    "/Q7cWm2Lx9pTzR4vNa8bKe3/plain.js": {
+      "from": "plugins/templates/plain/plain.js",
+      "type": "text/javascript; charset=utf-8"
+    },
+    "/Q7cWm2Lx9pTzR4vNa8bKe3/preview.png": {
+      "from": "plugins/templates/plain/preview.png",
+      "type": "image/png"
+    },
+    "/_keevoro/routes/0.json": {
+      "file": "assets/_keevoro/routes/0.json",
+      "type": "application/json"
+    }
+  },
+  "bucket": "family-photos-backup",
+  "link": "Q7cWm2Lx9pTzR4vNa8bKe3",
+  "metadata": {
+    "assets": {
+      "config": {
+        "_headers": "/*\n  content-security-policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self'; font-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\n  x-content-type-options: nosniff\n  referrer-policy: no-referrer\n  permissions-policy: camera=(), microphone=(), geolocation=()\n  cross-origin-opener-policy: same-origin\n  cross-origin-resource-policy: same-origin\n",
+        "html_handling": "auto-trailing-slash",
+        "not_found_handling": "none",
+        "run_worker_first": true
+      },
+      "jwt": "completion-jwt"
+    },
+    "bindings": [
+      {
+        "name": "ASSETS",
+        "type": "assets"
+      },
+      {
+        "bucket_name": "family-photos-backup",
+        "name": "BACKUP",
+        "type": "r2_bucket"
+      },
+      {
+        "name": "GALLERY",
+        "text": "{\"link\":\"Q7cWm2Lx9pTzR4vNa8bKe3\",\"password\":true,\"shards\":1}",
+        "type": "plain_text"
+      },
+      {
+        "name": "PASSWORD",
+        "text": "pbkdf2-sha256$30000$bWFkZS11cC1zYWx0LTE2Yg$iBHiAdk-bjyVsNFHv0t1sc0PA1YWSMoD9Os7L6rEiLo",
+        "type": "secret_text"
+      },
+      {
+        "name": "COOKIE_KEY",
+        "text": "c2FtZS1rZXktZm9yLWV2ZXJ5LXRlc3QtcnVuLTMyYg",
+        "type": "secret_text"
+      }
+    ],
+    "compatibility_date": "2026-06-01",
+    "logpush": false,
+    "main_module": "gallery.js",
+    "observability": {
+      "enabled": false
+    },
+    "tags": [
+      "keevoro-gallery"
+    ]
+  },
+  "modules": {
+    "gallery.js": {
+      "from": "plugins/publishers/cloudflare-gallery/worker/gallery.js"
+    },
+    "headers.js": {
+      "file": "modules/headers.js"
+    },
+    "signin.js": {
+      "from": "plugins/publishers/cloudflare-gallery/worker/signin.js"
+    }
+  },
+  "password": "blue kettle garden",
+  "strangers": [
+    {
+      "key": "renditions/thumb/b7d1e40c5a9f6203.webp",
+      "path": "previews/thumb/b7d1e40c5a9f6203.webp"
+    },
+    {
+      "key": "renditions/display/b7d1e40c5a9f6203.webp",
+      "path": "previews/display/b7d1e40c5a9f6203.webp"
+    },
+    {
+      "key": "originals/Mum's card/IMG_0063.jpg",
+      "path": "originals/b7d1e40c5a9f6203/IMG_0063.jpg"
+    },
+    {
+      "key": "renditions/thumb/c3e5f70a1b2d4400.webp",
+      "path": "previews/thumb/c3e5f70a1b2d4400.webp"
+    },
+    {
+      "key": "renditions/display/c3e5f70a1b2d4400.webp",
+      "path": "previews/display/c3e5f70a1b2d4400.webp"
+    },
+    {
+      "key": "originals/Private/IMG_0070.jpg",
+      "path": "originals/c3e5f70a1b2d4400/IMG_0070.jpg"
+    },
+    {
+      "key": "renditions/thumb/c3e5f70a1b2d4401.webp",
+      "path": "previews/thumb/c3e5f70a1b2d4401.webp"
+    },
+    {
+      "key": "renditions/display/c3e5f70a1b2d4401.webp",
+      "path": "previews/display/c3e5f70a1b2d4401.webp"
+    },
+    {
+      "key": "originals/Private/IMG_0071.jpg",
+      "path": "originals/c3e5f70a1b2d4401/IMG_0071.jpg"
+    }
+  ]
+}

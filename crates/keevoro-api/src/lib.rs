@@ -38,6 +38,8 @@ pub mod destinations;
 pub mod error;
 pub mod file_kinds;
 pub mod for_agents;
+pub mod galleries;
+pub mod gallery;
 pub mod glance;
 pub mod inside;
 pub mod jobs;
@@ -48,6 +50,7 @@ pub mod manners;
 pub mod opening;
 pub mod picture;
 pub mod places;
+pub mod plugins;
 mod rates;
 pub mod register;
 pub mod removing;
@@ -332,6 +335,27 @@ fn read_with_keys<T: DeserializeOwned>(request: Value) -> Result<T> {
     read(request).map_err(|e| {
         let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
         destinations::without_keys(e, &keys)
+    })
+}
+
+/// Reads a request that may carry a secret in one of `fields` (a token, a
+/// password). If it cannot be read, the secret is taken out of the reason
+/// before it is said.
+fn read_hiding<T: DeserializeOwned>(request: Value, fields: &[&str]) -> Result<T> {
+    let secrets: Vec<String> = fields
+        .iter()
+        .filter_map(|field| request.get(*field))
+        .map(|value| match value {
+            Value::String(text) => text.clone(),
+            other => other.to_string(),
+        })
+        .filter(|text| !text.trim().is_empty())
+        .collect();
+    read(request).map_err(|mut e| {
+        for secret in &secrets {
+            e.message = e.message.replace(secret.as_str(), "[hidden]");
+        }
+        e
     })
 }
 
@@ -756,6 +780,38 @@ pub fn call(keevoro: &Keevoro, op: Op, backup: Option<&str>, request: Value) -> 
         Op::BackupPutRightPlan => {
             read::<Nothing>(request)?;
             answer(open()?.put_right_plan()?)
+        }
+        Op::PluginsList => {
+            read::<Nothing>(request)?;
+            answer(crate::plugins::list(
+                &keevoro.data,
+                keevoro.secrets(),
+                Some(keevoro.log()),
+            ))
+        }
+        Op::GalleryTemplates => {
+            read::<Nothing>(request)?;
+            answer(keevoro.gallery_templates())
+        }
+        Op::GalleryLook => {
+            read::<Nothing>(request)?;
+            answer(keevoro.gallery_look(&named()?)?)
+        }
+        Op::GallerySaveKey => {
+            let r: galleries::SaveGalleryKeyRequest = read_hiding(request, &["token"])?;
+            answer(keevoro.save_gallery_key(&r)?)
+        }
+        Op::GalleryPublish => {
+            let r: galleries::PublishGalleryRequest = read_hiding(request, &["password"])?;
+            answer(keevoro.publish_gallery(&named()?, r, None)?)
+        }
+        Op::GalleryStatus => {
+            read::<Nothing>(request)?;
+            answer(keevoro.gallery_status(&named()?)?)
+        }
+        Op::GalleryTakeDown => {
+            read::<Nothing>(request)?;
+            answer(keevoro.take_down_gallery(&named()?)?)
         }
         Op::JobsStatus => {
             let r: StatusRequest = read(request)?;

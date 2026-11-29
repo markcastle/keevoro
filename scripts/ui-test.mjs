@@ -1170,6 +1170,10 @@ try {
     await page.locator('#setting-privacy').innerText(),
     /^Your photos go only where you send them\s+You need no Keevoro account\..*If you choose to compare cloud storage providers, in Help or on the backup screen, it fetches prices from Stratus.*tells it only the size and your currency\. A report of a problem or an idea goes to Keevoro’s maker only when you send one, and you see exactly what it holds first\./s,
   )
+  assert.match(
+    await page.locator('#setting-privacy').innerText(),
+    /If you publish a gallery of a backup in Cloudflare R2, Keevoro sends Cloudflare \(api\.cloudflare\.com\) the gallery’s pages.*Your pictures are not sent again.*only when you press Publish/s,
+  )
   assert.match(await text('.kv-settings'), /voro, an old Swedish word meaning “were”/)
   assert.match(await text('.kv-settings'), /Copyright 2026 Mark Castle\..*Functional Source License \(FSL-1\.1-MIT\)/s)
   // Who makes it, and who helped.

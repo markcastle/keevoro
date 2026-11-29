@@ -1469,3 +1469,128 @@ fn tiny_images_0_37_1_set_aside_are_kept_after_updating_and_every_keep_or_skip_a
     assert_eq!(set_aside(&keevoro), ["favicon.jpg"]);
     assert_eq!(choices(), before);
 }
+
+#[test]
+fn keevoro_0_37_1_left_has_no_gallery_and_looking_for_one_changes_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let (keevoro, places) = as_0_37_1_left_it(dir.path());
+    let settings = places.folders.config.join("settings.json");
+    let before = std::fs::read(&settings).unwrap();
+    let catalog = places
+        .folders
+        .data
+        .join("backups/backup-1")
+        .join(keevoro_catalog::CATALOG_PATH);
+    // Opened once as any look at the backup opens it, which brings it up
+    // to date; asking about a gallery then writes nothing to it.
+    ask(&keevoro, Op::FoundSummary, Some("Family photos"), Value::Null);
+    let catalog_before = std::fs::read(&catalog).unwrap();
+
+    let look = ask(&keevoro, Op::GalleryLook, Some("Family photos"), json!({}));
+    assert!(look.get("published").is_none(), "no gallery: {look}");
+    // It went to R2 as well as a folder in 0.37.1, so a gallery can show it,
+    // from that bucket, with nothing asked again.
+    assert_eq!(look["suits"], true, "{look}");
+    assert_eq!(look["destination"], "the Cloudflare R2 bucket family-photos");
+    assert_eq!(look["tokenSaved"], false);
+    let status = ask(&keevoro, Op::GalleryStatus, Some("Family photos"), json!({}));
+    assert_eq!(status["live"], false);
+    let plugins = ask(&keevoro, Op::PluginsList, None, json!({}));
+    assert_eq!(plugins.as_array().unwrap().len(), 2);
+
+    // Nothing of the person's was written to by asking.
+    assert_eq!(std::fs::read(&settings).unwrap(), before);
+    assert_eq!(std::fs::read(&catalog).unwrap(), catalog_before);
+    assert!(!places.folders.data.join("galleries.json").exists());
+    // The rest is as 0.37.1 left it.
+    assert_eq!(
+        names(&ask(&keevoro, Op::BackupsList, None, Value::Null)),
+        ["Family photos", "Holiday videos"]
+    );
+}
+
+#[test]
+fn galleries_kept_before_records_and_records_kept_now_read_back_and_leave_the_rest_alone() {
+    use keevoro_api::gallery::links::{ChosenCollection, KeptWho, Published};
+    let dir = tempfile::tempdir().unwrap();
+    let (keevoro, places) = as_0_37_1_left_it(dir.path());
+    let family = Some("Family photos");
+    // The list of galleries as it was first written, with links alone.
+    let kept = places.folders.data.join("galleries.json");
+    std::fs::write(
+        &kept,
+        r#"{"format": 1, "links": {"family-photos": "Q7cWm2Lx9pTzR4vNa8bKe3"}}"#,
+    )
+    .unwrap();
+    let look = ask(&keevoro, Op::GalleryLook, family, json!({}));
+    assert!(look.get("published").is_none(), "{look}");
+    let links = keevoro_api::gallery::GalleryLinks::new(&places.folders.data);
+    assert_eq!(links.link_for("family-photos").unwrap(), "Q7cWm2Lx9pTzR4vNa8bKe3");
+
+    // What this version keeps when a gallery is published, read back.
+    let record = Published {
+        gallery: "family-photos".into(),
+        title: "Family photos".into(),
+        template: "com.keevoro.template.plain".into(),
+        template_settings: [("accent".to_string(), json!("Green"))].into(),
+        chosen: vec![ChosenCollection {
+            collection: "holidays-cornwall".into(),
+            pictures: Some(vec!["9f2c4be1a07d3300".into()]),
+        }],
+        who: KeptWho::Password {
+            scrambled: "pbkdf2-sha256$30000$bWFkZS11cC1zYWx0LTE2Yg$c2NyYW1ibGVkLWZvcm0tb2YtYS1wYXNzd29yZA".into(),
+        },
+        originals: false,
+        account: "0123456789abcdef0123456789abcdef".into(),
+        bucket: "family-photos-backup".into(),
+        workers_name: None,
+        address: Some("https://keevoro-family-photos.family-example.workers.dev/Q7cWm2Lx9pTzR4vNa8bKe3/".into()),
+        published_at: Some(1_795_946_400),
+        taken_down_at: None,
+        shown: 1,
+    };
+    links.keep("backup-1", &record).unwrap();
+    assert_eq!(
+        links.link_for("family-photos").unwrap(),
+        "Q7cWm2Lx9pTzR4vNa8bKe3",
+        "the link stays"
+    );
+    let look = ask(&keevoro, Op::GalleryLook, family, json!({}));
+    let published = &look["published"];
+    assert_eq!(published["live"], true, "{look}");
+    assert_eq!(published["who"], "password");
+    assert_eq!(published["chosen"][0]["pictures"][0], "9f2c4be1a07d3300");
+    assert_eq!(
+        published["said"],
+        "1 collection, 1 picture, visible to anyone with the link and the password."
+    );
+    assert!(
+        !look.to_string().contains("pbkdf2"),
+        "the scrambled form is never given out"
+    );
+    // The other backup has none.
+    let other = ask(&keevoro, Op::GalleryLook, Some("Holiday videos"), json!({}));
+    assert!(other.get("published").is_none());
+
+    // A backup with a gallery backs up as before, and on another computer,
+    // opened from its notes, it simply has no gallery: galleries stay with
+    // the computer that published them.
+    std::fs::create_dir_all(&places.usb).unwrap();
+    let job = ask(&keevoro, Op::BackupRun, family, Value::Null);
+    keevoro.wait(serde_json::from_value(job["id"].clone()).unwrap());
+    keevoro.wait_for_jobs();
+    let notes = std::fs::read(places.usb.join(keevoro_engine::notes::NOTES)).unwrap();
+    let written = keevoro_engine::notes::decode(&notes).unwrap();
+    assert_eq!(written.about.name, "Family photos");
+    let other = Keevoro::open(&Folders::under(&dir.path().join("new computer")))
+        .with_secrets(KeysInMemory::default())
+        .with_environment(|_| None);
+    let place = json!({ "kind": "folder", "place": places.usb.display().to_string() });
+    let opened = ask(&other, Op::BackupsOpenFrom, None, place);
+    let look = ask(&other, Op::GalleryLook, opened["name"].as_str(), json!({}));
+    assert!(look.get("published").is_none(), "{look}");
+    assert_eq!(
+        ask(&other, Op::GalleryStatus, opened["name"].as_str(), json!({}))["live"],
+        false
+    );
+}

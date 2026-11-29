@@ -59,7 +59,7 @@ pub fn record(source: &str, wasm: &str, tools: &str) -> String {
     )
 }
 
-fn tool(root: &Path, program: &str, args: &[&str]) -> Result<String> {
+pub(crate) fn tool(root: &Path, program: &str, args: &[&str]) -> Result<String> {
     let out = Command::new(program)
         .args(args)
         .current_dir(root)
@@ -79,20 +79,27 @@ fn tool(root: &Path, program: &str, args: &[&str]) -> Result<String> {
     Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
-/// Builds the plugin, makes it a component, strips it and records it.
-pub fn build(root: &Path) -> Result<()> {
+/// Builds a guest crate for [`TARGET`] in its own target folder, makes the
+/// result a component, strips it to `out` and checks it. Answers which
+/// tools made it, for the record. The target folder is removed after, as
+/// it is only ever needed to make this one file.
+pub(crate) fn build_component(
+    root: &Path,
+    manifest: &Path,
+    core_name: &str,
+    target_dir: &Path,
+    out: &Path,
+) -> Result<String> {
     let installed = tool(root, "rustup", &["target", "list", "--installed"])?;
     if !installed.lines().any(|l| l.trim() == TARGET) {
-        bail!("The test plugin is built for {TARGET}. Add it with `rustup target add {TARGET}`.");
+        bail!("Plugins are built for {TARGET}. Add it with `rustup target add {TARGET}`.");
     }
     let wasm_tools = tool(root, "wasm-tools", &["--version"])?;
     let rustc = tool(root, "rustc", &["--version"])?;
-    let target_dir = root.join("target").join("test-plugin");
-    let manifest = root.join(CRATE).join("test-plugin").join("Cargo.toml");
     let status = Command::new("cargo")
         .args(["build", "--release", "--target", TARGET, "--manifest-path"])
-        .arg(&manifest)
-        .env("CARGO_TARGET_DIR", &target_dir)
+        .arg(manifest)
+        .env("CARGO_TARGET_DIR", target_dir)
         // `cargo xtask` runs inside Cargo, which sets these for the
         // workspace; the plugin is a workspace of its own.
         .env_remove("RUSTFLAGS")
@@ -101,14 +108,10 @@ pub fn build(root: &Path) -> Result<()> {
         .status()
         .context("Couldn't run cargo")?;
     if !status.success() {
-        bail!("The test plugin didn't build.");
+        bail!("The plugin didn't build.");
     }
-    let core = target_dir
-        .join(TARGET)
-        .join("release")
-        .join("keevoro_test_publisher.wasm");
+    let core = target_dir.join(TARGET).join("release").join(core_name);
     let component = target_dir.join("component.wasm");
-    let out = root.join(CRATE).join(WASM);
     let text = |p: &Path| p.to_string_lossy().into_owned();
     tool(
         root,
@@ -118,13 +121,23 @@ pub fn build(root: &Path) -> Result<()> {
     tool(
         root,
         "wasm-tools",
-        &["strip", "--all", &text(&component), "-o", &text(&out)],
+        &["strip", "--all", &text(&component), "-o", &text(out)],
     )?;
-    tool(root, "wasm-tools", &["validate", &text(&out)])?;
+    tool(root, "wasm-tools", &["validate", &text(out)])?;
+    let _ = std::fs::remove_dir_all(target_dir);
+    Ok(format!("{rustc}, {wasm_tools}"))
+}
+
+/// Builds the plugin, makes it a component, strips it and records it.
+pub fn build(root: &Path) -> Result<()> {
+    let target_dir = root.join("target").join("test-plugin");
+    let manifest = root.join(CRATE).join("test-plugin").join("Cargo.toml");
+    let out = root.join(CRATE).join(WASM);
+    let tools = build_component(root, &manifest, "keevoro_test_publisher.wasm", &target_dir, &out)?;
     let wasm = blake3::hash(&std::fs::read(&out).context("Couldn't read the built plugin")?);
     std::fs::write(
         root.join(CRATE).join(RECORD),
-        record(&source_hash(root)?, &wasm.to_hex(), &format!("{rustc}, {wasm_tools}")),
+        record(&source_hash(root)?, &wasm.to_hex(), &tools),
     )
     .context("Couldn't write the record")?;
     Ok(())

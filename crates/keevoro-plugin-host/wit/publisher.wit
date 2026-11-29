@@ -10,7 +10,11 @@
 /// A plugin built for this file says `interface = "publisher@1"` in its
 /// manifest. Changes that would break a plugin built for version 1 make a
 /// version 2; version 1 stays as it is.
-package keevoro:publisher@1.0.0;
+///
+/// 1.1 added `site`, the gallery's own files and what it may hand over
+/// from the backup. A plugin built for 1.0 runs unchanged: it simply does
+/// not ask for them.
+package keevoro:publisher@1.1.0;
 
 /// What Keevoro tells a publisher about one job.
 interface types {
@@ -215,6 +219,48 @@ interface template {
     read: func(path: string) -> result<list<u8>, string>;
 }
 
+/// What Keevoro made for this job from the backup's index, read-only.
+/// Added in 1.1.
+///
+/// A gallery's template does not read the backup's index: it reads a list
+/// holding only what was chosen (`gallery.json` and its parts), which
+/// Keevoro makes and gives here. `routes` says which addresses the site may
+/// answer from the backup, and with which file, so a plugin never has to
+/// work out where anything is kept.
+interface site {
+    use types.{stored};
+
+    /// One address the site may answer from the backup.
+    record route {
+        /// Relative to `gallery.json`, as its `paths` give it, such as
+        /// `previews/thumb/9f2c4be1a07d33e8.webp`.
+        path: string,
+        /// The file in the backup behind it. Its size is 0 when Keevoro
+        /// does not know it, as for previews today.
+        stored: stored,
+        /// True for an original, which carries where and when a picture
+        /// was taken and should be handed over as a download. Only ever
+        /// given when the person allowed downloads.
+        original: bool,
+        /// The name to save an original as, such as `IMG_0048.jpg`.
+        /// Empty for a preview.
+        name: string,
+    }
+
+    /// The unguessable part of the gallery's address, made by Keevoro from
+    /// at least 128 random bits and kept with the gallery, so republishing
+    /// never changes the link. Letters and digits only.
+    link: func() -> string;
+    /// The gallery's own files, such as `gallery.json` and `list/0.json`,
+    /// with `/` between folders. They go beside the template's files.
+    files: func() -> list<string>;
+    /// One of them, by a path from `files`.
+    read: func(path: string) -> result<list<u8>, string>;
+    /// Every address the site may answer from the backup. Anything not
+    /// here must not be handed over.
+    routes: func() -> list<route>;
+}
+
 /// The time.
 interface clock {
     record datetime {
@@ -242,6 +288,7 @@ world publisher {
     import log;
     import progress;
     import template;
+    import site;
     import clock;
     import random;
 

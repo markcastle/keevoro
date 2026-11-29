@@ -19,6 +19,7 @@ keevoro-frame = { path = "crates/keevoro-frame" }
 keevoro-index = { path = "crates/keevoro-index" }
 keevoro-mcp = { path = "crates/keevoro-mcp" }
 keevoro-plugin = { path = "crates/keevoro-plugin" }
+keevoro-plugin-host = { path = "crates/keevoro-plugin-host" }
 keevoro-media = { path = "crates/keevoro-media" }
 keevoro-publish = { path = "crates/keevoro-publish" }
 keevoro-scan = { path = "crates/keevoro-scan" }
@@ -45,6 +46,9 @@ fs4 = "1"
 # through the image crates.
 flate2 = "1"
 getrandom = "0.3"
+# Scrambles a gallery's shared password (PBKDF2 over HMAC-SHA-256):
+# already in the tree, with the SHA-2 the updater uses.
+hmac = "0.13"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "bmp", "tiff", "webp"] }
 imagesize = "0.14"
 infer = "0.19"

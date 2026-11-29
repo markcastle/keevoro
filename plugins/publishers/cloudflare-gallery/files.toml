@@ -1,0 +1,59 @@
+# Every file in this plugin, with its size in bytes and its BLAKE3 hash.
+# Made by `keevoro plugin pack`. Keevoro refuses the plugin if any file
+# is missing, added or changed.
+format = 1
+
+[[file]]
+path = "Cargo.lock"
+size = 11099
+blake3 = "7b8093f0e18132b64242d9fc02e564ed0ad809176559e5a6f4e62367d5a4d78e"
+
+[[file]]
+path = "Cargo.toml"
+size = 1176
+blake3 = "eadae3f51ede0c56c72d963e09f4e22836caddf06165d72a001c3844c5aa3dca"
+
+[[file]]
+path = "README.md"
+size = 659
+blake3 = "ed39725d127d0e1b3b0b39f52c25633787d919ac5e89bf20daa10f8c320780a5"
+
+[[file]]
+path = "built.toml"
+size = 354
+blake3 = "05f541bb263160fd8239fffe2a8799f5847f363f70b65c941b8281a42420383f"
+
+[[file]]
+path = "plugin.wasm"
+size = 177179
+blake3 = "00b3e20795e9224808c5c86cf657c076dd0f0e28f0bd48d94ec52cd35d4ec26e"
+
+[[file]]
+path = "src/api.rs"
+size = 8642
+blake3 = "61b95daf76a4180ec2909b7c1cde4379794630f4649a4354da3c11bee7746863"
+
+[[file]]
+path = "src/files.rs"
+size = 9121
+blake3 = "e9852a1d31e716f3a313c8f6d0168ef542ba21adc9c09dc6b401b4cdddf2f201"
+
+[[file]]
+path = "src/headers.rs"
+size = 1779
+blake3 = "ae1ea94459f8a6ee4dd7a5855f0cd4723e82528aa2f0b576d936d7d471fc91c2"
+
+[[file]]
+path = "src/lib.rs"
+size = 20767
+blake3 = "182038870d82765b9702334e9d2fa6ae880a8ae545ef1133c59158810a40c7b7"
+
+[[file]]
+path = "worker/gallery.js"
+size = 13542
+blake3 = "5b9f4af5c16a15d25bccbe2b5c4a5561eaab3af660a195bf3d74ce667b38befe"
+
+[[file]]
+path = "worker/signin.js"
+size = 3538
+blake3 = "d0a30c12e5b16391b955adc20947fd2dd23c8b8538b456d6504aa7214841c25e"

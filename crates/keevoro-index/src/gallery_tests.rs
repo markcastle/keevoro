@@ -570,3 +570,21 @@ fn check_properties(
         }
     }
 }
+
+#[test]
+fn only_photos_and_videos_with_their_small_picture_can_be_shown() {
+    let mut photo = item("9f2c4be1a07d3300", "originals/IMG_0048.jpg", MediaKind::Photo, None);
+    let mut video = item("9f2c4be1a07d3301", "originals/MVI_0050.MOV", MediaKind::Video, None);
+    let other = item("9f2c4be1a07d3302", "originals/notes.txt", MediaKind::Other, None);
+    let index = build_index("../", 0, &[], vec![photo.clone(), video.clone(), other]);
+    assert!(shows_in_a_gallery(&index.items["9f2c4be1a07d3300"]));
+    assert!(shows_in_a_gallery(&index.items["9f2c4be1a07d3301"]));
+    assert!(!shows_in_a_gallery(&index.items["9f2c4be1a07d3302"]), "not a picture");
+    // A screen-sized picture alone, or a playable video without its still,
+    // is not enough: the grid shows the small one.
+    photo.renditions = vec![Rendition::Display];
+    video.renditions = vec![Rendition::Video];
+    let index = build_index("../", 0, &[], vec![photo, video]);
+    assert!(!shows_in_a_gallery(&index.items["9f2c4be1a07d3300"]));
+    assert!(!shows_in_a_gallery(&index.items["9f2c4be1a07d3301"]));
+}

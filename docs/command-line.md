@@ -487,6 +487,32 @@ A collection is named by its whole name, such as "Holidays / Cornwall", or by it
 
 `look`, `survey`, `run`, `check` and `repair` each take `--detach`.
 
+### Galleries
+
+New, and not yet tried widely: a gallery shows pictures you choose from a backup in Cloudflare R2, at an address on your Cloudflare account's free `workers.dev` name, with your bucket kept private. Nothing is published until you say so, nothing is shown unless you choose it, and taking it down never touches your backup. What it makes in your Cloudflare account, and the permissions its token needs, are in [the guide](gallery-cloudflare.md).
+
+```sh
+keevoro gallery
+keevoro gallery key
+keevoro gallery publish --collection holidays-spain-2009 --password
+```
+
+`keevoro gallery` says what a gallery of this backup could show: each collection in the bucket, how many of its pictures can be shown, and how many have no previews there yet, with what to do about it. A gallery needs a backup to Cloudflare R2, with previews switched on (`keevoro previews on`), and it uses that destination's account and bucket, so you never type them again. The first time, it also says what a gallery may cost you (usually nothing).
+
+`keevoro gallery key` keeps your Cloudflare API token in this computer's keychain. It is a different key from the R2 keys, because it needs different permissions. Paste it when asked; it is not shown, and it is never shown, written down or logged afterwards.
+
+`keevoro gallery publish` follows the publishing step by step, and ends with the gallery's address. Stop it with Ctrl-C after the step in hand. Publishing runs only in the program that started it, so `keevoro stop` from another window does not reach it, and the app does not show it either. `--detach` runs it in the background, where nothing can stop it, and can't be given with `--password`, which would have nowhere to be asked. If some pictures you chose have no previews in the bucket yet, it stops before anything is sent and says how many; back up again, or add `--leave-out-unready` to publish the rest. Publishing again with nothing given puts up the same gallery, with your latest pictures, at the same address.
+
+| Command | What it does |
+| --- | --- |
+| `keevoro plugins` | The plugins Keevoro has: for now the two built in, the Plain look and the Cloudflare gallery. Each with whether it runs in Keevoro's sandbox, the only internet addresses it may reach, and the keys it asks for, with whether you have given each. A key is never shown. |
+| `keevoro gallery` | What a gallery of this backup could show, what isn't ready and why, what it may cost, and the gallery it has, if any. |
+| `keevoro gallery templates` | The looks a gallery can have, each with the settings `--setting` takes. |
+| `keevoro gallery key` | Keeps your Cloudflare API token, read from standard input or asked for without being shown. `--forget` forgets it. |
+| `keevoro gallery publish` | Publishes this backup's gallery, or updates it. `--collection ID` (more than once for several) chooses what is shown, by the id `keevoro gallery` gives or the collection's name; `--title`, `--template` and `--setting accent=Green` its look; `--password` asks visitors for a shared password, read from standard input or asked for without being shown, and `--link` lets anyone with the address in; `--originals on` lets visitors download originals, which include where and when each picture was taken if the camera recorded it; `--workers-name NAME` gives your account a `workers.dev` name, only if it has none yet. Anything not given is as it was last published. |
+| `keevoro gallery status` | Asks Cloudflare whether the gallery is still up. |
+| `keevoro gallery take-down` | Takes the gallery off the internet. Your backup is not touched, and your choices are kept for publishing again. |
+
 ### Jobs
 
 | Command | What it does |

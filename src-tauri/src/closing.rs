@@ -59,6 +59,7 @@ pub enum InHand {
     BackUp,
     Check,
     Look,
+    Publish,
     Survey,
 }
 
@@ -72,6 +73,7 @@ impl InHand {
                 JobKind::BackUp => Some(Self::BackUp),
                 JobKind::Check => Some(Self::Check),
                 JobKind::Look | JobKind::LookAgain => Some(Self::Look),
+                JobKind::Publish => Some(Self::Publish),
                 JobKind::Survey => Some(Self::Survey),
                 JobKind::Duplicates => None,
             })
@@ -85,6 +87,10 @@ impl InHand {
             Self::Check => "Keevoro is checking a backup. Stop it after the file in hand and quit? Nothing is lost.",
             Self::Look => {
                 "Keevoro is looking through a source. Stop it and quit? Nothing is lost, and it can look again later."
+            }
+            Self::Publish => {
+                "Keevoro is publishing a gallery. Stop it after the step in hand and quit? Your backup is not touched, \
+                 and you can publish again later."
             }
             Self::Survey => "Keevoro is finding where your photos are. Stop it and quit? Nothing is lost.",
         }

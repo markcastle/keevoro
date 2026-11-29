@@ -162,6 +162,45 @@ impl Template for FakeTemplate {
     }
 }
 
+struct FakeSite;
+
+impl Site for FakeSite {
+    fn link(&self) -> String {
+        "Q7cWm2Lx9pTzR4vNa8bKe3".into()
+    }
+    fn files(&self) -> Vec<String> {
+        vec!["gallery.json".into(), "list/0.json".into()]
+    }
+    fn read(&self, path: &str, _most_bytes: usize) -> Result<Vec<u8>, String> {
+        match path {
+            "gallery.json" => Ok(b"{\"contract\":\"template@1\"}".to_vec()),
+            "list/0.json" => Ok(b"{}".to_vec()),
+            _ => Err("not there".into()),
+        }
+    }
+    fn routes(&self) -> Vec<Route> {
+        let stored = |key: &str| Stored {
+            key: key.into(),
+            size: 48_210,
+            content_type: "image/webp".into(),
+        };
+        vec![
+            Route {
+                path: "previews/thumb/9f2c4be1a07d33e8.webp".into(),
+                stored: stored("renditions/thumb/9f2c4be1a07d33e8.webp"),
+                original: false,
+                name: String::new(),
+            },
+            Route {
+                path: "originals/9f2c4be1a07d33e8/IMG_0048.jpg".into(),
+                stored: stored("originals/Holidays/IMG_0048.jpg"),
+                original: true,
+                name: "IMG_0048.jpg".into(),
+            },
+        ]
+    }
+}
+
 /// The fakes, kept so a test can look at what each was asked.
 struct World {
     network: Arc<FakeNetwork>,
@@ -216,6 +255,7 @@ impl World {
             log: self.log.clone(),
             progress: self.progress.clone(),
             template: self.template.clone(),
+            site: Arc::new(FakeSite),
         }
     }
 
@@ -321,6 +361,47 @@ fn the_checked_in_test_plugin_is_the_one_its_source_makes() {
     assert_eq!(field("source"), hasher.finalize().to_hex().to_string(), "{rebuild}");
     assert_eq!(field("wasm"), blake3::hash(WASM).to_hex().to_string(), "{rebuild}");
     assert!(WASM.len() < 100_000, "the test plugin should stay small");
+}
+
+#[test]
+fn a_plugin_reads_what_was_made_for_its_site_and_originals_only_when_allowed() {
+    let (_dir, plugin) = load(test_limits());
+    let world = World::new();
+    let said = |behaviour: &str, originals: bool| {
+        let mut job = job(behaviour);
+        job.originals = originals;
+        match plugin.publish(&job, &world.services()) {
+            Err(Error::Failed { message, .. }) => message.to_string(),
+            other => panic!("{other:?}"),
+        }
+    };
+    let site = said("site", true);
+    assert_eq!(
+        site,
+        "\"link=Q7cWm2Lx9pTzR4vNa8bKe3 files=gallery.json,list/0.json first=25 climb-refused=true\""
+    );
+    let with = said("routes", true);
+    assert_eq!(
+        with,
+        "\"previews>renditions/thumb/9f2c4be1a07d33e8.webp:,originals>originals/Holidays/IMG_0048.jpg:IMG_0048.jpg\""
+    );
+    // Without downloads allowed the original's route is never handed over,
+    // whatever the app put in the site.
+    let without = said("routes", false);
+    assert!(without.contains("renditions/thumb/"), "{without}");
+    assert!(!without.contains("originals/"), "{without}");
+}
+
+/// A plugin built for publisher@1.0, before `site` was added, still loads
+/// and publishes: 1.1 only added to what Keevoro gives.
+#[test]
+fn a_plugin_built_for_version_1_0_still_runs() {
+    let old = include_bytes!("test-plugin-1.0.wasm");
+    let dir = folder_with(old, "publisher@1", "component");
+    let plugin = Sandbox::new(test_limits()).unwrap().load(dir.path()).unwrap();
+    let world = World::new();
+    let address = plugin.publish(&job("publish"), &world.services()).unwrap();
+    assert_eq!(address, "https://family-photos.galleries.example.com/");
 }
 
 /// The Plain template that comes with Keevoro, opened as a pack and handed
@@ -702,7 +783,7 @@ fn answers_keevoro_cannot_use_are_named_not_passed_on() {
     ));
     // A failure message of any length is cut short before it is shown.
     let said = failure(plugin.publish(&job("huge-failure"), &world.services()));
-    assert!(said.len() < 200, "{}", said.len());
+    assert!(said.len() < 600, "{}", said.len());
     assert!(said.ends_with("...\""));
 }
 

@@ -208,6 +208,23 @@ fn destination(ctx: &Ctx<'_>, typed: &str) -> Result<usize, Failure> {
         .unwrap_or_default())
 }
 
+/// A collection for a gallery by its id, or its title when only one has it.
+fn gallery_collection(ctx: &Ctx<'_>, typed: &str) -> Result<String, Failure> {
+    let look = ctx.ask(Op::GalleryLook, json!({}))?;
+    let typed = typed.trim();
+    let list = look.get("collections").cloned().unwrap_or(Value::Null);
+    if let Ok(found) = one_of(&list, |c| field(c, "id") == typed, String::new, String::new) {
+        return Ok(field(found, "id").to_string());
+    }
+    let found = one_of(
+        &list,
+        |c| field(c, "title").eq_ignore_ascii_case(typed),
+        || format!("This backup has no collection called \"{typed}\" in its bucket. `keevoro gallery` lists them."),
+        || format!("More than one collection is called \"{typed}\". Give its id, as `keevoro gallery` lists them."),
+    )?;
+    Ok(field(found, "id").to_string())
+}
+
 fn job(m: &ArgMatches) -> Result<Value, Failure> {
     match text(m, "job") {
         None => Ok(Value::Null),
@@ -1309,6 +1326,157 @@ pub static ROWS: &[Row] = &[
             ))
         },
         show: show::report,
+    },
+    Row {
+        words: &["plugins"],
+        ops: &[Op::PluginsList],
+        about: Some(
+            "The plugins Keevoro has: for now the two built in, the Plain look for a gallery and the Cloudflare gallery. Each with what it is for, whether it runs in Keevoro's sandbox, the only internet addresses it may reach and the keys it asks for, with whether you have given each. A key itself is never shown.",
+        ),
+        args: none,
+        ask: |c, m, io| nothing(c, m, io, Op::PluginsList),
+        show: show::plugins,
+    },
+    Row {
+        words: &["gallery", "templates"],
+        ops: &[Op::GalleryTemplates],
+        about: Some("The looks a gallery can have, each with the settings `keevoro gallery publish --setting` takes."),
+        args: none,
+        ask: |c, m, io| nothing(c, m, io, Op::GalleryTemplates),
+        show: show::gallery_templates,
+    },
+    Row {
+        words: &["gallery", "key"],
+        ops: &[Op::GallerySaveKey],
+        about: Some(
+            "Keeps your Cloudflare API token in this computer's keychain, read from standard input or asked for without being shown. It is a key of its own, beside the R2 keys, and is never shown again. --forget forgets it. Which permissions it needs: docs/gallery-cloudflare.md.",
+        ),
+        args: |c| c.arg(flag("forget", "Forget the Cloudflare API token kept on this computer")),
+        ask: |_, m, io| {
+            if m.get_flag("forget") {
+                return Ok((Op::GallerySaveKey, json!({ "forget": true })));
+            }
+            let token = crate::keys::typed_secret(io, "Cloudflare API token (it won't be shown): ")?;
+            Ok((Op::GallerySaveKey, json!({ "token": token })))
+        },
+        show: show::gallery_key,
+    },
+    Row {
+        words: &["gallery", "publish"],
+        ops: &[Op::GalleryPublish],
+        about: Some(
+            "Publishes this backup's gallery, or updates it: the collections chosen become visible to anyone with its address, and with --password, to anyone with the address and the password. New, and not yet tried widely. Anything not given is as it was last published, so with nothing given it publishes the same gallery again. Originals can't be downloaded unless you say --originals on. Pictures chosen that have no previews in the bucket yet stop it, saying how many, unless --leave-out-unready.",
+        ),
+        args: |c| {
+            c.arg(
+                Arg::new("collection")
+                    .long("collection")
+                    .value_name("ID")
+                    .action(ArgAction::Append)
+                    .help("A collection to show, as `keevoro gallery` lists it; give it more than once for several"),
+            )
+            .arg(Arg::new("title").long("title").value_name("TITLE").help("The gallery's title"))
+            .arg(Arg::new("template").long("template").value_name("ID").help("The look, as `keevoro gallery templates` lists it"))
+            .arg(
+                Arg::new("setting")
+                    .long("setting")
+                    .value_name("NAME=VALUE")
+                    .action(ArgAction::Append)
+                    .help("A setting of the look, such as accent=Green, or names=on"),
+            )
+            .arg(
+                flag("password", "Ask anyone visiting for a shared password, read from standard input or asked for without being shown")
+                    // A program in the background has nowhere to ask, and
+                    // the password is never put on its command.
+                    .conflicts_with("detach"),
+            )
+            .arg(flag("link", "Let anyone with the address in, with no password").conflicts_with("password"))
+            .arg(Arg::new("originals").long("originals").value_name("on or off").help("Whether visitors can download the originals of what is shown"))
+            .arg(flag("leave-out-unready", "Publish without the chosen pictures that have no previews in the bucket yet"))
+            .arg(Arg::new("workers-name").long("workers-name").value_name("NAME").help("A workers.dev name for your Cloudflare account, only if it has none yet"))
+        },
+        ask: |c, m, io| {
+            let chosen: Option<Vec<Value>> = m
+                .get_many::<String>("collection")
+                .map(|all| {
+                    all.map(|id| gallery_collection(c, id).map(|id| json!({ "collection": id })))
+                        .collect::<Result<Vec<_>, _>>()
+                })
+                .transpose()?;
+            let settings: Option<serde_json::Map<String, Value>> = m
+                .get_many::<String>("setting")
+                .map(|all| {
+                    all.map(|pair| {
+                        let (name, value) = pair.split_once('=').ok_or_else(|| {
+                            Failure::not_understood(format!("A setting is NAME=VALUE, such as accent=Green, not \"{pair}\"."))
+                        })?;
+                        let value = match value.trim().to_ascii_lowercase().as_str() {
+                            "on" | "yes" | "true" => Value::Bool(true),
+                            "off" | "no" | "false" => Value::Bool(false),
+                            _ => Value::String(value.trim().to_string()),
+                        };
+                        Ok::<_, Failure>((name.trim().to_string(), value))
+                    })
+                    .collect()
+                })
+                .transpose()?;
+            let password = if m.get_flag("password") {
+                Some(crate::keys::typed_secret(io, "The gallery's password, at least 8 characters (it won't be shown): ")?)
+            } else {
+                None
+            };
+            let who = if m.get_flag("password") {
+                Some("password")
+            } else if m.get_flag("link") {
+                Some("link")
+            } else {
+                None
+            };
+            let originals = text(m, "originals").map(|w| on_off(&w)).transpose()?;
+            Ok((
+                Op::GalleryPublish,
+                json!({
+                    "chosen": chosen,
+                    "title": text(m, "title"),
+                    "template": text(m, "template"),
+                    "templateSettings": settings,
+                    "who": who,
+                    "password": password,
+                    "originals": originals,
+                    "leaveOutUnready": m.get_flag("leave-out-unready"),
+                    "workersName": text(m, "workers-name"),
+                }),
+            ))
+        },
+        show: show::nothing_more,
+    },
+    Row {
+        words: &["gallery", "status"],
+        ops: &[Op::GalleryStatus],
+        about: None,
+        args: none,
+        ask: |c, m, io| nothing(c, m, io, Op::GalleryStatus),
+        show: show::gallery_status,
+    },
+    Row {
+        words: &["gallery", "take-down"],
+        ops: &[Op::GalleryTakeDown],
+        about: Some(
+            "Takes this backup's gallery off the internet: its address stops showing anything. Your backup and everything in its bucket are never touched, and your choices are kept, so `keevoro gallery publish` puts the same gallery back at the same address.",
+        ),
+        args: none,
+        ask: |c, m, io| nothing(c, m, io, Op::GalleryTakeDown),
+        show: show::gallery_taken_down,
+    },
+    Row {
+        words: &["gallery"],
+        ops: &[Op::GalleryLook],
+        about: Some(
+            "What a gallery of this backup could show: each collection in its Cloudflare R2 bucket with how many pictures can be shown, what isn't ready and why, what a gallery may cost, and the gallery it has, if any.",
+        ),
+        args: none,
+        ask: |c, m, io| nothing(c, m, io, Op::GalleryLook),
+        show: show::gallery_look,
     },
     Row {
         words: &["reports", "code"],

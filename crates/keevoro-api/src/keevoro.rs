@@ -286,6 +286,9 @@ pub struct Keevoro {
     /// When a pause for a while ends by itself, in seconds since 1970;
     /// zero for a pause until someone carries on, or none.
     pub(crate) paused_until: Arc<std::sync::atomic::AtomicI64>,
+    /// How a gallery's publisher reaches Cloudflare: the real network, or
+    /// a test's made-up Cloudflare.
+    pub(crate) gallery_network: Arc<dyn keevoro_plugin_host::Network>,
 }
 
 impl Keevoro {
@@ -320,12 +323,22 @@ impl Keevoro {
             arrivals: Arc::default(),
             clock: Arc::new(crate::schedule::SystemClock),
             paused_until: Arc::default(),
+            gallery_network: Arc::new(crate::gallery::HttpsNetwork),
         };
         keevoro.apply_saved_choices();
         // Pictures kept for quick showing are kept within bounds, quietly,
         // off the thread that opened Keevoro.
         keevoro_engine::look::trim_cache_quietly(&keevoro.cache);
         keevoro
+    }
+
+    /// Reaches Cloudflare for galleries through this: for tests, a made-up
+    /// Cloudflare.
+    #[cfg(test)]
+    #[must_use]
+    pub(crate) fn with_gallery_network(mut self, network: Arc<dyn keevoro_plugin_host::Network>) -> Self {
+        self.gallery_network = network;
+        self
     }
 
     /// Keeps storage keys somewhere else: for tests, a keychain in memory.

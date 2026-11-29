@@ -242,7 +242,7 @@ impl Plugin {
         let settings = settings_for(&self.manifest, job);
         let hosts = crate::address::allowed_hosts(&self.manifest.needs.hosts, &settings);
         let keys = self.manifest.needs.keys.iter().map(|k| k.name.clone()).collect();
-        let state = Call::new(&self.limits, services.clone(), hosts, keys);
+        let state = Call::new(&self.limits, services.clone(), hosts, keys, job.originals);
         let deadline = state.deadline();
         let most = self.limits.call_time;
         let mut store = Store::new(&self.engine, state);
@@ -305,7 +305,8 @@ impl Plugin {
                 wit::FailureKind::Unreachable => FailureKind::Unreachable,
                 wit::FailureKind::PluginFault => FailureKind::PluginFault,
             },
-            message: shown(&call.scrub(&failure.message)),
+            // A sentence, not a name: long enough to say what to do.
+            message: keevoro_plugin::shown_at_most(&call.scrub(&failure.message), keevoro_plugin::LONGEST_SENTENCE),
         }
     }
 

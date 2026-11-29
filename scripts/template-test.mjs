@@ -17,7 +17,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { chromium } from 'playwright'
-import { galleryHeaders, makeGallery, schema, serveTemplate, validate } from './template-sample.mjs'
+import { galleryHeaders, makeGallery, schema, serveTemplate, validate, visitor } from './template-sample.mjs'
 
 const folder = process.argv[2] ?? 'plugins/templates/plain'
 const shots = resolve(process.env.KEEVORO_SCREENS ?? 'ui/tests/template-screens')
@@ -41,33 +41,7 @@ const served = await serveTemplate(folder, withDownloads)
 const base = served.address
 const browser = await chromium.launch()
 
-/** A fresh page that notes everything that goes wrong. */
-async function visit({ viewport = { width: 1280, height: 860 }, colorScheme = 'light', ...more } = {}) {
-  const context = await browser.newContext({ viewport, colorScheme, acceptDownloads: true, ...more })
-  const page = await context.newPage()
-  const seen = { errors: [], blocked: [], elsewhere: [] }
-  // Told of by the browser itself, before any of the page's own script.
-  await page.addInitScript(() => {
-    window.__blocked = []
-    document.addEventListener('securitypolicyviolation', (e) => window.__blocked.push(`${e.violatedDirective} ${e.blockedURI}`))
-  })
-  page.on('pageerror', (error) => seen.errors.push(String(error)))
-  page.on('console', (message) => message.type() === 'error' && seen.errors.push(message.text()))
-  page.on('request', (request) => {
-    const url = request.url()
-    if (!url.startsWith(`${base}/`)) seen.elsewhere.push(url)
-  })
-  return { page, context, seen }
-}
-
-/** Nothing went wrong on the page, and nothing left the gallery. */
-async function clean({ page, seen }, expectedErrors = []) {
-  const blocked = await page.evaluate(() => window.__blocked)
-  assert.deepEqual(blocked, [], 'nothing was blocked by the content security policy')
-  const errors = seen.errors.filter((e) => !expectedErrors.some((x) => e.includes(x)))
-  assert.deepEqual(errors, [], 'no errors in the console')
-  assert.deepEqual(seen.elsewhere, [], 'nothing was asked of anywhere but the gallery')
-}
+const { visit, clean } = visitor(browser, base)
 
 const tiles = (page) => page.locator('.tile')
 const settled = (page) =>

@@ -13,6 +13,7 @@
 //! cargo xtask tray-icons           make the icons shown by the clock from the logo
 //! cargo xtask tray-icons --check   fail if those kept are not the ones made
 //! cargo xtask test-plugin          build the plugin that tests the sandbox
+//! cargo xtask gallery-plugin       build and pack the Cloudflare gallery publisher
 //! ```
 //!
 //! It is Rust rather than a shell script so that it runs the same on
@@ -24,6 +25,7 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
 mod changelog;
+mod gallery_plugin;
 mod licences;
 mod test_plugin;
 mod tray_icons;
@@ -45,7 +47,8 @@ const USAGE: &str = "Usage:
   cargo xtask changelog note \"what changed\"
   cargo xtask licences [--check]
   cargo xtask tray-icons [--check]
-  cargo xtask test-plugin";
+  cargo xtask test-plugin
+  cargo xtask gallery-plugin";
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -118,6 +121,13 @@ fn run(args: &[&str], root: &Path) -> Result<()> {
                 "{}/{}: the plugin that tests the sandbox, built again and recorded.",
                 test_plugin::CRATE,
                 test_plugin::WASM
+            );
+        }
+        ["gallery-plugin"] => {
+            gallery_plugin::build(root)?;
+            eprintln!(
+                "{}: the Cloudflare gallery publisher, built again, recorded and packed.",
+                gallery_plugin::WASM
             );
         }
         ["release"] => cut_release(root, None)?,

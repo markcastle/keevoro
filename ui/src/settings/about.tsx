@@ -47,9 +47,37 @@ const PROMISES: [string, string, string][] = [
   ],
 ]
 
-/** What leaves this computer, and what stays. Said once, here, word for word. */
-export const LEAVES_THIS_COMPUTER =
-  'You need no Keevoro account. Your files go from your source to the destination you chose and nowhere else. Storage keys are kept in this computer’s own keychain. The only thing Keevoro contacts by itself is GitHub, to see whether there is a newer version. If you choose to compare cloud storage providers, in Help or on the backup screen, it fetches prices from Stratus, a comparison of cloud storage prices on the internet, and tells it only the size and your currency. A report of a problem or an idea goes to Keevoro’s maker only when you send one, and you see exactly what it holds first. On this computer it keeps only its working notes: a list of what it found, small previews, and a log of what it did.'
+/**
+ * What leaves this computer, and what stays, one entry for each thing that
+ * can, said once, here, word for word. A new way for anything to leave the
+ * computer is a new entry, and docs/developing.md's list of when Keevoro
+ * contacts the internet says the same.
+ */
+export const LEAVES: { id: string; said: string }[] = [
+  { id: 'account', said: 'You need no Keevoro account.' },
+  { id: 'files', said: 'Your files go from your source to the destination you chose and nowhere else.' },
+  { id: 'keys', said: 'Storage keys are kept in this computer’s own keychain.' },
+  { id: 'updates', said: 'The only thing Keevoro contacts by itself is GitHub, to see whether there is a newer version.' },
+  {
+    id: 'prices',
+    said: 'If you choose to compare cloud storage providers, in Help or on the backup screen, it fetches prices from Stratus, a comparison of cloud storage prices on the internet, and tells it only the size and your currency.',
+  },
+  {
+    id: 'reports',
+    said: 'A report of a problem or an idea goes to Keevoro’s maker only when you send one, and you see exactly what it holds first.',
+  },
+  {
+    id: 'gallery',
+    said: 'If you publish a gallery of a backup in Cloudflare R2, Keevoro sends Cloudflare (api.cloudflare.com) the gallery’s pages and the list of the pictures you chose, with the Cloudflare API token you gave it, which is kept in the keychain too. Your pictures are not sent again: the gallery shows the previews already in your bucket. It does this only when you press Publish, and asks Cloudflare after the gallery, or takes it down, only when you ask.',
+  },
+  {
+    id: 'here',
+    said: 'On this computer it keeps only its working notes: a list of what it found, small previews, and a log of what it did.',
+  },
+]
+
+/** All of it, as the About page says it. */
+export const LEAVES_THIS_COMPUTER = LEAVES.map((entry) => entry.said).join(' ')
 
 export function AboutSection(props: {
   api: Backend

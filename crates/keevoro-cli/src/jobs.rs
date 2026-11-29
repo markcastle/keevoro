@@ -214,6 +214,13 @@ pub fn code_for(last: Option<&Said>) -> Code {
             None => Code::Worked,
         },
         Some(Said::Scan(e)) if e.problem.is_some() => Code::SomeFiles,
+        // A gallery not published, as its problem's kind says. Stopped is
+        // as the person asked.
+        Some(Said::Gallery(e)) if e.problem.is_some() && !e.stopped => match e.problem_kind.as_deref() {
+            Some("refused") => Code::Refused,
+            Some("unreachable") => Code::Unreachable,
+            _ => Code::SomeFiles,
+        },
         Some(_) => Code::Worked,
         // It ended without a word: its program stopped part-way.
         None => Code::SomeFiles,
@@ -255,6 +262,7 @@ fn step(said: &Said) -> String {
             keevoro_api::words::thousands(e.done),
             keevoro_api::words::thousands(e.total)
         ),
+        Said::Gallery(e) => format!("{} (step {} of {})", e.step, e.done, e.total),
         Said::Surveyed(_) => String::new(),
     }
 }

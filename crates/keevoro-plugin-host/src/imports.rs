@@ -7,7 +7,7 @@
 //! the next.
 
 use crate::address;
-use crate::bindings::keevoro::publisher::{clock, http, log, progress, random, secrets, state, template, types};
+use crate::bindings::keevoro::publisher::{clock, http, log, progress, random, secrets, site, state, template, types};
 use crate::limits::{megabytes, Limit, Limiter, Limits};
 use crate::services::{IncomingResponse, Level, NetworkError, OutgoingRequest, Services};
 use std::collections::BTreeMap;
@@ -64,6 +64,9 @@ pub(crate) struct Call {
     services: Services,
     hosts: Vec<String>,
     keys: Vec<String>,
+    /// Whether the job allows originals to be handed over, so routes to
+    /// them are passed on only then.
+    originals: bool,
     started: Instant,
     deadline: Instant,
     requests: u32,
@@ -75,7 +78,13 @@ pub(crate) struct Call {
 }
 
 impl Call {
-    pub(crate) fn new(limits: &Limits, services: Services, hosts: Vec<String>, keys: Vec<String>) -> Call {
+    pub(crate) fn new(
+        limits: &Limits,
+        services: Services,
+        hosts: Vec<String>,
+        keys: Vec<String>,
+        originals: bool,
+    ) -> Call {
         let started = Instant::now();
         Call {
             limiter: Limiter::new(limits),
@@ -83,6 +92,7 @@ impl Call {
             services,
             hosts,
             keys,
+            originals,
             started,
             deadline: started + limits.call_time,
             requests: 0,
@@ -503,6 +513,63 @@ impl template::Host for Call {
             Ok(bytes) => Ok(bytes),
             Err(why) => Err(cut(&why, LONGEST_REASON)),
         })
+    }
+}
+
+impl site::Host for Call {
+    fn link(&mut self) -> wasmtime::Result<String> {
+        self.in_time()?;
+        Ok(self.services.site.link())
+    }
+
+    fn files(&mut self) -> wasmtime::Result<Vec<String>> {
+        self.in_time()?;
+        Ok(self.services.site.files())
+    }
+
+    fn read(&mut self, path: String) -> wasmtime::Result<Result<Vec<u8>, String>> {
+        self.in_time()?;
+        if !plain_path(&path) || !self.services.site.files().contains(&path) {
+            return Ok(Err(format!(
+                "This job has no file called {}.",
+                keevoro_plugin::shown(&path)
+            )));
+        }
+        let most = self.limits.template_file_bytes;
+        Ok(match self.services.site.read(&path, most) {
+            Ok(bytes) if bytes.len() > most => Err(format!(
+                "{} is bigger than the {} a plugin may read at once.",
+                keevoro_plugin::shown(&path),
+                megabytes(most as u64)
+            )),
+            Ok(bytes) => Ok(bytes),
+            Err(why) => Err(cut(&why, LONGEST_REASON)),
+        })
+    }
+
+    fn routes(&mut self) -> wasmtime::Result<Vec<site::Route>> {
+        self.in_time()?;
+        let originals = self.originals;
+        Ok(self
+            .services
+            .site
+            .routes()
+            .into_iter()
+            // Originals carry where and when a picture was taken, so they
+            // are passed on only when the person allowed downloads, however
+            // the app filled the site in.
+            .filter(|r| originals || !r.original)
+            .map(|r| site::Route {
+                path: r.path,
+                stored: types::Stored {
+                    key: r.stored.key,
+                    size: r.stored.size,
+                    content_type: r.stored.content_type,
+                },
+                original: r.original,
+                name: r.name,
+            })
+            .collect())
     }
 }
 
