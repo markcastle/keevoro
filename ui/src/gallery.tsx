@@ -195,7 +195,8 @@ export function GalleryScreen(props: {
           setEnded({ event, wasLive: now?.wasLive ?? wasLive.current, furthest: now?.furthest ?? 0 })
           if (event.problemAbout === 'token') {
             setReplacing(true)
-            setTokenSaid(event.problem ?? null)
+            // What Cloudflare said is shown once, under Publish; here, only what to do.
+            setTokenSaid('Cloudflare refused this token. Paste a new one, or check the one you have with “How to make one” below.')
             focusNext.current = 'token'
           } else {
             focusNext.current = 'tryAgain'

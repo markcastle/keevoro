@@ -6,7 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
-Nothing yet.
+### Changed
+
+- **No boxes inside boxes.** The questions on Share a gallery and the Reset Keevoro question now sit in their own card as plain words under a thin line, where each used to be a coloured box inside the card.
 
 ## [0.66.1] - 2026-11-29
 

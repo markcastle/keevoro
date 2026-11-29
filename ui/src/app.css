@@ -7748,19 +7748,21 @@ p.drives-said {
   color: var(--sun-ink);
 }
 
+/* A question or a note inside a part of the page is words under a thin
+   line, never a box inside the part's own card. */
 .gallery-question,
 .gallery-note {
   display: grid;
   gap: var(--space-2);
   justify-items: start;
   width: 100%;
-  padding: var(--space-3) var(--space-4);
-  border-radius: var(--radius-md);
-  background: var(--peach-soft);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--line);
 }
 
-.gallery-note {
-  background: var(--surface-sunken);
+.gallery-question > p:first-child {
+  color: var(--sun-ink);
+  font-weight: 500;
 }
 
 .gallery-question p,
@@ -8067,9 +8069,13 @@ p.drives-said {
   gap: var(--space-2);
   justify-items: start;
   width: 100%;
-  padding: var(--space-3) var(--space-4);
-  border-radius: var(--radius-md);
-  background: var(--danger-soft);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--line);
+}
+
+.gallery-confirm > :first-child {
+  color: var(--danger);
+  font-weight: 500;
 }
 
 .gallery-confirm .choices {
@@ -8190,4 +8196,14 @@ p.drives-said {
 
 .resetting code {
   white-space: nowrap;
+}
+
+/* On Share a gallery, what went wrong is said as words in the part it
+   belongs to: red, a little firmer, and never a box inside the card. */
+.gallery-screen .refused,
+.gallery-screen .gallery-stopped {
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  font-weight: 500;
 }
