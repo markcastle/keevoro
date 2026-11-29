@@ -1270,7 +1270,7 @@ try {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await page.getByRole('heading', { name: 'Settings', level: 1 }).waitFor()
   const sections = page.getByRole('navigation', { name: 'Settings sections' })
-  assert.deepEqual(await sections.getByRole('button').allInnerTexts(), ['This backup', 'Backing up by itself', 'Appearance', 'Updates', 'Advanced'])
+  assert.deepEqual(await sections.getByRole('button').allInnerTexts(), ['This backup', 'Backing up by itself', 'Appearance', 'Updates', 'Plugins', 'Advanced'])
   assert.equal(await sections.getByRole('button', { name: 'This backup' }).getAttribute('aria-current'), 'page', 'it opens on the first section')
   await page.getByRole('heading', { name: 'This backup', level: 2 }).waitFor()
   assert.equal(await page.locator('.steps').count(), 0, 'the list of sections takes the side bar’s place, never beside it')
@@ -1774,11 +1774,12 @@ try {
   await menu.waitFor()
   assert.equal(await more.getAttribute('aria-expanded'), 'true')
   assert.equal(await more.getAttribute('aria-controls'), await menu.getAttribute('id'))
-  assert.deepEqual(await items.allInnerTexts(), ['Clear unfinished copies…', 'Add another destination', 'Compare providers', 'Back up somewhere else'])
+  assert.deepEqual(await items.allInnerTexts(), ['Clear unfinished copies…', 'Add another destination', 'Compare providers', 'Share a gallery', 'Back up somewhere else'])
   assert.equal(await focused(), 'Clear unfinished copies…', 'the focus goes to the first item')
   for (const [key, then] of [
     ['ArrowDown', 'Add another destination'],
     ['ArrowDown', 'Compare providers'],
+    ['ArrowDown', 'Share a gallery'],
     ['ArrowDown', 'Back up somewhere else'],
     ['ArrowDown', 'Clear unfinished copies…'],
     ['ArrowUp', 'Back up somewhere else'],
@@ -1881,7 +1882,7 @@ try {
   await page.locator('.send form button[type=submit]').click()
   await page.getByRole('heading', { name: 'Backing up to 2 places' }).waitFor()
   await more.click()
-  assert.deepEqual(await items.allInnerTexts(), ['Add another destination', 'Compare providers'])
+  assert.deepEqual(await items.allInnerTexts(), ['Add another destination', 'Compare providers', 'Share a gallery'])
   await page.keyboard.press('Escape')
 
   // --- A share that drops out during a backup: one grouped sentence, said
@@ -4549,6 +4550,308 @@ try {
   await musicRow('.m4b').waitFor()
   await shot('m11-kinds-music')
   await fitsNarrow('Kinds of file, music')
+
+  // ======================================================================
+  // --- Share a gallery (ui/src/gallery.tsx), against demoGallery.ts.
+  // ?gallery= with nothing is a backup in Cloudflare R2 that suits, three
+  // collections, three pictures with no preview yet and no token saved.
+  // ======================================================================
+  const TOKEN = 'made-up-token-0048-not-real'
+  const galleryAt = async (cases) => {
+    await page.goto(`${base}/?fast&page=send&gallery=${cases}`)
+    await page.getByRole('heading', { name: 'Where should they go?', level: 1 }).waitFor()
+    if (cases === '') {
+      await page.getByRole('region', { name: 'Sharing a gallery' }).evaluate((card) => card.scrollIntoView({ block: 'center' }))
+      await shot('g0-gallery-way-in')
+    }
+    await page.getByRole('region', { name: 'Sharing a gallery' }).getByRole('button', { name: 'Share a gallery' }).click()
+    await page.getByRole('heading', { name: 'Share a gallery', level: 1 }).waitFor()
+  }
+  const publishPart = page.locator('.gallery-publish')
+  const publishButton = publishPart.locator('.gallery-go button')
+  const collectionsList = page.getByRole('list', { name: 'Collections' })
+  const tickCollection = (name) => collectionsList.getByRole('listitem').filter({ hasText: name }).getByRole('checkbox')
+  const galleryOpened = () => page.evaluate(() => window.keevoroOpenedPages ?? [])
+  // The whole page at once, in a window tall enough to hold it.
+  const tallShot = async (name) => {
+    await page.setViewportSize({ width: 1440, height: 2600 })
+    await shot(name)
+    await page.setViewportSize({ width: 1440, height: 900 })
+  }
+
+  // The way in: a card of its own on the backup screen, beside Backing up by itself, and More.
+  await galleryAt('')
+  await footHere('Share a gallery')
+  assert.match(await text('.gallery-screen header .status'), /^Put pictures you choose from this backup on a web page of their own/)
+  assert.deepEqual(
+    await page.locator('.gallery-part h2').allInnerTexts(),
+    ['What to show', 'How it looks', 'Who can see it', 'Originals', 'What it may cost', 'Cloudflare', 'Publish'],
+    'the parts in the order a person decides',
+  )
+  // Nothing is chosen the first time, and Publish says why it waits.
+  assert.deepEqual(await collectionsList.getByRole('checkbox').evaluateAll((all) => all.map((b) => b.checked)), [false, false, false])
+  assert.deepEqual(
+    (await collectionsList.getByRole('listitem').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ')),
+    ['Spain 2009 in Holidays 6 photos, 2 videos', 'Mum’s card 1 photo 3 pictures have no preview yet and would be left out', 'Cornwall in Holidays 12 photos'],
+    'each collection with its counts, and what of it is not ready',
+  )
+  assert.equal(await publishButton.innerText(), 'Publish')
+  assert.ok(await publishButton.isDisabled())
+  assert.equal(await text('.gallery-why'), 'Choose at least one collection to show.')
+  assert.equal(await text('.gallery-summary'), 'Nothing is chosen yet, so nothing would be shown.')
+  // The one look there is, shown chosen with its preview, and its own settings drawn from its data.
+  assert.equal(await page.getByRole('radiogroup', { name: 'Look' }).getByRole('radio', { name: /Plain/ }).isChecked(), true)
+  assert.equal(await page.getByLabel('Title').inputValue(), 'My photos', 'a title starts as the backup’s name')
+  assert.equal(await page.getByLabel('Accent colour').inputValue(), 'Blue')
+  assert.equal(await page.getByRole('radiogroup', { name: 'Pictures across' }).getByRole('radio', { checked: true }).innerText(), 'Standard')
+  assert.equal(await page.getByRole('switch', { name: 'Show file names' }).getAttribute('aria-checked'), 'false')
+  assert.equal(await page.getByRole('radio', { name: /Only people I name/ }).isDisabled(), true, 'coming later, shown, not hidden')
+  assert.equal(await page.getByRole('switch', { name: 'Visitors can download the original' }).getAttribute('aria-checked'), 'false')
+  assert.match(await text('.gallery-under-toggle'), /include where and when each picture was taken, if the camera recorded it/)
+  // Rows line up: each setting's name level with its control.
+  for (const name of ['Title', 'Accent colour', 'Pictures across', 'Show file names']) {
+    const apart = await page.locator('.gallery-fields').evaluate((grid, name) => {
+      const label = [...grid.querySelectorAll('.gallery-field-name')].find((l) => l.textContent.trim() === name)
+      const control = label.nextElementSibling.firstElementChild
+      const a = label.getBoundingClientRect()
+      const b = control.getBoundingClientRect()
+      return Math.abs(a.top + a.height / 2 - (b.top + b.height / 2))
+    }, name)
+    assert.ok(apart <= 2, `“${name}” is level with its control (${apart}px apart)`)
+  }
+  await shot('g1-gallery-opened')
+  await page.getByRole('button', { name: 'Cloudflare’s prices' }).click()
+  assert.ok((await galleryOpened()).includes('https://developers.cloudflare.com/r2/pricing/'), 'Cloudflare’s own prices open in the browser')
+  // Back, and in again from More.
+  await page.locator('.gallery-screen').getByRole('button', { name: '‹ Back' }).click()
+  await moreChoice('Share a gallery')
+  await page.getByRole('heading', { name: 'Share a gallery', level: 1 }).waitFor()
+
+  // Choosing collections: the count is on the button.
+  await tickCollection('Spain 2009').check()
+  assert.equal(await publishButton.innerText(), 'Publish 8 pictures')
+  assert.equal(await text('.gallery-summary'), '1 collection, 8 pictures, visible to anyone with the link.')
+  assert.equal(await text('.gallery-why'), 'Save your Cloudflare API token first.')
+  await page.getByRole('button', { name: 'Choose all' }).click()
+  assert.equal(await publishButton.innerText(), 'Publish 21 pictures')
+  // Pictures with no preview yet: asked plainly, only now.
+  const unready = page.locator('.gallery-question')
+  assert.match(await unready.innerText(), /^3 pictures you chose have no preview in your bucket yet, so the gallery can’t show them\./)
+  assert.equal(await text('.gallery-why'), 'Tick “Publish without them for now” above, or back up again first.')
+  await unready.getByRole('checkbox', { name: 'Publish without them for now' }).check()
+  assert.equal(await text('.gallery-why'), 'Save your Cloudflare API token first.')
+  await page.getByRole('button', { name: 'Choose none' }).click()
+  assert.equal(await unready.count(), 0, 'asked only while it applies')
+  await tickCollection('Spain 2009').check()
+  await tickCollection('Cornwall').check()
+  assert.equal(await publishButton.innerText(), 'Publish 20 pictures')
+  // A password too short is said beside Publish; it can be shown while typed.
+  await page.getByRole('radio', { name: /People with a password/ }).check()
+  const password = page.getByLabel('Password', { exact: true })
+  assert.equal(await text('.gallery-why'), 'Type a password for visitors.')
+  await password.fill('kettle')
+  assert.equal(await text('.gallery-why'), 'The password needs at least 8 characters.')
+  assert.equal(await password.getAttribute('type'), 'password')
+  await page.getByRole('button', { name: 'Show the password' }).click()
+  assert.equal(await password.getAttribute('type'), 'text')
+  assert.match(await text('.gallery-password'), /Keevoro\s+keeps only a scrambled form of it, never the password itself/)
+  await password.fill('blue kettle garden')
+  assert.equal(await text('.gallery-summary'), '2 collections, 20 pictures, visible to anyone with the link and the password.')
+  await page.getByRole('radio', { name: /Anyone with the link/ }).check()
+  assert.equal(await page.locator('.gallery-password').count(), 0)
+  // The token: how to make one opens in place, a wrong one is said, a right one is kept and never shown.
+  await page.getByRole('button', { name: /How to make one/ }).click()
+  assert.match(await text('.gallery-how-steps'), /Account, Workers Scripts, Edit.*Account, Workers R2 Storage, Read/s)
+  await page.getByRole('button', { name: 'Open Cloudflare’s token page' }).click()
+  assert.ok((await galleryOpened()).includes('https://dash.cloudflare.com/profile/api-tokens'))
+  const tokenBox = page.getByLabel('Cloudflare API token')
+  assert.equal(await tokenBox.getAttribute('type'), 'password', 'typed into a password box')
+  await tokenBox.fill('not a token')
+  await page.locator('.gallery-token').getByRole('button', { name: 'Save' }).click()
+  await page.locator('.gallery-token .refused').getByText(/That doesn’t look like a Cloudflare API token/).waitFor()
+  await tokenBox.fill(TOKEN)
+  await tokenBox.press('Enter')
+  await page.getByText('Your Cloudflare API token is saved in your computer’s keychain.').waitFor()
+  assert.ok(!(await page.content()).includes(TOKEN), 'the token is nowhere in the page once saved')
+  assert.ok(
+    !(await page.locator('input').evaluateAll((all, token) => all.some((i) => i.value.includes(token)), TOKEN)),
+    'nor in any box',
+  )
+  assert.equal(await publishButton.isEnabled(), true)
+  assert.equal(await page.locator('.gallery-why').count(), 0, 'nothing waits')
+  await page.getByLabel('Title').fill('Family photos')
+  await page.getByLabel('Title').blur()
+  await tallShot('g2-gallery-filled')
+  await fitsNarrow('Share a gallery, filled in')
+  await page.setViewportSize({ width: 400, height: 800 })
+  await page.locator('.gallery-screen h1').scrollIntoViewIfNeeded()
+  await shot('g7-gallery-phone')
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await shot('g7-gallery-dark')
+  await page.emulateMedia({ colorScheme: 'light' })
+
+  // Publishing, then the gallery that is up, its link to copy.
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: base })
+  await publishButton.click()
+  const live = page.locator('.gallery-live')
+  await live.getByRole('heading', { name: 'Your gallery is up' }).waitFor()
+  assert.equal(await live.getByRole('heading', { name: 'Your gallery is up' }).evaluate((h) => h === document.activeElement), true, 'the focus is on what happened')
+  const address = 'https://keevoro-family-photos.family-example.workers.dev/Q7cWm2Lx9pTzR4vNa8bKe3/'
+  assert.equal(await text('.gallery-address'), address)
+  assert.equal(await page.locator('.gallery-address').evaluate((el) => getComputedStyle(el).userSelect), 'text', 'the address can be selected')
+  assert.match(await live.innerText(), /Published on \d+ \w+ at \d\d:\d\d: 2 collections, 20 pictures, visible to anyone with the link\./)
+  await live.getByRole('button', { name: 'Copy link' }).click()
+  await live.getByRole('button', { name: 'Copied' }).waitFor()
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), address)
+  await live.getByRole('button', { name: 'Open gallery' }).click()
+  assert.ok((await galleryOpened()).includes(address))
+  assert.equal(await page.locator('.gallery-part h2', { hasText: 'What it may cost' }).count(), 0, 'the cost is said once, before the first publish')
+  assert.equal(await text('.gallery-publish p.quiet'), 'Your gallery shows these choices. Change anything above to publish again.')
+  await tallShot('g4-gallery-published')
+  await live.getByRole('button', { name: 'Check it’s still up' }).click()
+  await live.getByText('Checked just now: it’s up.').waitFor()
+  // A change makes Publish changes appear.
+  await page.getByRole('switch', { name: 'Visitors can download the original' }).click()
+  assert.equal(await publishButton.innerText(), 'Publish changes')
+  await publishButton.click()
+  await page.getByText('Your gallery shows these choices. Change anything above to publish again.').waitFor()
+  // Taking it down asks once, in place, then says what it did.
+  await live.getByRole('button', { name: 'Take it down' }).click()
+  const confirm = page.getByRole('group', { name: /Take the gallery down\?/ })
+  assert.match(await confirm.innerText(), /Its address stops working for everyone you shared it with\./)
+  assert.equal(await page.getByRole('dialog').count(), 0, 'not a dialog over the page')
+  await confirm.getByRole('button', { name: 'Keep it up' }).click()
+  assert.equal(await confirm.count(), 0)
+  await live.getByRole('button', { name: 'Take it down' }).click()
+  await confirm.getByRole('button', { name: 'Take it down' }).click()
+  const down = page.locator('.gallery-down')
+  await down.getByRole('heading', { name: 'Taken down' }).waitFor()
+  assert.deepEqual(await down.locator('p').allInnerTexts(), [
+    'The gallery is down: its address no longer shows anything.',
+    'Your backup was not touched: every original and preview is still in your bucket.',
+    'Your choices are kept, so publishing again puts the same gallery back at the same address.',
+  ])
+  assert.equal(await publishButton.innerText(), 'Publish 20 pictures', 'the choices are kept, so it is one press')
+  assert.equal(await tickCollection('Cornwall').isChecked(), true)
+  await shot('g6-gallery-taken-down')
+
+  // Publishing, slowly: the steps as they happen, the rest not to be changed, and Stop.
+  await galleryAt('token,slow')
+  await tickCollection('Spain 2009').check()
+  await publishButton.click()
+  const progressNow = page.locator('.gallery-progress')
+  await progressNow.getByText(/Checking your Cloudflare account \(step 2 of 7\)/).waitFor()
+  assert.equal(await page.locator('.gallery-form').evaluate((f) => f.disabled), true, 'the choices wait while it publishes')
+  assert.equal(await progressNow.getByRole('button', { name: 'Stop' }).evaluate((b) => b === document.activeElement), true, 'Stop has the focus')
+  assert.deepEqual(await progressNow.locator('.stages li').evaluateAll((all) => all.map((li) => `${li.className} ${li.textContent.replace(/\s+/g, ' ').trim()}`)), [
+    'is-done Done: Getting the Cloudflare gallery ready',
+    'is-now Under way: Checking your Cloudflare account',
+  ])
+  await shot('g3-gallery-publishing')
+  await progressNow.getByRole('button', { name: 'Stop' }).click()
+  await progressNow.getByText('Stopping after this step…').waitFor()
+  const endedNow = page.locator('.gallery-ended')
+  await endedNow.waitFor()
+  assert.deepEqual(await endedNow.locator('p').allInnerTexts(), [
+    'Stopped, as you asked. The gallery was not published.',
+    'Nothing was made in your Cloudflare account.',
+    'Your backup was not touched.',
+  ])
+  assert.equal(await publishButton.innerText(), 'Try again')
+  assert.equal(await page.locator('.gallery-form').evaluate((f) => f.disabled), false)
+
+  // How publishing can fail: the token refused opens its box with the reason.
+  await galleryAt('token,refused')
+  await tickCollection('Spain 2009').check()
+  await publishButton.click()
+  await endedNow.getByText(/^Cloudflare refused your API token/).waitFor()
+  assert.match(await text('.gallery-token .refused'), /^Cloudflare refused your API token/)
+  assert.equal(await page.getByLabel('Cloudflare API token').evaluate((b) => b === document.activeElement), true, 'ready for another token')
+  assert.equal(await publishButton.innerText(), 'Try again')
+  await shot('g5-gallery-failed')
+  // The workers.dev name refused: said, with Try again, the token left as it is.
+  await galleryAt('token,noname')
+  await tickCollection('Spain 2009').check()
+  await publishButton.click()
+  await endedNow.getByText(/^Cloudflare wouldn’t give your account the workers\.dev name/).waitFor()
+  assert.equal(await page.getByText('Your Cloudflare API token is saved in your computer’s keychain.').count(), 1)
+  assert.equal(await publishButton.innerText(), 'Try again')
+  // Cloudflare out of reach.
+  await galleryAt('token,offline')
+  await tickCollection('Spain 2009').check()
+  await publishButton.click()
+  await endedNow.getByText('Cloudflare couldn’t be reached. Check this computer is online, then publish again.').waitFor()
+  assert.equal(await publishButton.evaluate((b) => b === document.activeElement), true, 'the focus is on Try again')
+
+  // A gallery that is up, after a backup added pictures to it.
+  await galleryAt('published,grown')
+  await live.getByRole('heading', { name: 'Your gallery is up' }).waitFor()
+  assert.equal(await tickCollection('Spain 2009').isChecked(), true, 'the choices it was published with')
+  assert.equal(await text('.gallery-new span'), '12 new pictures are not in your gallery yet.')
+  await page.locator('.gallery-new').getByRole('button', { name: 'Publish' }).click()
+  await page.getByText('Your gallery shows these choices. Change anything above to publish again.').waitFor()
+  assert.equal(await page.locator('.gallery-new').count(), 0, 'all of them are up now')
+
+  // Keyboard alone: into the list, a tick, the look's choices, and the token's help.
+  await galleryAt('')
+  await page.locator('.gallery-screen').getByRole('button', { name: '‹ Back' }).focus()
+  const tabTo = async (matches, most = 40) => {
+    for (let i = 0; i < most; i++) {
+      await page.keyboard.press('Tab')
+      if (await page.evaluate(matches)) return
+    }
+    assert.fail(`Tab never reached ${matches}`)
+  }
+  await tabTo(() => document.activeElement?.type === 'checkbox')
+  await page.keyboard.press('Space')
+  assert.equal(await tickCollection('Spain 2009').isChecked(), true, 'Space ticks a collection')
+  await tabTo(() => document.activeElement?.getAttribute('role') === 'radio' && document.activeElement.textContent === 'Standard')
+  await page.keyboard.press('ArrowRight')
+  assert.equal(await page.getByRole('radiogroup', { name: 'Pictures across' }).getByRole('radio', { checked: true }).innerText(), 'More')
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'More', 'the focus follows the choice')
+  await tabTo(() => document.activeElement?.getAttribute('role') === 'switch' && document.activeElement.closest('.gallery-fields'))
+  await page.keyboard.press('Space')
+  assert.equal(await page.getByRole('switch', { name: 'Show file names' }).getAttribute('aria-checked'), 'true')
+  await tabTo(() => document.activeElement?.id?.endsWith('-token'))
+  await page.keyboard.type(TOKEN)
+  await page.keyboard.press('Enter')
+  await page.getByText('Your Cloudflare API token is saved in your computer’s keychain.').waitFor()
+  await page.getByRole('button', { name: 'Replace' }).focus()
+  await tabTo(() => document.activeElement?.textContent === 'Publish 8 pictures')
+  await page.keyboard.press('Enter')
+  await live.getByRole('heading', { name: 'Your gallery is up' }).waitFor()
+
+  // A backup that doesn't suit: why, in a sentence, and a button to put it right.
+  await galleryAt('folder')
+  assert.equal(await text('.gallery-not-suited p'), 'Galleries need a backup to Cloudflare R2 for now. This backup goes to the folder D:\\Backups.')
+  await shot('g9-gallery-not-suited')
+  await page.getByRole('button', { name: 'Add Cloudflare R2' }).click()
+  await page.getByRole('heading', { name: 'Where should they go?', level: 1 }).waitFor()
+  await page.getByLabel('Cloudflare account ID').waitFor()
+
+  // Help, How do I…, goes straight there.
+  await page.goto(`${base}/?fast&page=help/howTo&gallery=`)
+  await page.locator('#setting-howGallery').getByRole('button', { name: 'Share a gallery' }).click()
+  await page.getByRole('heading', { name: 'Share a gallery', level: 1 }).waitFor()
+
+  // Settings, Plugins: what each is, what it may reach, and its keys.
+  await page.goto(`${base}/?fast&page=settings/plugins&gallery=token`)
+  await page.getByRole('heading', { name: 'Plugins', level: 2 }).waitFor()
+  const cloudflarePlugin = page.locator('.kv-plugin').filter({ hasText: 'Cloudflare gallery' })
+  assert.match(await cloudflarePlugin.innerText(), /^Cloudflare gallery\s*Built in\s*Sandboxed\s+Shows pictures you choose/)
+  assert.match(await cloudflarePlugin.innerText(), /May reach only api\.cloudflare\.com, and only when you ask it to\./)
+  assert.match(await cloudflarePlugin.innerText(), /Version 1\.0\.0/)
+  assert.match(await cloudflarePlugin.innerText(), /Cloudflare API token\s+Saved in your computer’s keychain, and never shown again\./)
+  assert.match(await text('.kv-plugin:has-text("Plain")'), /runs no code in Keevoro and reaches nothing/)
+  await shot('g8-settings-plugins')
+  await fitsNarrow('Settings, Plugins')
+  await cloudflarePlugin.getByRole('button', { name: 'Forget' }).click()
+  await page.getByText('Forgot the Cloudflare API token Cloudflare gallery used. You can give it again when you next need it.').waitFor()
+  assert.match(await cloudflarePlugin.innerText(), /Not saved\. It is asked for when it is needed\./)
+  assert.equal(await cloudflarePlugin.getByRole('button', { name: 'Forget' }).count(), 0)
+  await page.getByRole('searchbox', { name: 'Search Settings' }).fill('plugins')
+  assert.equal(await page.locator('#settings-found button').first().innerText(), 'Plugins\nSettings')
 
   assert.deepEqual(problems, [], 'the browser reported no errors')
   console.log(`UI test passed. Screenshots are in ${shots}`)
