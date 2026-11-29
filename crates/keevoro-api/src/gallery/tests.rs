@@ -1159,6 +1159,15 @@ fn a_plugins_key_is_kept_in_the_keychain_under_its_own_name() {
 /// A tiny server on this computer that answers each connection with the
 /// next answer given (an empty one means "say nothing"), and says what it
 /// was asked.
+///
+/// It behaves as a careful server does, because Windows is strict about
+/// it: closing a connection that still has unread bytes waiting makes
+/// Windows send a reset in place of an orderly close, and the client then
+/// sees "connection forcibly closed" before it has read the answer. So it
+/// reads the whole request (the headers, then exactly as many bytes of
+/// body as `content-length` says), writes the whole answer, closes its own
+/// side for writing, and reads whatever else comes until the client has
+/// closed too, before letting go.
 fn serve(answers: Vec<Vec<u8>>) -> (String, std::sync::mpsc::Receiver<String>) {
     use std::io::{Read as _, Write as _};
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -1167,14 +1176,50 @@ fn serve(answers: Vec<Vec<u8>>) -> (String, std::sync::mpsc::Receiver<String>) {
     std::thread::spawn(move || {
         for answer in answers {
             let (mut stream, _) = listener.accept().unwrap();
-            let mut asked = vec![0u8; 8192];
-            let n = stream.read(&mut asked).unwrap_or(0);
-            let _ = heard.send(String::from_utf8_lossy(&asked[..n]).into_owned());
+            let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+            let mut asked = Vec::new();
+            let mut chunk = [0u8; 4096];
+            // The headers first.
+            let end = loop {
+                if let Some(at) = asked.windows(4).position(|w| w == b"\r\n\r\n") {
+                    break Some(at + 4);
+                }
+                match stream.read(&mut chunk) {
+                    Ok(0) | Err(_) => break None,
+                    Ok(n) => asked.extend_from_slice(&chunk[..n]),
+                }
+            };
+            // Then the whole body the headers promise.
+            if let Some(end) = end {
+                let length = String::from_utf8_lossy(&asked[..end])
+                    .lines()
+                    .find_map(|line| {
+                        let (name, value) = line.split_once(':')?;
+                        name.trim()
+                            .eq_ignore_ascii_case("content-length")
+                            .then(|| value.trim().parse::<usize>().ok())
+                            .flatten()
+                    })
+                    .unwrap_or(0);
+                while asked.len() < end + length {
+                    match stream.read(&mut chunk) {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => asked.extend_from_slice(&chunk[..n]),
+                    }
+                }
+            }
+            let _ = heard.send(String::from_utf8_lossy(&asked).into_owned());
             if answer.is_empty() {
                 std::thread::sleep(Duration::from_secs(3));
             } else {
                 let _ = stream.write_all(&answer);
+                let _ = stream.flush();
             }
+            // An orderly close: say nothing more, then wait for the client
+            // to finish and close its side, reading anything it still sends.
+            let _ = stream.shutdown(std::net::Shutdown::Write);
+            let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+            while matches!(stream.read(&mut chunk), Ok(n) if n > 0) {}
         }
     });
     (address, hear)
@@ -1194,9 +1239,16 @@ fn request(url: &str) -> OutgoingRequest {
 
 #[test]
 fn the_real_network_never_follows_a_redirect_and_keeps_to_its_limits() {
-    let moved = b"HTTP/1.1 302 Found\r\nLocation: https://elsewhere.example.com/\r\nContent-Length: 0\r\n\r\n".to_vec();
-    let big = format!("HTTP/1.1 200 OK\r\nContent-Length: 2000\r\n\r\n{}", "x".repeat(2000)).into_bytes();
-    let fine = b"HTTP/1.1 201 Created\r\nContent-Length: 2\r\nX-Answer: here\r\n\r\nok".to_vec();
+    // Each answer says how long it is and that the connection then closes,
+    // so the client never waits for more or tries to use it again.
+    let moved = b"HTTP/1.1 302 Found\r\nLocation: https://elsewhere.example.com/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        .to_vec();
+    let big = format!(
+        "HTTP/1.1 200 OK\r\nContent-Length: 2000\r\nConnection: close\r\n\r\n{}",
+        "x".repeat(2000)
+    )
+    .into_bytes();
+    let fine = b"HTTP/1.1 201 Created\r\nContent-Length: 2\r\nX-Answer: here\r\nConnection: close\r\n\r\nok".to_vec();
     let (address, hear) = serve(vec![moved, big, fine, Vec::new()]);
     let net = HttpsNetwork;
     let wait = Duration::from_secs(5);
