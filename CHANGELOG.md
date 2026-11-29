@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.63.0] - 2026-11-29
+
 ### Added
 
 - **The first groundwork for plugins.** Keevoro now knows how a plugin will describe itself, what it may ask for, and how to tell that its files are exactly what its author signed and whether Keevoro's team has reviewed it. Nothing changes for you yet: Keevoro cannot load a plugin, and backups work just as before. For people who want to write one, `keevoro plugin keygen`, `pack`, `sign` and `check` make a signing key, list a plugin's files, sign them and check the result; see [the guide](docs/command-line.md#writing-plugins).
@@ -1039,7 +1043,8 @@ Posters and conversion use ffmpeg, which needs to be installed on the computer. 
 - **An index of every backup.** Each backup ends by writing one file that lists every album and photo, under a long random name that cannot be guessed, plus a `gallery.json` for the existing gallery site.
 - **Install in one line, update in one command.** A one-line installer for Windows, macOS and Linux, and `keevoro update` to move to the newest version. Every download is checked against the release's checksum before it is installed. Keevoro only contacts the internet for this when you ask it to.
 
-[Unreleased]: https://github.com/markcastle/keevoro/compare/v0.62.0...HEAD
+[Unreleased]: https://github.com/markcastle/keevoro/compare/v0.63.0...HEAD
+[0.63.0]: https://github.com/markcastle/keevoro/compare/v0.62.0...v0.63.0
 [0.62.0]: https://github.com/markcastle/keevoro/compare/v0.61.0...v0.62.0
 [0.61.0]: https://github.com/markcastle/keevoro/compare/v0.60.2...v0.61.0
 [0.60.2]: https://github.com/markcastle/keevoro/compare/v0.60.1...v0.60.2
