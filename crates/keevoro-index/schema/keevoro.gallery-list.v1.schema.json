@@ -1,0 +1,252 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "GalleryPart",
+  "description": "One part of the gallery's list, `list/0.json` and on.",
+  "type": "object",
+  "properties": {
+    "collections": {
+      "description": "Every collection, in the order to show them. Only in part 0.",
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "$ref": "#/$defs/GalleryCollection"
+      }
+    },
+    "contract": {
+      "description": "Always `template@1` for this version of the contract.",
+      "type": "string",
+      "const": "template@1"
+    },
+    "items": {
+      "description": "The items in this part, in the order to show them, each collection\nin one run. A run can carry on into the next part.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/GalleryItem"
+      }
+    },
+    "part": {
+      "description": "This part's number, from 0.",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "contract",
+    "part",
+    "items"
+  ],
+  "$defs": {
+    "GalleryCollection": {
+      "description": "A collection, as a gallery shows it.",
+      "type": "object",
+      "properties": {
+        "cover": {
+          "description": "The item to show for it, such as on a contents list.",
+          "type": "string"
+        },
+        "from": {
+          "description": "First and last day of what is shown, `YYYY-MM-DD`, when known.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "description": "Stable while the collection's folder is, such as\n`holidays-spain-2009`. Items name their collection by it.",
+          "type": "string"
+        },
+        "part": {
+          "description": "The part its first item is in.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "photos": {
+          "description": "How many photos and videos the gallery shows from it.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "title": {
+          "description": "Its own name, such as `Spain 2009`.",
+          "type": "string"
+        },
+        "to": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "videos": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "within": {
+          "description": "The names of the collections it sits inside, outermost first, such\nas `[\"Holidays\"]`. Empty for one at the top.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "title",
+        "within",
+        "photos",
+        "videos",
+        "cover",
+        "part"
+      ]
+    },
+    "GalleryDateSource": {
+      "description": "Where a date came from. A modified time is never one: a gallery is not\ntold a date at all then.",
+      "oneOf": [
+        {
+          "description": "Recorded by the camera.",
+          "type": "string",
+          "const": "exif"
+        },
+        {
+          "description": "Recorded in the video.",
+          "type": "string",
+          "const": "video"
+        },
+        {
+          "description": "Read from the file's name: likely right.",
+          "type": "string",
+          "const": "filename"
+        },
+        {
+          "description": "Read from a folder's name: often only a year or a month.",
+          "type": "string",
+          "const": "folder"
+        }
+      ]
+    },
+    "GalleryItem": {
+      "description": "One item in the list.",
+      "type": "object",
+      "properties": {
+        "blurhash": {
+          "description": "A tiny blurred stand-in to show while the picture loads.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "collection": {
+          "description": "The `id` of its collection.",
+          "type": "string"
+        },
+        "dateSource": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GalleryDateSource"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "duration": {
+          "description": "Seconds, for a video whose length is known.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "h": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "id": {
+          "description": "16 hexadecimal characters. Put in place of `{id}` in `paths`. The\nsame item can be in two collections, with the same id.",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/GalleryKind"
+        },
+        "name": {
+          "description": "The file's name, such as `IMG_0048.jpg`, for alt text, a caption\nand a download. Never the folders it sits in.",
+          "type": "string"
+        },
+        "previews": {
+          "description": "The previews that exist for it. A photo has `thumb` and usually\n`display`; a video has `poster`, and `video` when it can be played.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Rendition"
+          }
+        },
+        "taken": {
+          "description": "When it was taken, local time with no time zone, as precisely as is\nknown: `2009`, `2009-07`, `2009-07-14` or `2009-07-14T21:03:11`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "w": {
+          "description": "Its size in pixels, upright, when known. Previews keep its shape.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "collection",
+        "kind",
+        "name",
+        "previews"
+      ]
+    },
+    "GalleryKind": {
+      "description": "A photo or a video.",
+      "type": "string",
+      "enum": [
+        "photo",
+        "video"
+      ]
+    },
+    "Rendition": {
+      "description": "The smaller copies made of each file, and where they live.",
+      "oneOf": [
+        {
+          "description": "400 px on the long edge, for grids.",
+          "type": "string",
+          "const": "thumb"
+        },
+        {
+          "description": "2048 px on the long edge, for viewing.",
+          "type": "string",
+          "const": "display"
+        },
+        {
+          "description": "A still frame from a video.",
+          "type": "string",
+          "const": "poster"
+        },
+        {
+          "description": "A video converted to MP4.",
+          "type": "string",
+          "const": "video"
+        }
+      ]
+    }
+  }
+}

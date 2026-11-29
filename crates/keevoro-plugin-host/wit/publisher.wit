@@ -1,0 +1,257 @@
+/// The contract between Keevoro and a publisher plugin, version 1.
+///
+/// A publisher takes a backup that is already somewhere and puts something
+/// in front of it, such as a gallery website. Keevoro tells it what was
+/// chosen; the plugin decides what to ask for. It cannot reach the network,
+/// a key, a file or anything else on its own: every one of the imports
+/// below is Keevoro doing a thing for it, checked against what its
+/// `plugin.toml` declared.
+///
+/// A plugin built for this file says `interface = "publisher@1"` in its
+/// manifest. Changes that would break a plugin built for version 1 make a
+/// version 2; version 1 stays as it is.
+package keevoro:publisher@1.0.0;
+
+/// What Keevoro tells a publisher about one job.
+interface types {
+    /// A setting's value, as the person chose it in Keevoro's own form.
+    variant setting-value {
+        text(string),
+        choice(string),
+        %switch(bool),
+    }
+
+    /// One setting from the plugin's `[settings]`, by its name there.
+    record setting {
+        name: string,
+        value: setting-value,
+    }
+
+    /// How the published thing stands in front of the backup.
+    enum shape {
+        /// A small service of the plugin's own in front of a backup that
+        /// stays private. It hands over only what was chosen. Suggested.
+        guarded,
+        /// A second, public place holding copies of the chosen previews.
+        public-copy,
+        /// The backup itself made public. Everything in it can be fetched
+        /// by anyone who has or guesses an address; the choice of pictures
+        /// only changes what the gallery shows.
+        public-backup,
+    }
+
+    /// Who may see it.
+    variant audience {
+        /// Anyone with the link, which should be long and unguessable.
+        anyone-with-link,
+        /// Visitors give a shared password. This is the scrambled form
+        /// Keevoro keeps, never the password itself.
+        shared-password(string),
+        /// Only these people, each proving their email address.
+        named-people(list<string>),
+    }
+
+    /// One file in the backup, by its key in the bucket.
+    record stored {
+        key: string,
+        /// Its size in bytes.
+        size: u64,
+        /// Such as `image/jpeg`.
+        content-type: string,
+    }
+
+    /// One thing the person chose to show.
+    record item {
+        /// The preview, which carries no location or camera details.
+        preview: stored,
+        /// The original, only when originals may be downloaded.
+        original: option<stored>,
+    }
+
+    /// Everything a publisher is told for one job.
+    record job {
+        /// A stable name Keevoro gives this gallery: lowercase letters,
+        /// digits and hyphens. The same gallery always has the same one,
+        /// so it can be found again to update or take down.
+        gallery: string,
+        /// What the person called it.
+        title: string,
+        /// Every setting in the manifest, with the person's value or the
+        /// default.
+        settings: list<setting>,
+        shape: shape,
+        audience: audience,
+        /// Visitors may download originals. Off unless the person said so.
+        originals: bool,
+        /// Where the backup is, such as the bucket's name.
+        backup: string,
+        /// What was chosen. Empty means nothing is shown.
+        items: list<item>,
+    }
+
+    /// What kind of failure, so Keevoro can say what to do about it.
+    enum failure-kind {
+        /// The person's key was refused: it is wrong, expired or lacks a
+        /// permission.
+        key-refused,
+        /// The service understood but said no.
+        service-refused,
+        /// The service could not be reached.
+        unreachable,
+        /// The plugin itself went wrong.
+        plugin-fault,
+    }
+
+    /// A failure, with one plain sentence for the person.
+    record failure {
+        kind: failure-kind,
+        message: string,
+    }
+}
+
+/// HTTPS requests, made by Keevoro to the hosts in the manifest only.
+interface http {
+    use secrets.{attach};
+
+    enum method {
+        get,
+        head,
+        post,
+        put,
+        patch,
+        delete,
+    }
+
+    record header {
+        name: string,
+        value: string,
+    }
+
+    record request {
+        method: method,
+        /// A whole `https://` address. The host must be one the manifest
+        /// lists. No user names, no ports, no IP addresses.
+        url: string,
+        headers: list<header>,
+        body: list<u8>,
+        /// A key for Keevoro to add after the request has left the plugin.
+        key: option<attach>,
+    }
+
+    record response {
+        status: u16,
+        headers: list<header>,
+        body: list<u8>,
+    }
+
+    /// Why a request was not made or did not finish. Each carries a plain
+    /// sentence.
+    variant http-error {
+        /// Keevoro would not make it: an undeclared host or key, a bad
+        /// address, too big, or too many requests for one job.
+        refused(string),
+        /// It was made but could not finish: no connection, or too slow.
+        unreachable(string),
+        /// The person asked Keevoro to stop.
+        cancelled,
+    }
+
+    /// Makes one request. A redirect is not followed: it comes back as the
+    /// response, and asking for the new address is a new request, checked
+    /// again.
+    send: func(request: request) -> result<response, http-error>;
+}
+
+/// Keys the person typed into Keevoro. The plugin never sees one.
+interface secrets {
+    /// Where Keevoro puts a key in a request.
+    record attach {
+        /// A key the manifest's `[needs] keys` names.
+        name: string,
+        /// The header it goes in, such as `authorization`.
+        header: string,
+        /// Written before the key, such as `Bearer `. May be empty.
+        prefix: string,
+    }
+
+    /// Whether the person has given the key of this name. False for one
+    /// the manifest does not name.
+    has: func(name: string) -> bool;
+}
+
+/// A little storage of the plugin's own, kept for this backup.
+interface state {
+    get: func(key: string) -> option<list<u8>>;
+    /// Refused with a sentence when there would be too many keys or too
+    /// much kept.
+    set: func(key: string, value: list<u8>) -> result<_, string>;
+    delete: func(key: string);
+}
+
+/// Lines for Keevoro's log. Cut short, with control characters removed.
+interface log {
+    enum level {
+        info,
+        warning,
+        error,
+    }
+
+    line: func(level: level, text: string);
+}
+
+/// Telling the person how far along it is, and hearing if they stop.
+interface progress {
+    /// Step `done` of `total`, in a few plain words.
+    step: func(done: u32, total: u32, words: string);
+    /// True once the person has asked Keevoro to stop. Stop soon after.
+    cancelled: func() -> bool;
+}
+
+/// The files of the template chosen for this job, read-only.
+interface template {
+    /// Every file's path, with `/` between folders.
+    files: func() -> list<string>;
+    /// One file's bytes, by a path from `files`.
+    read: func(path: string) -> result<list<u8>, string>;
+}
+
+/// The time.
+interface clock {
+    record datetime {
+        seconds: u64,
+        nanoseconds: u32,
+    }
+
+    /// The time of day, since 1970 in UTC.
+    now: func() -> datetime;
+    /// Nanoseconds since an unstated moment, for measuring how long things
+    /// take. Never goes backwards.
+    monotonic: func() -> u64;
+}
+
+/// Random bytes, good enough for keys and unguessable names.
+interface random {
+    /// At most 4096 bytes at a time.
+    bytes: func(len: u32) -> list<u8>;
+}
+
+world publisher {
+    import http;
+    import secrets;
+    import state;
+    import log;
+    import progress;
+    import template;
+    import clock;
+    import random;
+
+    use types.{job, failure};
+
+    /// Publishes, or updates what was published, and says where it is: an
+    /// `https://` address.
+    export publish: func(job: job) -> result<string, failure>;
+    /// Takes it down. Never touches the backup.
+    export unpublish: func(job: job) -> result<_, failure>;
+    /// Where it is now, or none when it is not published.
+    export status: func(job: job) -> result<option<string>, failure>;
+}

@@ -14,6 +14,9 @@
 //! - [`verify_catalogue`] checks the Keevoro-signed catalogue.
 //! - [`decide`] is the one rule for what may happen, and the marks shown.
 //! - [`Needs::beyond`] says what an update asks for that was not agreed.
+//! - [`Pack`] opens a pack, a plugin of data alone, and reads its files.
+//! - [`check_template`] checks a gallery template against the rules it
+//!   is served under, [`CONTENT_SECURITY_POLICY`] and [`GALLERY_HEADERS`].
 //!
 //! It depends on no other Keevoro crate, so the tools a plugin author uses
 //! never pull in the engine.
@@ -24,15 +27,24 @@ mod catalogue;
 mod error;
 mod keys;
 mod manifest;
+mod pack;
 mod package;
+mod template;
 mod trust;
 
 pub use catalogue::{verify_catalogue, Catalogue, Listing, Roots, Withdrawal, CATALOGUE_LIMIT};
 pub use error::{shown, Error, Shown};
 pub use keys::{PublicKey, SecretKey};
-pub use manifest::{Host, Interface, KeyNeed, Manifest, Needs, PluginKind, Setting, SettingKind, MANIFEST_LIMIT};
+pub use manifest::{
+    is_invisible, Host, Interface, KeyNeed, Manifest, Needs, PluginKind, Setting, SettingKind, MANIFEST_LIMIT,
+};
+pub use pack::{FileType, Pack, MOST_PACK_FILES, PACK_FILE_LIMIT, PACK_INTERFACES, PACK_LIMIT};
 pub use package::{
     check_package, pack, package_hash, sign, FileEntry, FileList, Package, PackageHash, Packed, FILE_LIST_FILE,
     FILE_LIST_LIMIT, MANIFEST_FILE, MOST_FILES, SIGNATURE_FILE,
+};
+pub use template::{
+    check_template, Finding, Level, TemplateCheck, CONTENT_SECURITY_POLICY, ENTRY_PAGE, GALLERY_HEADERS,
+    GIVEN_SETTINGS, PREVIEW_PICTURES, TEMPLATE_INTERFACE,
 };
 pub use trust::{decide, Ask, Decision, Facts, Installed, Mark, NeedsChange, Occasion, Refusal, Sandbox, Verdict};

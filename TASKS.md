@@ -113,8 +113,8 @@ A folder backup is fingerprinted as it is sent and read back afterwards. Cloud s
 Agreed in [docs/plugins.md](docs/plugins.md), built in its order of work, one pull request and release for each step. Steps 1 to 3 change nothing a person can see.
 
 - [x] Foundations: the manifest, the package format with its hashes, author signing and checking, the catalogue check, the rules for which mark a plugin gets, and `keevoro plugin keygen`, `pack`, `sign` and `check` for developers
-- [ ] The sandbox: Wasmtime, the publisher interface, and the host functions (network calls to declared hosts only, keys attached by Keevoro, a little storage, logging, limits on time and memory)
-- [ ] Packs: the loader for data-only plugins, the template format, and the index format written down as a contract
+- [x] The sandbox: Wasmtime, the publisher interface, and the host functions (network calls to declared hosts only, keys attached by Keevoro, a little storage, logging, limits on time and memory)
+- [x] Packs: the loader for data-only plugins, the template format, and the index format written down as a contract (the `template@1` contract in [docs/gallery-templates.md](docs/gallery-templates.md), and the first template, Plain)
 - [ ] The Cloudflare gallery: the publisher component, the Worker it deploys, and one template. Link first, then password, then named people
 - [ ] The screens: a Plugins page, the install and consent screens, and Publish a gallery with its choices and warnings
 - [ ] Destinations as plugins, moving S3-compatible storage behind the same machinery

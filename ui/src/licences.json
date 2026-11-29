@@ -4,6 +4,7 @@
     {"name": "aho-corasick", "version": "1.1.5", "licence": "Unlicense OR MIT", "home": "https://github.com/BurntSushi/aho-corasick"},
     {"name": "alloc-no-stdlib", "version": "3.0.0", "licence": "BSD-3-Clause", "home": "https://github.com/dropbox/rust-alloc-no-stdlib"},
     {"name": "alloc-stdlib", "version": "0.3.0", "licence": "BSD-3-Clause", "home": "https://github.com/dropbox/rust-alloc-no-stdlib"},
+    {"name": "allocator-api2", "version": "0.2.22", "licence": "MIT OR Apache-2.0", "home": "https://github.com/zakarumych/allocator-api2"},
     {"name": "android_system_properties", "version": "0.1.6", "licence": "MIT OR Apache-2.0", "home": "https://github.com/nical/android_system_properties"},
     {"name": "anstream", "version": "1.0.0", "licence": "MIT OR Apache-2.0", "home": "https://github.com/rust-cli/anstyle.git"},
     {"name": "anstyle", "version": "1.0.14", "licence": "MIT OR Apache-2.0", "home": "https://github.com/rust-cli/anstyle.git"},

@@ -1,0 +1,27 @@
+[package]
+name = "keevoro-plugin-host"
+description = "Keevoro's sandbox for plugins: runs a WebAssembly component with Wasmtime and gives it nothing but the few things Keevoro does for it."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+# The test plugin is its own workspace and is built by `cargo xtask
+# test-plugin`, never by this crate.
+exclude = ["test-plugin"]
+
+[dependencies]
+blake3.workspace = true
+getrandom.workspace = true
+keevoro-plugin.workspace = true
+thiserror.workspace = true
+url.workspace = true
+wasmtime.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+wat.workspace = true
+
+[lints]
+workspace = true

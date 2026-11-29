@@ -2,7 +2,7 @@
 
 A design to react to, not a finished specification. It builds on the side-chat notes and on what is already in the code, and it ends with the gallery plugin you asked about.
 
-**Where this stands.** The design was agreed, and is being built in the order at its end. Step 1, the foundations, is in: the manifest, the package format, author signing, the catalogue check and the rules for which mark a plugin gets, in `crates/keevoro-plugin`, with the `keevoro plugin` commands for developers. Nothing a person sees has changed yet. The exact formats, and what step 1 decided that this design leaves open, are in [docs/developing.md](developing.md#plugins).
+**Where this stands.** The design was agreed, and is being built in the order at its end. Step 1, the foundations, is in: the manifest, the package format, author signing, the catalogue check and the rules for which mark a plugin gets, in `crates/keevoro-plugin`, with the `keevoro plugin` commands for developers. Step 2, the sandbox, is in too: `crates/keevoro-plugin-host` runs a component with Wasmtime, gives it the publisher interface and nothing else, and stops it at its limits, though nothing in the app uses it yet. Step 3, packs, is in: Keevoro opens a pack, allows only passive files in it and reads them for a publisher; the gallery template contract (`template@1`) is written down for designers in [gallery-templates.md](gallery-templates.md), with the list a gallery reads, the content security policy it is served under and a check for templates; and the first template, Plain, is in `plugins/templates/plain`, tested in a real browser. Nothing a person sees has changed. The exact formats, the interface, the limits, and what steps 1 and 2 decided that this design leaves open, are in [docs/developing.md](developing.md#plugins).
 
 ## The short version
 
@@ -283,7 +283,7 @@ A Cloudflare API token that can manage Workers or Pages and read the bucket. It 
 
 - A template is a pack: its files, a preview picture, and a short list of options (title, colours, columns) that Keevoro draws as a form.
 - The template's script runs in the *visitor's* browser, not in Keevoro, so it cannot touch the person's computer. The risk it carries is to visitors, so the publisher sets a strict content security policy on the site: the template may load from the gallery's own address and nowhere else. A template cannot quietly send visitors' details to a third party.
-- The contract between Keevoro and a template is the index format. That format becomes a published, versioned thing the moment a second template exists, so it deserves care now.
+- The contract between Keevoro and a template is written down as `template@1` in [gallery-templates.md](gallery-templates.md). A template does not read the backup's index: it reads a list made from it holding only the chosen pictures, so a gallery cannot give away the names or the number of pictures that were left out.
 
 ## What to build first
 

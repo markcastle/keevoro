@@ -545,9 +545,31 @@ keevoro plugin check example-storage
 | `keevoro plugin keygen FILE` | Makes a new key for signing your plugins, in a new file that only you can read, and says its fingerprint, such as `1a2b 3c4d 5e6f 7a8b`. A file already there is never replaced. Keep the key safe: an update must be signed by the same key, and anyone who has it can sign plugins as you. |
 | `keevoro plugin pack FOLDER` | Checks the folder's `plugin.toml` and lists every other file in it, with its size and fingerprint, in `files.toml`. Pack again after any change; an older signature then no longer matches. |
 | `keevoro plugin sign FOLDER --key FILE` | Checks the packed plugin and signs it with your key, in `signature.toml`. |
-| `keevoro plugin check FOLDER` | Says whether the manifest is valid, whether every file matches its list, what the plugin needs (the hosts it may reach, the keys it asks for, whether it reads the files you back up), who signed it and its package hash, which is what Keevoro's team lists once they have reviewed it. Ends with 5 when anything about the plugin is wrong (3 when the folder holds no plugin), saying what it was, such as `"plugin.wasm" has changed since the plugin was packed.` |
+| `keevoro plugin check FOLDER` | Says whether the manifest is valid, whether every file matches its list (and, for a gallery template, whether it keeps the rules below), what the plugin needs (the hosts it may reach, the keys it asks for, whether it reads the files you back up), who signed it and its package hash, which is what Keevoro's team lists once they have reviewed it. Ends with 5 when anything about the plugin is wrong (3 when the folder holds no plugin), saying what it was, such as `"plugin.wasm" has changed since the plugin was packed.` |
 
 Each says its answer as one JSON object with `--json`. The rules for `plugin.toml`, and exactly what is hashed and signed, are in [docs/developing.md](developing.md#plugins).
+
+### Gallery templates
+
+For a gallery template (a pack for `template@1`), `check` also opens it as Keevoro will and checks it against the rules a gallery is served under. It refuses a file a template may not hold, such as `"setup.exe" can't be part of a template`, and says, file by file and line by line, anything the gallery's content security policy would block:
+
+```text
+Plain 1.0.0 (com.keevoro.template.plain), a pack for template@1, by Keevoro.
+The manifest is valid.
+All 6 files match their list.
+It needs nothing from Keevoro: no network, no keys and no files.
+It is a gallery template, and it keeps every rule for template@1: nothing in it would be blocked or would reach outside the gallery.
+```
+
+Something that would be blocked, such as a script from another site or an `onclick=` attribute, ends it with 5 and a list of what to put right, such as `index.html, line 12: onclick= runs script written into the page, which the gallery's content security policy blocks. Add the listener in a .js file instead.` Habits worth a look, such as `localStorage`, are listed without failing. With `--json` the answer has a `template` object: `passes`, and `refused` and `warnings`, each a list of `{ path, line, words }`.
+
+To see a template with a made-up gallery while you work on it, from a copy of Keevoro's repository after `npm install`:
+
+```sh
+npm run template:serve -- my-look
+```
+
+and open the address it prints. `npm run template:test -- my-look` runs the browser test Plain passes. Everything a template designer needs is in [docs/gallery-templates.md](gallery-templates.md).
 
 ## Where Keevoro keeps its things
 

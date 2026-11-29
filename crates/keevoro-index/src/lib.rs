@@ -16,6 +16,10 @@
 //! - **v1** ([`GalleryV1`]) is the older `gallery.json` that the existing
 //!   gallery site reads. It is produced from a v2 index so both always agree.
 //!
+//! A gallery template does not read either. It reads a list made from the
+//! index that holds only what its owner chose ([`gallery`]), so that it
+//! cannot give away anything that was left out.
+//!
 //! This crate only builds data. It never reads a disk or a network; the
 //! caller decides what goes in and where the result is written.
 //!
@@ -29,6 +33,14 @@ use keevoro_core::{DateGuess, DateSource, MediaKind};
 use schemars::JsonSchema;
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
+
+pub mod gallery;
+
+pub use gallery::{
+    build_gallery, gallery_list_schema_json, gallery_schema_json, Chosen, Gallery, GalleryCollection,
+    GalleryDateSource, GalleryInput, GalleryItem, GalleryKind, GalleryPart, GalleryPaths, SettingValue,
+    GALLERY_CONTRACT, ITEMS_PER_PART,
+};
 
 pub const SCHEMA_NAME: &str = "keevoro.index/2";
 
@@ -453,3 +465,6 @@ fn utc_timestamp(unix: i64) -> String {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod gallery_tests;
