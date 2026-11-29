@@ -128,18 +128,22 @@ fn doing_words(doing: &Doing) -> String {
         (JobKind::Look | JobKind::LookAgain, None) => "Looking through a source".to_string(),
         (JobKind::Duplicates, None) => "Checking for duplicates".to_string(),
         (JobKind::Survey, _) => "Finding where your photos are".to_string(),
+        (JobKind::Publish, Some(name)) => format!("Publishing the gallery of {name}"),
+        (JobKind::Publish, None) => "Publishing a gallery".to_string(),
     }
 }
 
 /// Which of the jobs going says what Keevoro is doing: a backup first,
-/// then a check, a search, a survey, and the check for duplicates last.
+/// then a check, a search, a survey, publishing a gallery, and the check
+/// for duplicates last.
 pub fn rank(kind: JobKind) -> u8 {
     match kind {
         JobKind::BackUp => 0,
         JobKind::Check => 1,
         JobKind::Look | JobKind::LookAgain => 2,
         JobKind::Survey => 3,
-        JobKind::Duplicates => 4,
+        JobKind::Publish => 4,
+        JobKind::Duplicates => 5,
     }
 }
 

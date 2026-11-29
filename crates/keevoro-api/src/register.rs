@@ -369,6 +369,29 @@ register! {
     FileKindsReset = "file_kinds.reset",
         "Puts back the kinds of file Keevoro comes with, as they came. Your own stay",
         changes: Always, job: false, command_line: true, agents: Agents::No, implemented: true;
+
+    // Plugins, and a backup's gallery
+    PluginsList = "plugins.list",
+        "The plugins Keevoro has, what each may reach and the keys it asks for, never a key itself",
+        changes: Never, job: false, command_line: true, agents: Agents::Yes, implemented: true;
+    GalleryTemplates = "gallery.templates",
+        "The looks a gallery can have, each with its settings and a preview picture",
+        changes: Never, job: false, command_line: true, agents: Agents::No, implemented: true;
+    GalleryLook = "gallery.look",
+        "What a gallery of a backup could show, what isn't ready and why, and the gallery it has",
+        changes: Never, job: false, command_line: true, agents: Agents::Yes, implemented: true;
+    GallerySaveKey = "gallery.save_key",
+        "Keeps or forgets the Cloudflare API token galleries are published with, never reading it",
+        changes: Always, job: false, command_line: true, agents: Agents::No, implemented: true;
+    GalleryPublish = "gallery.publish",
+        "Publishes a backup's gallery, or updates it, so anyone with its link can see what was chosen",
+        changes: Always, job: true, command_line: true, agents: Agents::Yes, implemented: true;
+    GalleryStatus = "gallery.status",
+        "Asks Cloudflare whether a backup's gallery is still up. Changes nothing",
+        changes: Never, job: false, command_line: true, agents: Agents::Yes, implemented: true;
+    GalleryTakeDown = "gallery.take_down",
+        "Takes a backup's gallery down, keeping its choices. The backup is never touched",
+        changes: Always, job: false, command_line: true, agents: Agents::Yes, implemented: true;
 }
 
 impl Op {
@@ -442,6 +465,9 @@ impl Op {
                 | Op::FileKindsChange
                 | Op::FileKindsRemove
                 | Op::FileKindsReset
+                | Op::PluginsList
+                | Op::GalleryTemplates
+                | Op::GallerySaveKey
         )
     }
 
@@ -554,6 +580,8 @@ impl Op {
             Op::FileKindsAdd => schema::<AddFileKindRequest>(),
             Op::FileKindsChange => schema::<ChangeFileKindRequest>(),
             Op::FileKindsRemove => schema::<FileKindRequest>(),
+            Op::GallerySaveKey => schema::<crate::galleries::SaveGalleryKeyRequest>(),
+            Op::GalleryPublish => schema::<crate::galleries::PublishGalleryRequest>(),
             Op::BackupsList
             | Op::BackupsRemoved
             | Op::PlacesList
@@ -580,6 +608,11 @@ impl Op {
             | Op::ReportsList
             | Op::ReportsRefresh
             | Op::ReportsAsking
+            | Op::PluginsList
+            | Op::GalleryTemplates
+            | Op::GalleryLook
+            | Op::GalleryStatus
+            | Op::GalleryTakeDown
             | Op::PlacesForgetMaps => schema::<Nothing>(),
         }
     }
@@ -929,6 +962,43 @@ impl Op {
                  cannot change the list; the person can, in Settings, Advanced, Kinds of file, or with the keevoro \
                  command. Changes nothing.",
             ),
+            Op::PluginsList => (
+                "list_plugins",
+                "Lists the plugins Keevoro has: for now the two built in, the Plain look for a gallery and the \
+                 Cloudflare gallery that publishes one. Each with its name, what it is for, its version, whether it \
+                 runs in Keevoro's sandbox, the only internet addresses it may reach, and the keys it asks for, \
+                 with whether the person has given each. Never a key itself. Changes nothing.",
+            ),
+            Op::GalleryLook => (
+                "look_at_gallery",
+                "Says what a gallery of a backup could show: whether the backup goes to Cloudflare R2 (galleries \
+                 need it for now), whether the Cloudflare API token is saved, each collection in the bucket with \
+                 how many photos and videos can be shown and how many have no previews there yet, what a gallery \
+                 may cost, and the gallery the backup has, if any (its address, when it was published, what was \
+                 chosen, who can see it, whether originals can be downloaded). Changes nothing.",
+            ),
+            Op::GalleryPublish => (
+                "publish_gallery",
+                "Publishes a backup's gallery on the internet, or updates it: the pictures chosen become visible to \
+                 anyone who has the link, and with who password, to anyone with the link and the password. Only do \
+                 this when the person has asked for it in this conversation and agreed to what will be shown. Give \
+                 chosen (collections from look_at_gallery, each with all its pictures or only some); anything left \
+                 out is as it was last published, so {} publishes it again. Originals stay off unless the person \
+                 asks. Chosen pictures with no previews in the bucket are refused, saying how many, unless \
+                 leaveOutUnready is true. It runs for a while: job_status follows it, and its last word gives the \
+                 address. Needs changes allowed.",
+            ),
+            Op::GalleryStatus => (
+                "gallery_status",
+                "Asks Cloudflare whether a backup's gallery is still up, and gives its address if it is. Changes \
+                 nothing.",
+            ),
+            Op::GalleryTakeDown => (
+                "take_down_gallery",
+                "Takes a backup's gallery off the internet: its address stops showing anything. The backup and \
+                 everything in its bucket are never touched, and the choices are kept so it can be published again \
+                 with publish_gallery. Needs changes allowed.",
+            ),
             Op::ScheduleShow => (
                 "backup_schedule",
                 "Says whether a backup backs up by itself, and when: every day, week or month at a time, whether it \
@@ -972,6 +1042,8 @@ impl Op {
             | Op::ReportsAsking
             | Op::ReportsHeard
             | Op::StorageCompare
+            | Op::GalleryTemplates
+            | Op::GallerySaveKey
             | Op::PlacesForgetMaps => return None,
         };
         Some(Tool { name, tells })
@@ -1024,7 +1096,7 @@ mod tests {
 
     #[test]
     fn the_register_has_every_operation_in_the_plan() {
-        assert_eq!(Op::ALL.len(), 84);
+        assert_eq!(Op::ALL.len(), 91);
         // Each entry is the one for its own operation.
         for op in Op::ALL {
             assert_eq!(op.entry().op, *op);
@@ -1126,6 +1198,11 @@ mod tests {
             Op::ReportsHeard,
             // The comparison of cloud storage is for a person choosing where to buy.
             Op::StorageCompare,
+            // The Cloudflare token is typed by the person into Keevoro's own
+            // form, like every other key an agent never handles, and the
+            // template sheet is a form for a person.
+            Op::GallerySaveKey,
+            Op::GalleryTemplates,
         ]
         .into();
         assert_eq!(kept_from_agents, plan);
@@ -1180,6 +1257,7 @@ mod tests {
             "backup.check",
             "backup.put_right",
             "duplicates.check",
+            "gallery.publish",
         ]
         .into();
         assert_eq!(jobs, plan);
@@ -1241,6 +1319,11 @@ mod tests {
         "my_access",
         "reporting_code",
         "list_file_kinds",
+        "list_plugins",
+        "look_at_gallery",
+        "publish_gallery",
+        "gallery_status",
+        "take_down_gallery",
     ];
 
     #[test]

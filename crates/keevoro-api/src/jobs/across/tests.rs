@@ -537,6 +537,9 @@ fn the_words_older_programs_read_in_shared_files_never_grow() {
             JobKind::BackUp => "backUp",
             JobKind::Check => "check",
             JobKind::Duplicates => "duplicates",
+            // The one exception: never written to a shared file (see
+            // a_publish_is_never_written_where_other_programs_read).
+            JobKind::Publish => "publish",
         }
     }
     fn outcome(o: Outcome) -> &'static str {

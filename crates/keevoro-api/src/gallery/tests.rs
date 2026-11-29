@@ -19,10 +19,10 @@ use std::time::Duration;
 use zeroize::Zeroizing;
 
 /// The made-up token the person "typed in". It must never reach the plugin.
-const TOKEN: &str = "made-up-cloudflare-token-5d2e";
+pub(crate) const TOKEN: &str = "made-up-cloudflare-token-5d2e";
 /// A made-up account ID: 32 hexadecimal characters, like a real one.
-const ACCOUNT: &str = "0123456789abcdef0123456789abcdef";
-const BUCKET: &str = "family-photos-backup";
+pub(crate) const ACCOUNT: &str = "0123456789abcdef0123456789abcdef";
+pub(crate) const BUCKET: &str = "family-photos-backup";
 const LINK: &str = "Q7cWm2Lx9pTzR4vNa8bKe3";
 const PASSWORD: &str = "blue kettle garden";
 const WORKER: &str = "keevoro-family-photos";
@@ -199,34 +199,34 @@ fn scrambled() -> String {
 
 /// One Worker as Cloudflare would hold it.
 #[derive(Debug, Clone, Default)]
-struct Deployed {
-    metadata: Value,
-    modules: BTreeMap<String, Vec<u8>>,
+pub(crate) struct Deployed {
+    pub(crate) metadata: Value,
+    pub(crate) modules: BTreeMap<String, Vec<u8>>,
     /// Address to content type and bytes.
-    assets: BTreeMap<String, (String, Vec<u8>)>,
-    on: bool,
+    pub(crate) assets: BTreeMap<String, (String, Vec<u8>)>,
+    pub(crate) on: bool,
 }
 
 #[derive(Debug, Default)]
-struct Cloud {
-    subdomain: Option<String>,
-    buckets: BTreeSet<String>,
+pub(crate) struct Cloud {
+    pub(crate) subdomain: Option<String>,
+    pub(crate) buckets: BTreeSet<String>,
     /// Uploaded files, by hash.
-    files: BTreeMap<String, (String, Vec<u8>)>,
+    pub(crate) files: BTreeMap<String, (String, Vec<u8>)>,
     /// The manifest of the upload under way: address to hash.
-    manifest: BTreeMap<String, String>,
-    waiting: BTreeSet<String>,
-    workers: BTreeMap<String, Deployed>,
+    pub(crate) manifest: BTreeMap<String, String>,
+    pub(crate) waiting: BTreeSet<String>,
+    pub(crate) workers: BTreeMap<String, Deployed>,
     /// Requests, as method and path.
-    asked: Vec<(String, String)>,
+    pub(crate) asked: Vec<(String, String)>,
     /// Every request in full, to look for the token.
-    requests: Vec<OutgoingRequest>,
+    pub(crate) requests: Vec<OutgoingRequest>,
     /// Every answer for paths containing this is the one given.
-    forced: Option<(String, u16, Value)>,
-    down: bool,
+    pub(crate) forced: Option<(String, u16, Value)>,
+    pub(crate) down: bool,
 }
 
-struct FakeCloudflare(Mutex<Cloud>);
+pub(crate) struct FakeCloudflare(Mutex<Cloud>);
 
 fn answer(status: u16, body: Value) -> Result<IncomingResponse, NetworkError> {
     Ok(IncomingResponse {
@@ -302,7 +302,7 @@ fn wrangler_hash(path: &str, bytes: &[u8]) -> String {
 }
 
 impl FakeCloudflare {
-    fn new() -> Arc<FakeCloudflare> {
+    pub(crate) fn new() -> Arc<FakeCloudflare> {
         let cloud = Cloud {
             buckets: [BUCKET.to_string()].into(),
             ..Cloud::default()
@@ -310,7 +310,7 @@ impl FakeCloudflare {
         Arc::new(FakeCloudflare(Mutex::new(cloud)))
     }
 
-    fn cloud(&self) -> std::sync::MutexGuard<'_, Cloud> {
+    pub(crate) fn cloud(&self) -> std::sync::MutexGuard<'_, Cloud> {
         self.0.lock().unwrap()
     }
 

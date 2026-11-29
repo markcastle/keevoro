@@ -17,13 +17,13 @@
 //! never read back out: only the sandbox gets it, to add to a request
 //! after the request has left the plugin.
 
-mod links;
+pub mod links;
 pub mod password;
 mod services;
 mod site;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 pub use links::GalleryLinks;
 pub use services::{

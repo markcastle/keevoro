@@ -97,6 +97,39 @@ impl From<&keevoro_scan::map::TopBox> for TopView {
     }
 }
 
+/// Publishing a gallery: each step the publisher takes, and a last one
+/// when it is done.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct GalleryEvent {
+    /// The gallery's name, such as `family-photos`. Only this shape has it.
+    pub gallery: String,
+    /// The step it is on, in a few words, such as "Uploading the gallery's
+    /// pages". On the last event, how it ended.
+    pub step: String,
+    /// So many steps done of so many.
+    pub done: u32,
+    pub total: u32,
+    pub finished: bool,
+    /// On the last event: true when a person stopped it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stopped: bool,
+    /// On the last event of one that worked: the gallery's address.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
+    /// On the last event of one that worked: how many pictures and videos
+    /// it shows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shown: Option<usize>,
+    /// On the last event of one that did not: why, in a sentence.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub problem: Option<String>,
+    /// With `problem`: what sort of problem, as an error's kind is said
+    /// (`refused`, `unreachable`, `failed`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub problem_kind: Option<String>,
+}
+
 /// Progress reading, in the background, the files a quick search only
 /// sampled, and a last one when the pass ends.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -361,11 +394,13 @@ pub enum Said {
     Send(SendEvent),
     /// Checking for duplicates in the background, and its end.
     Check(CheckEvent),
+    /// Publishing a gallery, and its end.
+    Gallery(GalleryEvent),
 }
 
 impl Said {
     /// Its name, which is also the name of the window event the app sends
-    /// it as: `scan`, `survey`, `send` or `check`. A survey's result is
+    /// it as: `scan`, `survey`, `send`, `check` or `gallery`. A survey's result is
     /// `surveyed`.
     pub fn name(&self) -> &'static str {
         match self {
@@ -374,6 +409,7 @@ impl Said {
             Said::Surveyed(_) => "surveyed",
             Said::Send(_) => "send",
             Said::Check(_) => "check",
+            Said::Gallery(_) => "gallery",
         }
     }
 
@@ -382,7 +418,9 @@ impl Said {
     /// nothing around them, as the app's screens receive them.
     fn from_value(value: serde_json::Value) -> serde_json::Result<Self> {
         let has = |field: &str| value.get(field).is_some();
-        if has("hints") {
+        if has("gallery") {
+            serde_json::from_value(value).map(Said::Gallery)
+        } else if has("hints") {
             serde_json::from_value(value).map(Said::Surveyed)
         } else if has("name") {
             serde_json::from_value(value).map(Said::Scan)
@@ -401,6 +439,7 @@ impl Said {
             Said::Scan(e) => e.finished,
             Said::Send(e) => e.finished,
             Said::Check(e) => e.finished,
+            Said::Gallery(e) => e.finished,
             Said::Surveyed(_) => true,
             Said::Survey(_) => false,
         }
@@ -514,6 +553,23 @@ mod tests {
                 stopped: true,
                 left: 1,
                 said: crate::words::check_stopped(1),
+            }),
+            Said::Gallery(GalleryEvent {
+                gallery: "family-photos".into(),
+                step: "Uploading the gallery's pages".into(),
+                done: 3,
+                total: 6,
+                ..GalleryEvent::default()
+            }),
+            Said::Gallery(GalleryEvent {
+                gallery: "family-photos".into(),
+                step: "Published".into(),
+                done: 6,
+                total: 6,
+                finished: true,
+                address: Some("https://keevoro-family-photos.example.workers.dev/Q7cWm2Lx9pTzR4vNa8bKe3/".into()),
+                shown: Some(11),
+                ..GalleryEvent::default()
             }),
         ];
         for said in all {

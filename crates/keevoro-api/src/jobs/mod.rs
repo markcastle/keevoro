@@ -47,11 +47,16 @@ mod by_itself;
 mod duplicates;
 mod looking;
 pub mod own;
+mod publishing;
 mod putting_right;
 pub mod said;
 mod surveying;
 #[cfg(test)]
 pub(crate) mod tests;
+#[cfg(test)]
+pub(crate) use tests::{
+    card_going_to_usb_for as card_going_to_usb_for_tests, one_at_a_time as one_at_a_time_for_tests,
+};
 
 use crate::backups::Named;
 use crate::error::{Error, Result};
@@ -80,7 +85,8 @@ pub use duplicates::DuplicatesLeft;
 pub use keevoro_core::background::StartFacts;
 pub use looking::OtherDrive;
 pub use said::{
-    CheckEvent, DifferentDrive, HintView, Outcome, Said, ScanEvent, SendEvent, SurveyEvent, SurveyView, TopView,
+    CheckEvent, DifferentDrive, GalleryEvent, HintView, Outcome, Said, ScanEvent, SendEvent, SurveyEvent, SurveyView,
+    TopView,
 };
 
 /// How often a running job says how it is getting on. Often enough to feel
@@ -144,6 +150,10 @@ pub enum JobKind {
     /// sampled, so that true duplicates are known. Keevoro starts it
     /// itself after a search or a backup.
     Duplicates,
+    /// `gallery.publish`. Run only in the program that started it, and
+    /// never written into what other programs read (`across`), so an older
+    /// Keevoro never meets a kind of job it does not know.
+    Publish,
 }
 
 /// The two things only one of which may run on a backup at once.
@@ -171,6 +181,7 @@ impl JobKind {
             JobKind::LookAgain => Some(Op::SourcesLookAgain),
             JobKind::BackUp => Some(Op::BackupRun),
             JobKind::Check => Some(Op::BackupCheck),
+            JobKind::Publish => Some(Op::GalleryPublish),
             JobKind::Duplicates => None,
         }
     }
@@ -179,7 +190,7 @@ impl JobKind {
         match self {
             JobKind::Look | JobKind::LookAgain => Some(Slot::Looking),
             JobKind::BackUp | JobKind::Check => Some(Slot::BackingUp),
-            JobKind::Survey | JobKind::Duplicates => None,
+            JobKind::Survey | JobKind::Duplicates | JobKind::Publish => None,
         }
     }
 
@@ -197,6 +208,7 @@ impl JobKind {
             JobKind::Look | JobKind::LookAgain => Some("Asked to stop the search"),
             JobKind::BackUp => Some("Asked to stop sending after the file in hand"),
             JobKind::Check => Some("Asked to stop checking after the destination in hand"),
+            JobKind::Publish => Some("Asked to stop publishing the gallery after the step in hand"),
             JobKind::Survey | JobKind::Duplicates => None,
         }
     }
@@ -508,6 +520,12 @@ impl Job {
 
     fn on_backup(&self, id: &str) -> bool {
         self.backup_id() == Some(id)
+    }
+
+    /// False for a job other programs are never told of: publishing a
+    /// gallery, which an older Keevoro could not read.
+    fn shared(&self) -> bool {
+        self.kind() != JobKind::Publish
     }
 
     fn backup_id(&self) -> Option<&str> {
@@ -1008,6 +1026,10 @@ impl Jobs {
                 counts.done = Some(e.done as u64);
                 counts.total = Some(e.total as u64);
             }
+            Some(Said::Gallery(e)) => {
+                counts.done = Some(u64::from(e.done));
+                counts.total = Some(u64::from(e.total));
+            }
             Some(Said::Send(_) | Said::Surveyed(_)) | None => {}
         }
         let sending = matches!(job.kind(), JobKind::BackUp | JobKind::Check);
@@ -1300,14 +1322,14 @@ impl Work for Jobs {
             let running: Vec<Arc<Job>> = registry
                 .running
                 .iter()
-                .filter(|j| j.on_backup(backup) && !j.gone.load(Ordering::SeqCst))
+                .filter(|j| j.on_backup(backup) && !j.gone.load(Ordering::SeqCst) && j.shared())
                 .cloned()
                 .collect();
             let mut ended: Vec<across::status::Ended> = registry
                 .ended
                 .iter()
                 .rev()
-                .filter(|e| e.backup.as_deref() == Some(backup))
+                .filter(|e| e.backup.as_deref() == Some(backup) && e.status.handle.job != JobKind::Publish)
                 .take(across::status::ENDED_KEPT)
                 .map(|e| across::status::Ended {
                     job: e.job,
