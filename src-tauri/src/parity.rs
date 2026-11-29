@@ -73,6 +73,7 @@ const BACKED: &[(&str, &[Op])] = &[
     ("plugins", &[Op::PluginsList]),
     ("gallery_templates", &[Op::GalleryTemplates]),
     ("gallery_look", &[Op::GalleryLook]),
+    ("gallery_pictures", &[Op::GalleryPictures]),
     ("save_gallery_key", &[Op::GallerySaveKey]),
     ("publish_gallery", &[Op::GalleryPublish]),
     ("stop_publishing", &[Op::JobsStop]),

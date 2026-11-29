@@ -152,7 +152,7 @@ mod tests {
         ] {
             assert!(op_named(kept).is_none(), "{kept}");
         }
-        assert_eq!(tools.len(), 59);
+        assert_eq!(tools.len(), 60);
         // Publishing makes pictures public, and says so to the agent.
         let publish = tools.iter().find(|t| t.name == "publish_gallery").unwrap();
         assert!(publish

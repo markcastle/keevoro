@@ -53,7 +53,8 @@ macro_rules! files {
 /// Every file of Plain's package. A test checks this is exactly what its
 /// `files.toml` lists, with `plugin.toml` and `files.toml` themselves.
 const PLAIN_FILES: &[(&str, &[u8])] = files!("templates/plain":
-    "plugin.toml", "files.toml", "README.md", "icon.svg", "index.html", "plain.css", "plain.js", "preview.png",
+    "plugin.toml", "files.toml", "LICENSE.md", "README.md", "icon.svg", "index.html", "plain.css", "plain.js",
+    "preview.png",
 );
 
 /// Every file of the Cloudflare gallery's package, its source included.
@@ -301,6 +302,17 @@ mod tests {
 
     fn repository() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+    }
+
+    #[test]
+    fn plain_is_mit_and_carries_its_licence_so_anyone_may_build_on_it() {
+        let plain = Embedded::named(PLAIN).unwrap();
+        assert_eq!(plain.manifest().unwrap().licence, "MIT");
+        let licence = String::from_utf8(plain.file("LICENSE.md").to_vec()).unwrap();
+        assert!(licence.starts_with("# MIT License"), "{licence}");
+        // The publisher keeps Keevoro's own licence.
+        let publisher = Embedded::named(CLOUDFLARE_GALLERY).unwrap();
+        assert_eq!(publisher.manifest().unwrap().licence, "FSL-1.1-MIT");
     }
 
     #[test]

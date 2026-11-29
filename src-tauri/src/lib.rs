@@ -298,6 +298,7 @@ fn app<R: Runtime>(
             commands::plugins,
             commands::gallery_templates,
             commands::gallery_look,
+            commands::gallery_pictures,
             commands::save_gallery_key,
             commands::publish_gallery,
             commands::stop_publishing,

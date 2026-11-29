@@ -797,6 +797,10 @@ pub fn call(keevoro: &Keevoro, op: Op, backup: Option<&str>, request: Value) -> 
             read::<Nothing>(request)?;
             answer(keevoro.gallery_look(&named()?)?)
         }
+        Op::GalleryPictures => {
+            let r: galleries::GalleryPicturesRequest = read(request)?;
+            answer(keevoro.gallery_pictures(&named()?, &r)?)
+        }
         Op::GallerySaveKey => {
             let r: galleries::SaveGalleryKeyRequest = read_hiding(request, &["token"])?;
             answer(keevoro.save_gallery_key(&r)?)

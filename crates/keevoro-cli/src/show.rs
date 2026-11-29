@@ -1745,6 +1745,12 @@ pub fn gallery_look(io: &mut Io<'_>, _: &ArgMatches, look: &Value) -> Said_ {
             s(c, "id")
         )?;
     }
+    if each(&look["collections"]).next().is_some() {
+        writeln!(
+            io.out,
+            "To show only some pictures of a collection, `keevoro gallery pictures COLLECTION` lists them with their ids."
+        )?;
+    }
     if let Some(said) = look.get("notReadySaid").and_then(Value::as_str) {
         writeln!(io.out, "{said}")?;
     }
@@ -1768,6 +1774,50 @@ pub fn gallery_look(io: &mut Io<'_>, _: &ArgMatches, look: &Value) -> Said_ {
             writeln!(io.out, "  {line}")?;
         }
         writeln!(io.out, "  Cloudflare's own prices: {}", s(look, "pricing"))?;
+    }
+    Ok(Code::Worked)
+}
+
+/// `keevoro gallery pictures`
+pub fn gallery_pictures(io: &mut Io<'_>, _: &ArgMatches, answer: &Value) -> Said_ {
+    let all: Vec<&Value> = each(&answer["pictures"]).collect();
+    let not_ready = all.iter().filter(|p| !yes(p, "ready")).count();
+    writeln!(io.out, "{}: {}", s(answer, "title"), count(all.len(), "picture"))?;
+    for p in &all {
+        let mut about = Vec::new();
+        if yes(p, "video") {
+            about.push("video");
+        }
+        if !yes(p, "ready") {
+            about.push("no preview in the bucket yet");
+        }
+        let about = if about.is_empty() {
+            String::new()
+        } else {
+            format!("  ({})", about.join(", "))
+        };
+        writeln!(io.out, "  {}  {}{about}", s(p, "id"), s(p, "name"))?;
+    }
+    if not_ready > 0 {
+        writeln!(
+            io.out,
+            "{} {} no preview in the bucket yet, so {} can't be shown until a backup sends {}.",
+            count(not_ready, "picture"),
+            if not_ready == 1 { "has" } else { "have" },
+            if not_ready == 1 { "it" } else { "they" },
+            if not_ready == 1 {
+                "its preview"
+            } else {
+                "their previews"
+            }
+        )?;
+    }
+    if !all.is_empty() {
+        writeln!(
+            io.out,
+            "To show only some: keevoro gallery publish --pictures \"{}=ID,ID\"",
+            s(answer, "collection")
+        )?;
     }
     Ok(Code::Worked)
 }

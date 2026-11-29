@@ -654,6 +654,19 @@ export type GalleryCollection = {
   pictures: string[]
 }
 
+/** `gallery.pictures`: one photo or video of a collection, for choosing single ones. Its id is the one `preview` takes. */
+export type GalleryPicture = {
+  id: string
+  /** Its file name, such as IMG_0048.jpg. */
+  name: string
+  video: boolean
+  /** False while its preview has not reached the bucket, so it can't be shown yet. */
+  ready: boolean
+}
+
+/** `gallery.pictures`: a collection's photos and videos, in its own order. */
+export type GalleryPictures = { collection: string; title: string; pictures: GalleryPicture[] }
+
 /** A collection chosen for a gallery: all of it, or only some pictures. */
 export type ChosenCollection = { collection: string; pictures?: string[] }
 
@@ -1698,6 +1711,8 @@ export interface Backend {
   galleryTemplates(): Promise<GalleryTemplate[]>
   /** What a gallery of this backup could show, and the one it has. */
   galleryLook(): Promise<GalleryLook>
+  /** One collection's photos and videos in the bucket, by id and name, for choosing single ones. */
+  galleryPictures(collection: string): Promise<GalleryPictures>
   /** Keeps the Cloudflare API token in the keychain, or forgets it. It is never given back. */
   saveGalleryKey(change: { token?: string; forget?: boolean }): Promise<{ saved: boolean }>
   /** Starts publishing; the steps and how it ended arrive through onGallery. Refused at once, with the reason, when something is wrong. */
@@ -1893,6 +1908,7 @@ async function tauriBackend(): Promise<Backend> {
           })),
       ),
     galleryLook: () => invoke('gallery_look'),
+    galleryPictures: (collection) => invoke('gallery_pictures', { collection }),
     saveGalleryKey: (change) => invoke('save_gallery_key', { request: change }),
     publishGallery: (request) => invoke('publish_gallery', { request }),
     stopPublishing: () => invoke('stop_publishing'),

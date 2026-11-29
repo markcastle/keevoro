@@ -4,9 +4,14 @@
 format = 1
 
 [[file]]
+path = "LICENSE.md"
+size = 1066
+blake3 = "6fc5503946c29517ea8ee4174eedbaf98ac50786273e6d197752781d38b324ba"
+
+[[file]]
 path = "README.md"
-size = 649
-blake3 = "3f2af2a334d677c92ad1a347566f133b965d1de3e3eb15e43c3f0d0e33b86e6b"
+size = 838
+blake3 = "e0adb08be561b98d4083ea5079635c464732bbda37dbea2f5f410558d25dd887"
 
 [[file]]
 path = "icon.svg"

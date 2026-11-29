@@ -4589,10 +4589,10 @@ try {
     'the parts in the order a person decides',
   )
   // Nothing is chosen the first time, and Publish says why it waits.
-  assert.deepEqual(await collectionsList.getByRole('checkbox').evaluateAll((all) => all.map((b) => b.checked)), [false, false, false])
+  assert.deepEqual(await collectionsList.getByRole('checkbox').evaluateAll((all) => all.map((b) => b.checked)), [false, false, false, false])
   assert.deepEqual(
     (await collectionsList.getByRole('listitem').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ')),
-    ['Spain 2009 in Holidays 6 photos, 2 videos', 'Mum’s card 1 photo 3 pictures have no preview yet and would be left out', 'Cornwall in Holidays 12 photos'],
+    ['Spain 2009 in Holidays 6 photos, 2 videos', 'Mum’s card 1 photo 3 pictures have no preview yet and would be left out', 'Cornwall in Holidays 12 photos', 'Garden 2015 118 photos, 6 videos'],
     'each collection with its counts, and what of it is not ready',
   )
   assert.equal(await publishButton.innerText(), 'Publish')
@@ -4633,7 +4633,7 @@ try {
   assert.equal(await text('.gallery-summary'), '1 collection, 8 pictures, visible to anyone with the link.')
   assert.equal(await text('.gallery-why'), 'Save your Cloudflare API token first.')
   await page.getByRole('button', { name: 'Choose all' }).click()
-  assert.equal(await publishButton.innerText(), 'Publish 21 pictures')
+  assert.equal(await publishButton.innerText(), 'Publish 145 pictures')
   // Pictures with no preview yet: asked plainly, only now.
   const unready = page.locator('.gallery-question')
   assert.match(await unready.innerText(), /^3 pictures you chose have no preview in your bucket yet, so the gallery can’t show them\./)
@@ -4853,6 +4853,203 @@ try {
   assert.equal(await cloudflarePlugin.getByRole('button', { name: 'Forget' }).count(), 0)
   await page.getByRole('searchbox', { name: 'Search Settings' }).fill('plugins')
   assert.equal(await page.locator('#settings-found button').first().innerText(), 'Plugins\nSettings')
+
+  // ======================================================================
+  // --- Choosing single pictures for a gallery (ui/src/galleryPictures.tsx),
+  // against demoGallery.ts: Spain 2009 has 8 pictures, 2 of them videos;
+  // Mum's card 1 with a preview and 3 without; Garden 2015 has 124, to
+  // scroll through. A page of its own with Back, as looking inside a
+  // collection is everywhere else.
+  // ======================================================================
+  {
+    const SPAIN = (n) => `9f2c4be1a07d33${n.toString(16).padStart(2, '0')}`
+    const asked = () => page.evaluate(() => window.keevoroGalleryAsked ?? [])
+    const chooser = page.locator('.gallery-pictures')
+    const count = () => text('.gallery-pictures-count')
+    const ticks = chooser.getByRole('switch', { name: /^Show .* in the gallery$/ })
+    const tickOf = (name) => chooser.getByRole('switch', { name: `Show ${name} in the gallery`, exact: true })
+    const rowOf = (name) => collectionsList.getByRole('listitem').filter({ hasText: name })
+    const openChooser = async (name) => {
+      await page.getByRole('button', { name: `Choose pictures from ${name}`, exact: true }).click()
+      await page.getByRole('heading', { name: `Choose pictures from ${name}`, level: 1 }).waitFor()
+    }
+    const done = () => chooser.locator('.next').getByRole('button', { name: 'Done' }).click()
+    const flat = (box) => box.evaluate((el) => {
+      const style = getComputedStyle(el)
+      return { border: style.borderTopWidth + style.borderLeftWidth, background: style.backgroundColor, shadow: style.boxShadow }
+    })
+
+    await galleryAt('token')
+    // Only a ticked collection offers its pictures.
+    assert.equal(await page.getByRole('button', { name: /^Choose pictures from/ }).count(), 0)
+    await tickCollection('Spain 2009').check()
+    const chooseSpain = page.getByRole('button', { name: 'Choose pictures from Spain 2009', exact: true })
+    assert.equal(await chooseSpain.innerText(), 'Choose pictures')
+    // The button is plain words under the row, lined up with the name, never a box.
+    const lined = await rowOf('Spain 2009').evaluate((li) => {
+      const name = li.querySelector('.gallery-collection-name').getBoundingClientRect()
+      const more = li.querySelector('.gallery-collection-more button').getBoundingClientRect()
+      return Math.abs(name.left - more.left)
+    })
+    assert.ok(lined <= 1, `Choose pictures lines up with the collection’s name (${lined}px apart)`)
+    assert.deepEqual(await flat(rowOf('Spain 2009').locator('.gallery-collection-more')), { border: '0px0px', background: 'rgba(0, 0, 0, 0)', shadow: 'none' })
+
+    // Opened: its own page, every picture ticked to start with, the count, and the foot of the side band.
+    await openChooser('Spain 2009')
+    assert.equal(await page.getByRole('heading', { name: 'Choose pictures from Spain 2009' }).evaluate((h) => h === document.activeElement), true, 'the focus is on the new page')
+    await footHere('Choosing pictures for a gallery')
+    assert.equal(await count(), '8 of 8 chosen')
+    assert.match(await text('.gallery-pictures header .status'), /^In Holidays\. Ticked pictures go in your gallery\. Click a picture to see it larger\./)
+    assert.deepEqual(await ticks.evaluateAll((all) => all.map((t) => t.getAttribute('aria-checked'))), Array(8).fill('true'))
+    // Videos are marked as videos.
+    assert.equal(await chooser.getByRole('button', { name: /, a video$/ }).count(), 2)
+    await chooser.locator('.tile .picture img').nth(7).waitFor()
+    assert.equal(await chooser.locator('.tile .play').count(), 2, 'each video wears the play mark')
+    assert.equal(await page.locator('.gallery-pictures-count').evaluate((el) => getComputedStyle(el).userSelect), 'auto', 'the words can be selected')
+    assert.deepEqual(await flat(chooser.locator('.gallery-pictures-bar')), { border: '0px0px', background: 'rgba(0, 0, 0, 0)', shadow: 'none' })
+    await shot('g10-choose-pictures')
+
+    // Two left out: the count follows, and it says new ones won't be added by themselves.
+    await tickOf('IMG_0049.jpg').click()
+    await tickOf('MVI_0050.mov').click()
+    assert.equal(await count(), '6 of 8 chosen')
+    assert.equal(await tickOf('IMG_0049.jpg').getAttribute('aria-checked'), 'false')
+    await chooser.getByText('Chosen one by one, so new pictures a backup adds here aren’t added by themselves.').waitFor()
+    await shot('g11-choose-pictures-two-out')
+    // The closer look says whether it is in, and changes it.
+    await chooser.getByRole('button', { name: 'Look at IMG_0052.jpg' }).click()
+    const viewer = page.getByRole('dialog', { name: 'IMG_0052.jpg' })
+    await viewer.waitFor()
+    await viewer.getByRole('switch', { name: '✓ In your gallery' }).waitFor()
+    await page.keyboard.press('ArrowLeft')
+    await page.getByRole('dialog', { name: 'IMG_0051.jpg' }).waitFor()
+    await page.keyboard.press('Escape')
+    await page.getByRole('dialog').waitFor({ state: 'detached' })
+
+    // Done: back on the page, at the same row, with every count following.
+    await done()
+    await page.getByRole('heading', { name: 'Share a gallery', level: 1 }).waitFor()
+    assert.equal(await chooseSpain.evaluate((b) => b === document.activeElement), true, 'back at the row it was opened from')
+    assert.match(await rowOf('Spain 2009').innerText(), /6 of 8 pictures/)
+    assert.match(await rowOf('Spain 2009').innerText(), /Chosen one by one, so new pictures a backup adds here aren’t added by themselves\./)
+    assert.equal(await publishButton.innerText(), 'Publish 6 pictures')
+    assert.equal(await text('.gallery-summary'), '1 collection, 6 pictures, visible to anyone with the link.')
+    await shot('g12-gallery-some-pictures')
+
+    // Published: the request carries the pictures' ids, and the gallery says what it shows.
+    await publishButton.click()
+    await page.locator('.gallery-live').getByRole('heading', { name: 'Your gallery is up' }).waitFor()
+    const sent = (await asked()).at(-1)
+    assert.deepEqual(sent.chosen, [{ collection: 'holidays-spain-2009', pictures: [0, 3, 4, 5, 6, 7].map(SPAIN) }])
+    assert.match(await text('.gallery-live'), /1 collection, 6 pictures, visible to anyone with the link\./)
+    assert.equal(await text('.gallery-publish p.quiet'), 'Your gallery shows these choices. Change anything above to publish again.')
+
+    // Opened again: the same ticks. Done with nothing changed changes nothing.
+    await openChooser('Spain 2009')
+    assert.equal(await count(), '6 of 8 chosen')
+    assert.equal(await tickOf('IMG_0049.jpg').getAttribute('aria-checked'), 'false')
+    assert.equal(await tickOf('IMG_0048.jpg').getAttribute('aria-checked'), 'true')
+    await chooser.getByRole('button', { name: '‹ Back' }).click()
+    await page.getByRole('heading', { name: 'Share a gallery', level: 1 }).waitFor()
+    assert.equal(await text('.gallery-publish p.quiet'), 'Your gallery shows these choices. Change anything above to publish again.')
+
+    // One more ticked: Publish changes, carrying it.
+    await openChooser('Spain 2009')
+    await tickOf('IMG_0049.jpg').click()
+    assert.equal(await count(), '7 of 8 chosen')
+    await done()
+    assert.equal(await publishButton.innerText(), 'Publish changes')
+    assert.match(await rowOf('Spain 2009').innerText(), /7 of 8 pictures/)
+
+    // Choose none is the collection not chosen; ticking it again is all of it.
+    await openChooser('Spain 2009')
+    await chooser.getByRole('button', { name: 'Choose none' }).click()
+    assert.equal(await count(), '0 of 8 chosen')
+    await chooser.getByText('With none chosen, Spain 2009 isn’t in your gallery.').waitFor()
+    await done()
+    assert.equal(await tickCollection('Spain 2009').isChecked(), false)
+    assert.equal(await chooseSpain.count(), 0)
+    assert.equal(await text('.gallery-why'), 'Choose at least one collection to show.')
+    await tickCollection('Spain 2009').check()
+    assert.match(await rowOf('Spain 2009').innerText(), /6 photos, 2 videos/)
+    assert.doesNotMatch(await rowOf('Spain 2009').innerText(), /Chosen one by one/)
+    await openChooser('Spain 2009')
+    assert.equal(await count(), '8 of 8 chosen')
+    await done()
+
+    // A picture with no preview yet is shown as such, and can't be ticked.
+    await tickCollection('Mum’s card').check()
+    await openChooser('Mum’s card')
+    assert.equal(await count(), '1 of 1 chosen')
+    assert.equal(
+      await text('.gallery-pictures .gallery-not-ready'),
+      '3 pictures here have no preview in your bucket yet, so they can’t be chosen. Back up again to send their previews.',
+    )
+    assert.equal(await ticks.count(), 1, 'only the one with a preview has a tick')
+    assert.equal(await chooser.locator('.tile.not-ready .why').count(), 3)
+    assert.equal(await text('.tile.not-ready .why'), 'No preview yet')
+    await chooser.getByRole('button', { name: 'Look at IMG_0302.jpg' }).dblclick()
+    assert.equal(await count(), '1 of 1 chosen', 'double-clicking one with no preview ticks nothing')
+    await page.waitForTimeout(400)
+    if ((await page.getByRole('dialog').count()) > 0) {
+      await page.getByRole('dialog').getByText('No preview yet: it can’t be chosen until a backup sends it.').waitFor()
+      await page.keyboard.press('Escape')
+    }
+    assert.equal(await chooser.getByRole('button', { name: 'Choose all' }).count(), 0, 'nothing to choose between with one')
+    await shot('g13-choose-pictures-not-ready')
+    // As a list: a tick and a name each, those with no preview not to be ticked.
+    await chooser.getByRole('radiogroup', { name: 'View' }).getByRole('radio', { name: 'List' }).click()
+    const boxes = chooser.getByRole('checkbox')
+    assert.equal(await boxes.count(), 4)
+    assert.deepEqual(await boxes.evaluateAll((all) => all.map((b) => b.disabled)), [false, true, true, true])
+    assert.match(await text('.gallery-pick-row.out'), /IMG_0301\.jpg\s+No preview yet\s+Photo/)
+    await shot('g14-choose-pictures-list')
+    await chooser.getByRole('radiogroup', { name: 'View' }).getByRole('radio', { name: 'Pictures' }).click()
+    await done()
+
+    // Many pictures: only those near the screen are drawn, and the end can be reached.
+    await tickCollection('Garden 2015').check()
+    await openChooser('Garden 2015')
+    assert.equal(await count(), '124 of 124 chosen')
+    const drawn = await chooser.locator('.tile').count()
+    assert.ok(drawn > 0 && drawn < 124, `only the tiles near the screen are drawn (${drawn})`)
+    await chooser.getByRole('button', { name: 'Choose none' }).click()
+    await chooser.locator('.virtual-tiles').evaluate((grid) => grid.scrollIntoView({ block: 'end' }))
+    await tickOf('IMG_1124.jpg').click()
+    assert.equal(await count(), '1 of 124 chosen')
+    await shot('g15-choose-pictures-many')
+    // However far it is scrolled, the count and Done are in view.
+    assert.ok(await chooser.locator('.next').getByRole('button', { name: 'Done' }).isVisible())
+    const foot = await chooser.locator('.next').boundingBox()
+    assert.ok(foot && foot.y + foot.height <= 900 + 1, 'the bar sits at the foot of the window')
+    await chooser.locator('.gallery-pictures-bar').scrollIntoViewIfNeeded()
+    await fitsNarrow('Choosing pictures for a gallery')
+    await narrowShots('g16-choose-pictures', chooser.locator('h1'))
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await shot('g17-choose-pictures-dark')
+    await page.emulateMedia({ colorScheme: 'light' })
+    await done()
+    assert.match(await rowOf('Garden 2015').innerText(), /1 of 124 pictures/)
+    assert.equal(await publishButton.innerText(), 'Publish changes')
+
+    // Keyboard alone: from Back to a tick, Space to leave it out, and on to Done.
+    await openChooser('Spain 2009')
+    await chooser.getByRole('button', { name: '‹ Back' }).focus()
+    for (let i = 0; i < 30 && !(await page.evaluate(() => document.activeElement?.getAttribute('role') === 'switch' && !!document.activeElement.closest('.tile'))); i++) {
+      await page.keyboard.press('Tab')
+    }
+    await page.keyboard.press('Space')
+    assert.equal(await count(), '7 of 8 chosen', 'Space leaves a picture out')
+    for (let i = 0; i < 40 && (await page.evaluate(() => document.activeElement?.textContent)) !== 'Done'; i++) {
+      await page.keyboard.press('Tab')
+    }
+    await page.keyboard.press('Enter')
+    await page.getByRole('heading', { name: 'Share a gallery', level: 1 }).waitFor()
+    assert.match(await rowOf('Spain 2009').innerText(), /7 of 8 pictures/)
+    await tallShot('g18-gallery-picked-rows')
+    await fitsNarrow('Share a gallery, with pictures chosen')
+  }
+  // --- end of choosing single pictures
 
   // ======================================================================
   // --- Reset with a gallery still up (ui/src/settings/reset.tsx), against

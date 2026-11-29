@@ -1402,6 +1402,25 @@ pub async fn gallery_look<R: Runtime>(app: AppHandle<R>) -> Said<keevoro_api::ga
     .map_err(say)?
 }
 
+/// One collection's photos and videos in this backup's bucket, by id and
+/// name, for choosing single ones for its gallery.
+#[tauri::command]
+pub async fn gallery_pictures<R: Runtime>(
+    app: AppHandle<R>,
+    collection: String,
+) -> Said<keevoro_api::galleries::GalleryPictures> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let shared = app.state::<Shared>();
+        let open = open_backup(&shared)?;
+        shared
+            .keevoro
+            .gallery_pictures(&open, &keevoro_api::galleries::GalleryPicturesRequest { collection })
+            .map_err(say)
+    })
+    .await
+    .map_err(say)?
+}
+
 /// Keeps the Cloudflare API token in the keychain, or forgets it. It is
 /// never given back to the window.
 #[tauri::command]

@@ -495,6 +495,8 @@ New, and not yet tried widely: a gallery shows pictures you choose from a backup
 keevoro gallery
 keevoro gallery key
 keevoro gallery publish --collection holidays-spain-2009 --password
+keevoro gallery pictures "Spain 2009"
+keevoro gallery publish --pictures "Spain 2009=9f2c4be1a07d3300,9f2c4be1a07d3303"
 ```
 
 `keevoro gallery` says what a gallery of this backup could show: each collection in the bucket, how many of its pictures can be shown, and how many have no previews there yet, with what to do about it. A gallery needs a backup to Cloudflare R2, with previews switched on (`keevoro previews on`), and it uses that destination's account and bucket, so you never type them again. The first time, it also says what a gallery may cost you (usually nothing).
@@ -507,9 +509,10 @@ keevoro gallery publish --collection holidays-spain-2009 --password
 | --- | --- |
 | `keevoro plugins` | The plugins Keevoro has: for now the two built in, the Plain look and the Cloudflare gallery. Each with whether it runs in Keevoro's sandbox, the only internet addresses it may reach, and the keys it asks for, with whether you have given each. A key is never shown. |
 | `keevoro gallery` | What a gallery of this backup could show, what isn't ready and why, what it may cost, and the gallery it has, if any. |
+| `keevoro gallery pictures COLLECTION` | The photos and videos of one collection, by the id `keevoro gallery` gives or its name: each with the id `--pictures` takes and its file name, marking videos and any whose preview hasn't reached the bucket yet. |
 | `keevoro gallery templates` | The looks a gallery can have, each with the settings `--setting` takes. |
 | `keevoro gallery key` | Keeps your Cloudflare API token, read from standard input or asked for without being shown. `--forget` forgets it. |
-| `keevoro gallery publish` | Publishes this backup's gallery, or updates it. `--collection ID` (more than once for several) chooses what is shown, by the id `keevoro gallery` gives or the collection's name; `--title`, `--template` and `--setting accent=Green` its look; `--password` asks visitors for a shared password, read from standard input or asked for without being shown, and `--link` lets anyone with the address in; `--originals on` lets visitors download originals, which include where and when each picture was taken if the camera recorded it; `--workers-name NAME` gives your account a `workers.dev` name, only if it has none yet. Anything not given is as it was last published. |
+| `keevoro gallery publish` | Publishes this backup's gallery, or updates it. `--collection ID` (more than once for several) chooses what is shown, by the id `keevoro gallery` gives or the collection's name, with every picture it has and any a later backup adds; `--pictures COLLECTION=ID,ID` (once for each collection) shows only those pictures of it, by the ids `keevoro gallery pictures` lists, and new pictures in it are not added by themselves; `--title`, `--template` and `--setting accent=Green` its look; `--password` asks visitors for a shared password, read from standard input or asked for without being shown, and `--link` lets anyone with the address in; `--originals on` lets visitors download originals, which include where and when each picture was taken if the camera recorded it; `--workers-name NAME` gives your account a `workers.dev` name, only if it has none yet. Anything not given is as it was last published. |
 | `keevoro gallery status` | Asks Cloudflare whether the gallery is still up. |
 | `keevoro gallery take-down` | Takes the gallery off the internet. Your backup is not touched, and your choices are kept for publishing again. |
 

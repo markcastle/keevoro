@@ -485,6 +485,72 @@ impl Keevoro {
         look.cost = cost_words(look.backup_bytes);
         Ok(look)
     }
+
+    /// `gallery.pictures`: the photos and videos of one collection in the
+    /// bucket, each by its id and name, for choosing single ones. Those
+    /// with no preview there yet are listed too, marked, as they can't be
+    /// shown until a backup sends their previews.
+    pub fn gallery_pictures(&self, named: &Named, request: &GalleryPicturesRequest) -> Result<GalleryPictures> {
+        let r2 = in_r2(named)?.map_err(Error::refused)?;
+        let (index, _) = at_destination(named, &r2)?;
+        let wanted = request.collection.trim();
+        let album = index.albums.iter().find(|a| a.id == wanted).ok_or_else(|| {
+            Error::not_found(format!(
+                "This backup has no collection \"{}\" in its bucket. look_at_gallery lists those it has.",
+                keevoro_plugin::shown(wanted)
+            ))
+        })?;
+        let pictures = album
+            .items
+            .iter()
+            .filter_map(|id| {
+                let item = index.items.get(id).filter(|i| is_picture(i.kind))?;
+                Some(GalleryPicture {
+                    id: id.clone(),
+                    name: item.path.rsplit('/').next().unwrap_or(&item.path).to_string(),
+                    video: item.kind == ItemType::Video,
+                    ready: shows_in_a_gallery(item),
+                })
+            })
+            .collect();
+        Ok(GalleryPictures {
+            collection: album.id.clone(),
+            title: album.title.clone(),
+            pictures,
+        })
+    }
+}
+
+/// `gallery.pictures`: which collection's pictures to list.
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct GalleryPicturesRequest {
+    /// The collection's id, as look_at_gallery gives it.
+    pub collection: String,
+}
+
+/// One photo or video of a collection, for choosing single ones.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GalleryPicture {
+    /// What publishing takes in a collection's `pictures` to choose it.
+    pub id: String,
+    /// Its file name, such as `IMG_0048.jpg`.
+    pub name: String,
+    pub video: bool,
+    /// False while its preview has not reached the bucket, so a gallery
+    /// can't show it yet.
+    pub ready: bool,
+}
+
+/// `gallery.pictures`
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GalleryPictures {
+    pub collection: String,
+    pub title: String,
+    /// In the order the collection has them.
+    pub pictures: Vec<GalleryPicture>,
 }
 
 // ---- gallery.save_key ----
@@ -1220,6 +1286,92 @@ pub(crate) mod tests {
         let last = last_word(&keevoro, job.id);
         let ready: usize = look.collections.iter().map(|c| c.photos + c.videos).sum();
         assert_eq!(last.shown, Some(ready), "{last:?}");
+    }
+
+    #[test]
+    fn a_collections_pictures_are_listed_by_id_and_name_marking_those_not_ready() {
+        let _turn = one_at_a_time();
+        let dir = tempfile::tempdir().unwrap();
+        let (keevoro, named, _cloud) = backed_up_to_r2(dir.path());
+        let look = keevoro.gallery_look(&named).unwrap();
+        let first = look.collections[0].clone();
+        let listed = call(&keevoro, Op::GalleryPictures, None, json!({ "collection": first.id })).unwrap();
+        assert_eq!(listed["collection"], json!(first.id));
+        assert_eq!(listed["title"], json!(first.title));
+        let pictures = listed["pictures"].as_array().unwrap();
+        assert_eq!(pictures.len(), first.photos + first.videos);
+        // The same ids gallery.look gives, in the same order, and a name each.
+        let ids: Vec<&str> = pictures.iter().map(|p| p["id"].as_str().unwrap()).collect();
+        assert_eq!(ids, first.pictures.iter().map(String::as_str).collect::<Vec<_>>());
+        for p in pictures {
+            assert!(p["name"].as_str().unwrap().contains('.'), "{p}");
+            assert!(!p["name"].as_str().unwrap().contains('/'), "{p}");
+            assert_eq!(p["ready"], true);
+            assert!(p["video"].is_boolean());
+        }
+
+        // A picture whose small picture never reached the bucket is listed,
+        // marked as not ready, and is not among those gallery.look offers.
+        let sqlite = rusqlite::Connection::open(named.home.join(".keevoro").join("catalog.sqlite")).unwrap();
+        sqlite
+            .execute(
+                "DELETE FROM uploaded WHERE rowid = (SELECT rowid FROM uploaded WHERE key LIKE 'renditions/thumb/%' \
+                 LIMIT 1)",
+                [],
+            )
+            .unwrap();
+        let look = keevoro.gallery_look(&named).unwrap();
+        let without = look.collections.iter().find(|c| c.not_ready == 1).unwrap();
+        let listed = keevoro
+            .gallery_pictures(
+                &named,
+                &GalleryPicturesRequest {
+                    collection: without.id.clone(),
+                },
+            )
+            .unwrap();
+        let unready: Vec<&GalleryPicture> = listed.pictures.iter().filter(|p| !p.ready).collect();
+        assert_eq!(unready.len(), 1);
+        assert!(!without.pictures.contains(&unready[0].id));
+
+        let e = call(&keevoro, Op::GalleryPictures, None, json!({ "collection": "no-such" })).unwrap_err();
+        assert_eq!(e.kind, Kind::NotFound);
+        assert!(e.message.contains("look_at_gallery lists"), "{e}");
+    }
+
+    #[test]
+    fn a_gallery_of_single_pictures_shows_only_those_and_keeps_them_chosen() {
+        let _turn = one_at_a_time();
+        let dir = tempfile::tempdir().unwrap();
+        let (keevoro, named, _cloud) = backed_up_to_r2(dir.path());
+        keevoro
+            .save_gallery_key(&SaveGalleryKeyRequest {
+                token: Some(MADE_UP_TOKEN.into()),
+                forget: None,
+            })
+            .unwrap();
+        let look = keevoro.gallery_look(&named).unwrap();
+        let first = look.collections.iter().find(|c| c.pictures.len() >= 2).unwrap().clone();
+        let one = first.pictures[1].clone();
+        let job = call(
+            &keevoro,
+            Op::GalleryPublish,
+            None,
+            json!({ "chosen": [{ "collection": first.id, "pictures": [one] }] }),
+        )
+        .unwrap();
+        let last = last_word(&keevoro, serde_json::from_value(job["id"].clone()).unwrap());
+        assert_eq!(last.shown, Some(1), "{last:?}");
+        let published = call(&keevoro, Op::GalleryLook, None, json!({})).unwrap()["published"].clone();
+        assert_eq!(
+            published["chosen"],
+            json!([{ "collection": first.id, "pictures": [one] }]),
+            "as the window reads it back"
+        );
+        assert!(published["said"]
+            .as_str()
+            .unwrap()
+            .starts_with("1 collection, 1 picture,"));
     }
 
     #[test]

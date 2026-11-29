@@ -75,7 +75,7 @@ export function HowToSection(props: { api: Backend; onGo: (going: Going) => void
     },
     {
       id: 'howGallery',
-      said: 'For a backup to Cloudflare R2: on the backup screen, choose Share a gallery, tick the collections to show and press Publish. Visitors see only what you chose, by a link or with a password, and your backup is never touched.',
+      said: 'For a backup to Cloudflare R2: on the backup screen, choose Share a gallery, tick the collections to show (Choose pictures picks single ones in a collection) and press Publish. Visitors see only what you chose, by a link or with a password, and your backup is never touched.',
       button: 'Share a gallery',
       going: { gallery: true },
     },

@@ -1788,6 +1788,22 @@ fn the_built_in_plugins_and_a_gallery_are_reached_from_the_command_line_and_keys
         "{}",
         publish.err
     );
+    let pictures = at.keevoro(&["gallery", "pictures", "Holiday videos"]);
+    assert_eq!(pictures.code, Code::Refused, "{}", pictures.err);
+    assert!(
+        pictures.err.contains("Galleries need a backup to Cloudflare R2"),
+        "{}",
+        pictures.err
+    );
+    let wrong = at.keevoro(&["gallery", "publish", "--pictures", "Holiday videos"]);
+    assert_eq!(wrong.code, Code::NotUnderstood, "{}", wrong.err);
+    assert!(
+        wrong
+            .err
+            .contains("`keevoro gallery pictures COLLECTION` lists the ids"),
+        "{}",
+        wrong.err
+    );
     let status = at.keevoro(&["gallery", "status"]);
     assert_eq!(
         status.out,
@@ -1797,4 +1813,53 @@ fn the_built_in_plugins_and_a_gallery_are_reached_from_the_command_line_and_keys
     assert_eq!(down.code, Code::NotFound, "{}", down.err);
     let forgot = at.keevoro(&["gallery", "key", "--forget"]);
     assert_eq!(forgot.out, "No Cloudflare API token is kept on this computer.\n");
+}
+
+#[test]
+fn single_pictures_for_a_gallery_are_named_by_collection_and_listed_with_their_ids() {
+    use crate::commands::pictures_choice;
+    assert_eq!(
+        pictures_choice("Holiday videos=9f2c4be1a07d3300, 4be1a07d33009f2c").unwrap(),
+        (
+            "Holiday videos".to_string(),
+            vec!["9f2c4be1a07d3300".to_string(), "4be1a07d33009f2c".to_string()]
+        )
+    );
+    // A name with = in it is still read whole: the ids never have one.
+    assert_eq!(pictures_choice("a=b=9f2c4be1a07d3300").unwrap().0, "a=b");
+    for wrong in ["Holiday videos", "=9f2c4be1a07d3300", "Holiday videos= ,"] {
+        assert_eq!(pictures_choice(wrong).unwrap_err().code, Code::NotUnderstood, "{wrong}");
+    }
+
+    let answer = json!({
+        "collection": "holiday-videos",
+        "title": "Holiday videos",
+        "pictures": [
+            { "id": "9f2c4be1a07d3300", "name": "IMG_0048.jpg", "video": false, "ready": true },
+            { "id": "4be1a07d33009f2c", "name": "MVI_0049.mov", "video": true, "ready": true },
+            { "id": "a07d33009f2c4be1", "name": "IMG_0050.jpg", "video": false, "ready": false },
+        ],
+    });
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let mut input = std::io::Cursor::new(Vec::new());
+    let mut io = Io {
+        out: &mut out,
+        err: &mut err,
+        input: &mut input,
+        env: &|_| None,
+        watched: false,
+        keyboard: false,
+        ask_hidden: &|_| None,
+    };
+    let m = clap::Command::new("pictures").get_matches_from(["pictures"]);
+    crate::show::gallery_pictures(&mut io, &m, &answer).unwrap();
+    assert_eq!(
+        String::from_utf8(out).unwrap(),
+        "Holiday videos: 3 pictures\n\
+         \x20 9f2c4be1a07d3300  IMG_0048.jpg\n\
+         \x20 4be1a07d33009f2c  MVI_0049.mov  (video)\n\
+         \x20 a07d33009f2c4be1  IMG_0050.jpg  (no preview in the bucket yet)\n\
+         1 picture has no preview in the bucket yet, so it can't be shown until a backup sends its preview.\n\
+         To show only some: keevoro gallery publish --pictures \"holiday-videos=ID,ID\"\n"
+    );
 }

@@ -380,6 +380,9 @@ register! {
     GalleryLook = "gallery.look",
         "What a gallery of a backup could show, what isn't ready and why, and the gallery it has",
         changes: Never, job: false, command_line: true, agents: Agents::Yes, implemented: true;
+    GalleryPictures = "gallery.pictures",
+        "One collection's photos and videos in a backup's bucket, by id and name, to choose single ones",
+        changes: Never, job: false, command_line: true, agents: Agents::Yes, implemented: true;
     GallerySaveKey = "gallery.save_key",
         "Keeps or forgets the Cloudflare API token galleries are published with, never reading it",
         changes: Always, job: false, command_line: true, agents: Agents::No, implemented: true;
@@ -587,6 +590,7 @@ impl Op {
             Op::GallerySaveKey => schema::<crate::galleries::SaveGalleryKeyRequest>(),
             Op::KeevoroReset => schema::<crate::reset::ResetRequest>(),
             Op::GalleryPublish => schema::<crate::galleries::PublishGalleryRequest>(),
+            Op::GalleryPictures => schema::<crate::galleries::GalleryPicturesRequest>(),
             Op::BackupsList
             | Op::BackupsRemoved
             | Op::PlacesList
@@ -978,16 +982,25 @@ impl Op {
                 "look_at_gallery",
                 "Says what a gallery of a backup could show: whether the backup goes to Cloudflare R2 (galleries \
                  need it for now), whether the Cloudflare API token is saved, each collection in the bucket with \
-                 how many photos and videos can be shown and how many have no previews there yet, what a gallery \
+                 how many photos and videos can be shown and how many have no previews there yet \
+                 (look_at_gallery_pictures lists one collection's pictures by name), what a gallery \
                  may cost, and the gallery the backup has, if any (its address, when it was published, what was \
                  chosen, who can see it, whether originals can be downloaded). Changes nothing.",
+            ),
+            Op::GalleryPictures => (
+                "look_at_gallery_pictures",
+                "Lists the photos and videos of one collection a gallery could show, by the collection id \
+                 look_at_gallery gives: each with its id, its file name, whether it is a video, and whether its \
+                 preview has reached the bucket (one without can't be shown yet). Give publish_gallery some of \
+                 these ids as a collection's pictures to show only those. Changes nothing.",
             ),
             Op::GalleryPublish => (
                 "publish_gallery",
                 "Publishes a backup's gallery on the internet, or updates it: the pictures chosen become visible to \
                  anyone who has the link, and with who password, to anyone with the link and the password. Only do \
                  this when the person has asked for it in this conversation and agreed to what will be shown. Give \
-                 chosen (collections from look_at_gallery, each with all its pictures or only some); anything left \
+                 chosen (collections from look_at_gallery, each with all its pictures, or with pictures, the ids \
+                 look_at_gallery_pictures lists, to show only those); anything left \
                  out is as it was last published, so {} publishes it again. Originals stay off unless the person \
                  asks. Chosen pictures with no previews in the bucket are refused, saying how many, unless \
                  leaveOutUnready is true. It runs for a while: job_status follows it, and its last word gives the \
@@ -1102,7 +1115,7 @@ mod tests {
 
     #[test]
     fn the_register_has_every_operation_in_the_plan() {
-        assert_eq!(Op::ALL.len(), 92);
+        assert_eq!(Op::ALL.len(), 93);
         // Each entry is the one for its own operation.
         for op in Op::ALL {
             assert_eq!(op.entry().op, *op);
@@ -1331,6 +1344,7 @@ mod tests {
         "list_file_kinds",
         "list_plugins",
         "look_at_gallery",
+        "look_at_gallery_pictures",
         "publish_gallery",
         "gallery_status",
         "take_down_gallery",
