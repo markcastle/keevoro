@@ -6,7 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
-Nothing yet.
+### Fixed
+
+- **Double-clicking a folder on the map goes in one level, not two.** When the folder was already chosen, a double click could sometimes land you inside one of its own folders.
 
 ## [0.64.0] - 2026-11-29
 
