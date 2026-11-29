@@ -730,7 +730,7 @@ impl std::fmt::Display for Host {
 /// Characters that show nothing but change how text reads: zero widths
 /// and the marks that reverse text. A name holding one can look like
 /// another.
-pub(crate) fn is_invisible(c: char) -> bool {
+pub fn is_invisible(c: char) -> bool {
     matches!(c,
         '\u{00ad}' | '\u{061c}' | '\u{180e}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}'
         | '\u{2060}'..='\u{2064}' | '\u{2066}'..='\u{2069}' | '\u{feff}')

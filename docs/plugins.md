@@ -2,7 +2,7 @@
 
 A design to react to, not a finished specification. It builds on the side-chat notes and on what is already in the code, and it ends with the gallery plugin you asked about.
 
-**Where this stands.** The design was agreed, and is being built in the order at its end. Step 1, the foundations, is in: the manifest, the package format, author signing, the catalogue check and the rules for which mark a plugin gets, in `crates/keevoro-plugin`, with the `keevoro plugin` commands for developers. Nothing a person sees has changed yet. The exact formats, and what step 1 decided that this design leaves open, are in [docs/developing.md](developing.md#plugins).
+**Where this stands.** The design was agreed, and is being built in the order at its end. Step 1, the foundations, is in: the manifest, the package format, author signing, the catalogue check and the rules for which mark a plugin gets, in `crates/keevoro-plugin`, with the `keevoro plugin` commands for developers. Step 2, the sandbox, is in too: `crates/keevoro-plugin-host` runs a component with Wasmtime, gives it the publisher interface and nothing else, and stops it at its limits, though nothing in the app uses it yet. Nothing a person sees has changed. The exact formats, the interface, the limits, and what steps 1 and 2 decided that this design leaves open, are in [docs/developing.md](developing.md#plugins).
 
 ## The short version
 

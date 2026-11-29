@@ -9,6 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ### Added
 
 - **The first groundwork for plugins.** Keevoro now knows how a plugin will describe itself, what it may ask for, and how to tell that its files are exactly what its author signed and whether Keevoro's team has reviewed it. Nothing changes for you yet: Keevoro cannot load a plugin, and backups work just as before. For people who want to write one, `keevoro plugin keygen`, `pack`, `sign` and `check` make a signing key, list a plugin's files, sign them and check the result; see [the guide](docs/command-line.md#writing-plugins).
+- **The sandbox that will run plugins is in.** Keevoro can now run a plugin's code shut away from everything else: it can reach only the websites its plugin said it needs, never sees your keys, and is stopped if it takes too long or uses too much memory. Nothing changes for you yet: no plugin comes with Keevoro and nothing uses the sandbox, so backups work just as before.
 
 ## [0.60.2] - 2026-11-29
 

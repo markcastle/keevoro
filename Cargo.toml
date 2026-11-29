@@ -74,7 +74,16 @@ toml = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "io-util"] }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 ureq = { version = "3", features = ["platform-verifier"] }
+# Reads the web addresses a plugin asks Keevoro to reach, with the same
+# parser the app's HTTP client uses: already in the tree through it.
+url = "2"
 walkdir = "2"
+# Runs sandboxed plugins. Only what that needs: the component model, the
+# Cranelift compiler and the runtime. No WASI, no cache, no async, no
+# profiling, no threads, no garbage-collected types.
+# Only for tests: small hand-written WebAssembly for the sandbox to refuse.
+wat = "1"
+wasmtime = { version = "51", default-features = false, features = ["runtime", "cranelift", "component-model", "std"] }
 webp = { version = "0.3", default-features = false }
 zeroize = "1"
 

@@ -12,6 +12,7 @@
 //! cargo xtask licences --check     fail if that list is out of date
 //! cargo xtask tray-icons           make the icons shown by the clock from the logo
 //! cargo xtask tray-icons --check   fail if those kept are not the ones made
+//! cargo xtask test-plugin          build the plugin that tests the sandbox
 //! ```
 //!
 //! It is Rust rather than a shell script so that it runs the same on
@@ -24,6 +25,7 @@
 
 mod changelog;
 mod licences;
+mod test_plugin;
 mod tray_icons;
 
 use anyhow::{bail, Context, Result};
@@ -42,7 +44,8 @@ const USAGE: &str = "Usage:
   cargo xtask changelog release <version>
   cargo xtask changelog note \"what changed\"
   cargo xtask licences [--check]
-  cargo xtask tray-icons [--check]";
+  cargo xtask tray-icons [--check]
+  cargo xtask test-plugin";
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -108,6 +111,14 @@ fn run(args: &[&str], root: &Path) -> Result<()> {
         ["tray-icons", "--check"] => {
             tray_icons::check(root)?;
             eprintln!("{} is up to date.", tray_icons::FOLDER);
+        }
+        ["test-plugin"] => {
+            test_plugin::build(root)?;
+            eprintln!(
+                "{}/{}: the plugin that tests the sandbox, built again and recorded.",
+                test_plugin::CRATE,
+                test_plugin::WASM
+            );
         }
         ["release"] => cut_release(root, None)?,
         ["release", version] => cut_release(root, Some(version))?,

@@ -30,7 +30,9 @@ mod trust;
 pub use catalogue::{verify_catalogue, Catalogue, Listing, Roots, Withdrawal, CATALOGUE_LIMIT};
 pub use error::{shown, Error, Shown};
 pub use keys::{PublicKey, SecretKey};
-pub use manifest::{Host, Interface, KeyNeed, Manifest, Needs, PluginKind, Setting, SettingKind, MANIFEST_LIMIT};
+pub use manifest::{
+    is_invisible, Host, Interface, KeyNeed, Manifest, Needs, PluginKind, Setting, SettingKind, MANIFEST_LIMIT,
+};
 pub use package::{
     check_package, pack, package_hash, sign, FileEntry, FileList, Package, PackageHash, Packed, FILE_LIST_FILE,
     FILE_LIST_LIMIT, MANIFEST_FILE, MOST_FILES, SIGNATURE_FILE,
