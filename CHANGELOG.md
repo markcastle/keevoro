@@ -6,7 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
-Nothing yet.
+### Changed
+
+- **Reset Keevoro now looks after a gallery you left up.** Resetting forgets everything about your galleries and your Cloudflare API token, so afterwards Keevoro couldn't take a gallery down for you. When one is still up, Reset now says so by name, with its address, and offers to take it down first, to reset and leave it up (telling you which Worker to delete in Cloudflare to remove it yourself), or to cancel. If it can't be taken down, nothing is reset. `keevoro reset` stops in the same way until you give `--take-down-galleries` or `--leave-galleries-up`.
 
 ## [0.66.0] - 2026-11-29
 
@@ -14,10 +16,6 @@ Nothing yet.
 
 - **Share a gallery of your pictures.** New, and so far tested only against a stand-in for Cloudflare, not a real account. For a backup that goes to Cloudflare R2, the backup screen now has **Share a gallery**: tick the collections to show, choose how it looks and its title, whether anyone with the link can see it or only people with a password you give them, and whether visitors may download the originals. Keevoro says once what it may cost, takes your Cloudflare API token into a password box (kept in your computer's keychain and never shown again, with how to make one beside it), and publishes step by step with a Stop button. Then you get an address to copy and open, **Publish changes** when you change something, a quiet line when a backup has added pictures that aren't in the gallery yet, and **Take it down**, which never touches your backup. Your bucket stays private: visitors reach only what you chose. A backup that goes somewhere else is told so, with a button to add Cloudflare R2. It doesn't yet let you pick single pictures inside a collection, or ask only named people in.
 - **Settings, Plugins.** A new section lists what Keevoro has been given to do more, for now the Cloudflare gallery and the Plain look, both built in: what each is for, its version, that it runs sandboxed, the only addresses it may reach, and whether its key is saved, with Forget. Help, How do I…, has "Share a gallery of your pictures".
-
-### Changed
-
-- **Reset Keevoro now looks after a gallery you left up.** Resetting forgets everything about your galleries and your Cloudflare API token, so afterwards Keevoro couldn't take a gallery down for you. When one is still up, Reset now says so by name, with its address, and offers to take it down first, to reset and leave it up (telling you which Worker to delete in Cloudflare to remove it yourself), or to cancel. If it can't be taken down, nothing is reset. `keevoro reset` stops in the same way until you give `--take-down-galleries` or `--leave-galleries-up`.
 
 ## [0.65.0] - 2026-11-29
 
