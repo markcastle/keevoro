@@ -1384,7 +1384,12 @@ pub static ROWS: &[Row] = &[
                     .action(ArgAction::Append)
                     .help("A setting of the look, such as accent=Green, or names=on"),
             )
-            .arg(flag("password", "Ask anyone visiting for a shared password, read from standard input or asked for without being shown"))
+            .arg(
+                flag("password", "Ask anyone visiting for a shared password, read from standard input or asked for without being shown")
+                    // A program in the background has nowhere to ask, and
+                    // the password is never put on its command.
+                    .conflicts_with("detach"),
+            )
             .arg(flag("link", "Let anyone with the address in, with no password").conflicts_with("password"))
             .arg(Arg::new("originals").long("originals").value_name("on or off").help("Whether visitors can download the originals of what is shown"))
             .arg(flag("leave-out-unready", "Publish without the chosen pictures that have no previews in the bucket yet"))

@@ -12,6 +12,7 @@
 // ?page=settings (or a place in it, such as settings/byItself) to open
 // there, as the icon by the clock does.
 
+import { demoGallery } from './demoGallery'
 import builtInKindList from './builtInKinds.json'
 import { demoMap } from './demoMap'
 import { demoComparison } from './demoPrices'
@@ -1451,6 +1452,7 @@ export function demoBackend(): Backend {
     arrangeScans()
   }
 
+  const gallery = demoGallery(window.location.search)
   return {
     state: async () => state(),
     async startBackup(name, wants) {
@@ -2779,6 +2781,8 @@ export function demoBackend(): Backend {
       checkListeners.add(listener)
       return () => checkListeners.delete(listener)
     },
+    // A backup's gallery, and the plugins built in: see demoGallery.ts.
+    ...gallery,
     keepRunning: async () => ({ ...keepRunning }),
     setKeepRunning: async (change) => {
       keepRunning = {

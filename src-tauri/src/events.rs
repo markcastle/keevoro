@@ -196,6 +196,19 @@ pub(crate) mod tests {
             online_only_said: Some("4 files here are in OneDrive only.".into()),
         };
         assert_eq!(keys(&found), fields_of("Survey"));
+        let gallery = keevoro_api::jobs::GalleryEvent {
+            gallery: "family-photos".into(),
+            step: "Published".into(),
+            done: 7,
+            total: 7,
+            finished: true,
+            stopped: true,
+            address: Some("https://keevoro-family-photos.family-example.workers.dev/Q7cWm2Lx9pTzR4vNa8bKe3/".into()),
+            shown: Some(11),
+            problem: Some("x".into()),
+            problem_kind: Some("refused".into()),
+        };
+        assert_eq!(keys(&gallery), fields_of("GalleryEvent"));
 
         // Each goes out exactly as it is, under the name the screens
         // subscribe to; a survey's findings are an answer, not an event.
@@ -204,6 +217,7 @@ pub(crate) mod tests {
             Said::Send(send),
             Said::Check(check),
             Said::Survey(survey),
+            Said::Gallery(gallery),
         ] {
             let name = window_event(&said).unwrap();
             assert!(

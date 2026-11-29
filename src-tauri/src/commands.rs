@@ -1353,6 +1353,90 @@ pub async fn refresh_reports<R: Runtime>(app: AppHandle<R>) -> Said<keevoro_api:
         .map_err(say)
 }
 
+/// The plugins Keevoro has, each with what it may reach and the keys it
+/// asks for, and whether each key is given. Never a key itself.
+#[tauri::command]
+pub async fn plugins<R: Runtime>(app: AppHandle<R>) -> Said<Vec<keevoro_api::plugins::PluginView>> {
+    tauri::async_runtime::spawn_blocking(move || app.state::<Shared>().keevoro.plugins())
+        .await
+        .map_err(say)
+}
+
+/// The looks a gallery can have, with their settings and preview pictures.
+#[tauri::command]
+pub async fn gallery_templates<R: Runtime>(app: AppHandle<R>) -> Said<Vec<keevoro_api::galleries::TemplateView>> {
+    tauri::async_runtime::spawn_blocking(move || app.state::<Shared>().keevoro.gallery_templates())
+        .await
+        .map_err(say)
+}
+
+/// What a gallery of this backup could show, what isn't ready and why, and
+/// the gallery it has.
+#[tauri::command]
+pub async fn gallery_look<R: Runtime>(app: AppHandle<R>) -> Said<keevoro_api::galleries::GalleryLook> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let shared = app.state::<Shared>();
+        let open = open_backup(&shared)?;
+        shared.keevoro.gallery_look(&open).map_err(say)
+    })
+    .await
+    .map_err(say)?
+}
+
+/// Keeps the Cloudflare API token in the keychain, or forgets it. It is
+/// never given back to the window.
+#[tauri::command]
+pub fn save_gallery_key(
+    shared: State<'_, Shared>,
+    request: keevoro_api::galleries::SaveGalleryKeyRequest,
+) -> Said<keevoro_api::galleries::GalleryKey> {
+    shared.keevoro.save_gallery_key(&request).map_err(say)
+}
+
+/// Starts publishing this backup's gallery. Answers at once; each step and
+/// how it ended arrive as `gallery` events. A password in the request is
+/// scrambled before anything else is done, and never kept.
+#[tauri::command]
+pub fn publish_gallery(
+    shared: State<'_, Shared>,
+    request: keevoro_api::galleries::PublishGalleryRequest,
+) -> Said<keevoro_api::JobHandle> {
+    let open = open_backup(&shared)?;
+    shared.keevoro.publish_gallery(&open, request, None).map_err(say)
+}
+
+/// Asks publishing that is running to stop after the step in hand.
+#[tauri::command]
+pub fn stop_publishing(shared: State<'_, Shared>) {
+    if let Ok(open) = open_backup(&shared) {
+        shared.keevoro.stop(Which::KindsOn(&[JobKind::Publish], &open.id));
+    }
+}
+
+/// Asks Cloudflare whether this backup's gallery is still up.
+#[tauri::command]
+pub async fn gallery_status<R: Runtime>(app: AppHandle<R>) -> Said<keevoro_api::galleries::GalleryStatus> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let shared = app.state::<Shared>();
+        let open = open_backup(&shared)?;
+        shared.keevoro.gallery_status(&open).map_err(say)
+    })
+    .await
+    .map_err(say)?
+}
+
+/// Takes this backup's gallery down. The backup is never touched.
+#[tauri::command]
+pub async fn take_down_gallery<R: Runtime>(app: AppHandle<R>) -> Said<keevoro_api::galleries::TakenDown> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let shared = app.state::<Shared>();
+        let open = open_backup(&shared)?;
+        shared.keevoro.take_down_gallery(&open).map_err(say)
+    })
+    .await
+    .map_err(say)?
+}
+
 /// What cloud storage costs for a size, cheapest first, as Stratus prices
 /// it now. Keevoro asks, through this computer's proxy, so the window never
 /// reaches Stratus itself, and nothing is kept.
@@ -1471,6 +1555,33 @@ mod tests {
         let config = include_str!("../tauri.conf.json");
         assert!(!config.contains("frame-src"), "the window shows no page from elsewhere");
         assert!(!config.contains("stratus"), "the window never asks Stratus anything");
+    }
+
+    #[test]
+    fn the_window_never_reaches_cloudflare_itself() {
+        // Keevoro publishes a gallery (`publish_gallery`) and asks after it,
+        // through the sandboxed plugin, so the window's rules let it reach
+        // no Cloudflare address, and nothing in the window names one.
+        let config = include_str!("../tauri.conf.json");
+        for host in ["cloudflare", "workers.dev", "r2.dev"] {
+            assert!(!config.contains(host), "the window's rules allow {host}");
+        }
+        let csp: serde_json::Value = serde_json::from_str(config).unwrap();
+        let connect = csp["app"]["security"]["csp"].as_str().unwrap();
+        let allowed: Vec<&str> = connect
+            .split(';')
+            .find_map(|rule| rule.trim().strip_prefix("connect-src"))
+            .unwrap()
+            .split_whitespace()
+            .collect();
+        assert_eq!(allowed, ["ipc:", "http://ipc.localhost", "https://reports.keevoro.com"]);
+        for (name, source) in [
+            ("backend.ts", include_str!("../../ui/src/backend.ts")),
+            ("demo.ts", include_str!("../../ui/src/demo.ts")),
+        ] {
+            assert!(!source.contains("api.cloudflare.com"), "{name} names Cloudflare's API");
+            assert!(!source.contains("fetch("), "{name} fetches something itself");
+        }
     }
 
     #[test]

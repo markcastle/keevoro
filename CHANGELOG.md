@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Added
 
+- **Publish a gallery from the command line.** New, and not yet tried widely. For a backup in Cloudflare R2, `keevoro gallery` says what a gallery could show and what it may cost, `keevoro gallery key` keeps your Cloudflare API token in this computer's keychain (never shown again), `keevoro gallery publish` puts up the collections you choose, for anyone with the link or behind a password, step by step with a way to stop, and `keevoro gallery take-down` takes it down without touching your backup. Pictures with no previews in your bucket yet are never left out without saying so. Keevoro now comes with the Plain look and the Cloudflare gallery built in, listed by `keevoro plugins`, and About in the app says what a gallery sends to Cloudflare. The app's screens for this come in a later version.
 - **Galleries on Cloudflare are ready to be offered.** Keevoro can now put a gallery of pictures you choose in front of a backup in Cloudflare R2, at an address on your own `workers.dev` name, without making your bucket public: visitors reach only the pictures you chose, by a link nobody can guess or with a password you share, and originals only if you allow downloads. Taking a gallery down removes it and never touches your backup. Nothing changes for you yet, as the screens to publish one come in a later version. [The guide](docs/gallery-cloudflare.md) says what it makes in your Cloudflare account and which permissions its API token needs.
 
 ## [0.64.0] - 2026-11-29

@@ -192,6 +192,11 @@ pub(crate) fn settings_of(manifest: &keevoro_plugin::Manifest) -> Vec<SettingVie
 }
 
 impl Keevoro {
+    /// `plugins.list`: the plugins Keevoro has.
+    pub fn plugins(&self) -> Vec<crate::plugins::PluginView> {
+        crate::plugins::list(&self.data, self.secrets(), Some(self.log()))
+    }
+
     /// `gallery.templates`: the template packs a gallery can wear.
     pub fn gallery_templates(&self) -> Vec<TemplateView> {
         crate::plugins::template_ids()

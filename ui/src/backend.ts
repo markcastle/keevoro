@@ -590,6 +590,161 @@ export type DifferentDrive = {
 export type OtherDrive = 'lookAnyway' | 'addAsNew'
 
 /** Sent while files a quick search only sampled are read in the background. */
+// ---- Plugins, and a backup's gallery (keevoro_api::plugins, keevoro_api::galleries) ----
+
+/** One key a plugin asks for: its name and label, and whether it is given. Never its value. */
+export type PluginKey = { name: string; label: string; saved: boolean }
+
+/** `plugins.list`: one plugin Keevoro has. The built-in ones are marked "Built in". */
+export type PluginView = {
+  id: string
+  name: string
+  purpose: string
+  version: string
+  kind: 'pack' | 'component' | 'native'
+  /** The Keevoro interface it was made for, such as `publisher@1`. */
+  interface: string
+  author: string
+  mark: string
+  /** False only for a native plugin. A pack runs no code at all. */
+  sandboxed: boolean
+  /** The only internet addresses it may ask Keevoro to reach. */
+  hosts: string[]
+  keys: PluginKey[]
+  /** Why it can't be used on this computer now, in a sentence. */
+  problem?: string
+}
+
+/** One setting of a gallery's look, for a form. */
+export type TemplateSetting = {
+  name: string
+  label: string
+  kind: 'text' | 'choice' | 'switch'
+  /** For a choice, what can be chosen, in order. */
+  choices?: string[]
+  default: string | boolean
+}
+
+/** `gallery.templates`: one look a gallery can have. */
+export type GalleryTemplate = {
+  id: string
+  name: string
+  purpose: string
+  version: string
+  mark: string
+  settings: TemplateSetting[]
+  /** An address the window can show its preview picture at. */
+  preview?: string
+  problem?: string
+}
+
+/** One collection a gallery could show, from what is in the bucket. */
+export type GalleryCollection = {
+  /** What publishing takes to choose it. */
+  id: string
+  title: string
+  /** The collections it is inside, outermost first. */
+  within?: string[]
+  /** Photos and videos with their previews in the bucket: what can be shown. */
+  photos: number
+  videos: number
+  /** Photos and videos in the bucket whose previews are not there. */
+  notReady: number
+  /** The ids of the pictures that can be shown, for choosing single ones. */
+  pictures: string[]
+}
+
+/** A collection chosen for a gallery: all of it, or only some pictures. */
+export type ChosenCollection = { collection: string; pictures?: string[] }
+
+/** The gallery a backup has published, as Keevoro keeps it. A password is never kept or given. */
+export type PublishedGallery = {
+  gallery: string
+  title: string
+  template: string
+  templateSettings: Record<string, string | boolean>
+  chosen: ChosenCollection[]
+  who: 'link' | 'password'
+  originals: boolean
+  /** True while Keevoro last knew it to be up. */
+  live: boolean
+  address?: string
+  /** Seconds since 1970. */
+  publishedAt?: number
+  takenDownAt?: number
+  shown: number
+  /** "3 collections, 412 pictures, visible to anyone with the link." */
+  said: string
+}
+
+/** `gallery.look`: what a gallery of this backup could show. */
+export type GalleryLook = {
+  /** True when the backup goes to Cloudflare R2. */
+  suits: boolean
+  notSuited?: string
+  /** "the Cloudflare R2 bucket family-photos-backup" */
+  destination?: string
+  /** Whether the backup makes previews for a gallery. */
+  previews: boolean
+  /** Whether the Cloudflare API token is saved. Never the token. */
+  tokenSaved: boolean
+  collections: GalleryCollection[]
+  notReady: number
+  notReadySaid?: string
+  /** Photos and videos being kept that have not been backed up there yet. */
+  notSent: number
+  /** What a gallery may cost, a sentence each, said once before the first publish. */
+  cost: string[]
+  /** Cloudflare's own page of prices. */
+  pricing: string
+  /** The size of the originals in the bucket. */
+  backupBytes: number
+  /** The look a new gallery has. */
+  template: string
+  published?: PublishedGallery
+}
+
+/** `gallery.publish`. Anything left out is as it was last published, so `{}` publishes it again. */
+export type PublishGalleryRequest = {
+  chosen?: ChosenCollection[]
+  title?: string
+  template?: string
+  templateSettings?: Record<string, string | boolean>
+  who?: 'link' | 'password'
+  /** At least 8 characters. Scrambled at once by Keevoro and never kept or shown. */
+  password?: string
+  /** Visitors may download originals. Off unless asked. */
+  originals?: boolean
+  /** Publish without the chosen pictures that have no previews in the bucket. */
+  leaveOutUnready?: boolean
+  /** A workers.dev name for the Cloudflare account, only if it has none yet. */
+  workersName?: string
+}
+
+/** What `gallery.publish` answers at once: the job that publishes. */
+export type GalleryJob = { id: number; job: string; op?: string }
+
+/** Each step of publishing a gallery, and the last one when it is done (the `gallery` event). */
+export type GalleryEvent = {
+  gallery: string
+  step: string
+  done: number
+  total: number
+  finished: boolean
+  stopped?: boolean
+  address?: string
+  shown?: number
+  problem?: string
+  /** With `problem`: `refused`, `unreachable` or `failed`. */
+  problemKind?: string
+}
+
+/** `gallery.status` */
+export type GalleryStatus = { live: boolean; address?: string; said: string }
+
+/** `gallery.take_down`: what was done and what was left alone, a sentence each. */
+export type GalleryTakenDown = { said: string[] }
+
 export type CheckEvent = {
   done: number
   total: number
@@ -1515,6 +1670,23 @@ export interface Backend {
   /** Checks for duplicates now, even after the check was stopped. */
   checkDuplicatesNow(): Promise<void>
   onCheck(listener: (event: CheckEvent) => void): () => void
+  /** The plugins Keevoro has: for now the two built in. */
+  plugins(): Promise<PluginView[]>
+  /** The looks a gallery can have. */
+  galleryTemplates(): Promise<GalleryTemplate[]>
+  /** What a gallery of this backup could show, and the one it has. */
+  galleryLook(): Promise<GalleryLook>
+  /** Keeps the Cloudflare API token in the keychain, or forgets it. It is never given back. */
+  saveGalleryKey(change: { token?: string; forget?: boolean }): Promise<{ saved: boolean }>
+  /** Starts publishing; the steps and how it ended arrive through onGallery. Refused at once, with the reason, when something is wrong. */
+  publishGallery(request: PublishGalleryRequest): Promise<GalleryJob>
+  /** Asks publishing to stop after the step in hand. */
+  stopPublishing(): Promise<void>
+  onGallery(listener: (event: GalleryEvent) => void): () => void
+  /** Asks Cloudflare whether the gallery is still up. */
+  galleryStatus(): Promise<GalleryStatus>
+  /** Takes the gallery down. The backup is never touched and the choices are kept. */
+  takeDownGallery(): Promise<GalleryTakenDown>
   /** How closing, minimising and starting with the computer are set. */
   keepRunning(): Promise<KeepRunningView>
   setKeepRunning(change: KeepRunningChange): Promise<KeepRunningView>
@@ -1688,6 +1860,22 @@ async function tauriBackend(): Promise<Backend> {
     stopChecking: () => invoke('stop_checking'),
     checkDuplicatesNow: () => invoke('check_duplicates_now'),
     onCheck: (listener) => subscribe('check', listener),
+    plugins: () => invoke('plugins'),
+    galleryTemplates: () =>
+      invoke<(Omit<GalleryTemplate, 'preview'> & { preview?: { format: string; base64: string } })[]>('gallery_templates').then(
+        (all) =>
+          all.map(({ preview, ...template }) => ({
+            ...template,
+            ...(preview ? { preview: `data:image/${preview.format};base64,${preview.base64}` } : {}),
+          })),
+      ),
+    galleryLook: () => invoke('gallery_look'),
+    saveGalleryKey: (change) => invoke('save_gallery_key', { request: change }),
+    publishGallery: (request) => invoke('publish_gallery', { request }),
+    stopPublishing: () => invoke('stop_publishing'),
+    onGallery: (listener) => subscribe('gallery', listener),
+    galleryStatus: () => invoke('gallery_status'),
+    takeDownGallery: () => invoke('take_down_gallery'),
     keepRunning: () => invoke('keep_running'),
     setKeepRunning: (change) => invoke('set_keep_running', { change }),
     windowAsk: () => invoke('window_ask'),

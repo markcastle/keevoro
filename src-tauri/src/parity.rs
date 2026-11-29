@@ -69,6 +69,15 @@ const BACKED: &[(&str, &[Op])] = &[
     ("set_previews_wanted", &[Op::BackupPreviews]),
     ("tiny_images_left_out", &[Op::BackupTinyImages]),
     ("set_tiny_images_left_out", &[Op::BackupTinyImages]),
+    // The plugins built in, and a backup's gallery.
+    ("plugins", &[Op::PluginsList]),
+    ("gallery_templates", &[Op::GalleryTemplates]),
+    ("gallery_look", &[Op::GalleryLook]),
+    ("save_gallery_key", &[Op::GallerySaveKey]),
+    ("publish_gallery", &[Op::GalleryPublish]),
+    ("stop_publishing", &[Op::JobsStop]),
+    ("gallery_status", &[Op::GalleryStatus]),
+    ("take_down_gallery", &[Op::GalleryTakeDown]),
     ("activity", &[Op::KeevoroActivity]),
     ("log_tail", &[Op::KeevoroLog]),
     // Reporting a problem or an idea: made and shown, then sent as shown.
