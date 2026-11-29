@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.66.0] - 2026-11-29
+
 ### Added
 
 - **Share a gallery of your pictures.** New, and so far tested only against a stand-in for Cloudflare, not a real account. For a backup that goes to Cloudflare R2, the backup screen now has **Share a gallery**: tick the collections to show, choose how it looks and its title, whether anyone with the link can see it or only people with a password you give them, and whether visitors may download the originals. Keevoro says once what it may cost, takes your Cloudflare API token into a password box (kept in your computer's keychain and never shown again, with how to make one beside it), and publishes step by step with a Stop button. Then you get an address to copy and open, **Publish changes** when you change something, a quiet line when a backup has added pictures that aren't in the gallery yet, and **Take it down**, which never touches your backup. Your bucket stays private: visitors reach only what you chose. A backup that goes somewhere else is told so, with a button to add Cloudflare R2. It doesn't yet let you pick single pictures inside a collection, or ask only named people in.
@@ -1064,7 +1068,8 @@ Posters and conversion use ffmpeg, which needs to be installed on the computer. 
 - **An index of every backup.** Each backup ends by writing one file that lists every album and photo, under a long random name that cannot be guessed, plus a `gallery.json` for the existing gallery site.
 - **Install in one line, update in one command.** A one-line installer for Windows, macOS and Linux, and `keevoro update` to move to the newest version. Every download is checked against the release's checksum before it is installed. Keevoro only contacts the internet for this when you ask it to.
 
-[Unreleased]: https://github.com/markcastle/keevoro/compare/v0.65.0...HEAD
+[Unreleased]: https://github.com/markcastle/keevoro/compare/v0.66.0...HEAD
+[0.66.0]: https://github.com/markcastle/keevoro/compare/v0.65.0...v0.66.0
 [0.65.0]: https://github.com/markcastle/keevoro/compare/v0.64.1...v0.65.0
 [0.64.1]: https://github.com/markcastle/keevoro/compare/v0.64.0...v0.64.1
 [0.64.0]: https://github.com/markcastle/keevoro/compare/v0.63.0...v0.64.0
