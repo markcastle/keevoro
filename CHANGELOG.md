@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.66.1] - 2026-11-29
+
 ### Changed
 
 - **No boxes inside boxes.** The questions on Share a gallery and the Reset Keevoro question now sit in their own card as plain words under a thin line, where each used to be a coloured box inside the card.
@@ -1071,7 +1075,8 @@ Posters and conversion use ffmpeg, which needs to be installed on the computer. 
 - **An index of every backup.** Each backup ends by writing one file that lists every album and photo, under a long random name that cannot be guessed, plus a `gallery.json` for the existing gallery site.
 - **Install in one line, update in one command.** A one-line installer for Windows, macOS and Linux, and `keevoro update` to move to the newest version. Every download is checked against the release's checksum before it is installed. Keevoro only contacts the internet for this when you ask it to.
 
-[Unreleased]: https://github.com/markcastle/keevoro/compare/v0.66.0...HEAD
+[Unreleased]: https://github.com/markcastle/keevoro/compare/v0.66.1...HEAD
+[0.66.1]: https://github.com/markcastle/keevoro/compare/v0.66.0...v0.66.1
 [0.66.0]: https://github.com/markcastle/keevoro/compare/v0.65.0...v0.66.0
 [0.65.0]: https://github.com/markcastle/keevoro/compare/v0.64.1...v0.65.0
 [0.64.1]: https://github.com/markcastle/keevoro/compare/v0.64.0...v0.64.1
