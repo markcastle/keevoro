@@ -122,6 +122,7 @@ Agreed in [docs/plugins.md](docs/plugins.md), built in its order of work, one pu
   - [x] Choose collections, the look and its settings, who may see it (a password with Show, rather than typed twice) and whether originals may be downloaded, with what originals carry; pictures with no preview yet asked about only when chosen
   - [x] Publish with its steps and Stop (`onGallery`), the address to copy, Publish changes, Take down asked once in place, and asking whether it is still up
   - [x] The cost warning from plugins.md, once before the first publish, and "12 new pictures are not in your gallery yet" when a backup has added to a collection that is up
+- [x] Reset and galleries: while a gallery is up, Reset (Settings, Advanced, and `keevoro reset`) names it and offers Take it down and reset, Reset and leave it up (with the Worker to delete by hand) or Cancel, and resets nothing if taking down fails; `gallery.live` says which are up from what Keevoro keeps; a reset now also removes `galleries.json`, `plugin-state` and the Cloudflare token
 - [ ] Choosing single pictures inside a collection for a gallery (the operations take them; the screen chooses whole collections)
 - [ ] Choosing your own workers.dev name from the screen when Cloudflare refuses the one Keevoro picked (the operations take `workersName`; the screen says what Cloudflare said and offers Try again)
 - [ ] Installing third-party plugins, with the install and consent screens

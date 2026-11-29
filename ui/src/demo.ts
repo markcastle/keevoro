@@ -1461,7 +1461,7 @@ export function demoBackend(): Backend {
     arrangeScans()
   }
 
-  const gallery = demoGallery(window.location.search)
+  const { beforeReset, forgetAll, ...gallery } = demoGallery(window.location.search)
   return {
     state: async () => state(),
     async startBackup(name, wants) {
@@ -1576,7 +1576,11 @@ export function demoBackend(): Backend {
     },
     openDestination: async () => {},
     openPlace: async () => {},
-    async resetEverything() {
+    async resetEverything(galleries) {
+      // A gallery up is dealt with first, as Keevoro does; if it can't be
+      // taken down, nothing is reset.
+      await beforeReset(galleries)
+      forgetAll()
       shelf.clear()
       backups = []
       open = null

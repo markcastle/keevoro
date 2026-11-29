@@ -5964,9 +5964,16 @@ h3.kv-group-title {
   flex-basis: 100%;
 }
 
+/* In Settings the question sits in the setting's own card, under a thin
+   line: never a box inside a box. */
 .kv-row-below .resetting {
   margin-top: 0;
   max-width: none;
+  padding: var(--space-4) 0 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  background: none;
 }
 
 .kv-row-below .schedule-dialog {
@@ -8129,4 +8136,58 @@ p.drives-said {
 .gallery-screen .gallery-under-toggle,
 .gallery-screen .gallery-not-ready {
   margin-top: 0;
+}
+
+/* Reset with a gallery still up: which, where, and what a reset would
+   mean for it, before anything else is said. */
+/* What is still up: said first and plainly, as words, not as another box. */
+.resetting .reset-galleries {
+  margin-top: var(--space-3);
+  color: var(--danger);
+  font-weight: 500;
+}
+
+.resetting .reset-galleries .reset-address {
+  color: var(--ink);
+  font-weight: 400;
+}
+
+.resetting .reset-galleries p:first-child {
+  margin-top: 0;
+}
+
+.resetting .reset-address {
+  display: block;
+  margin-top: 2px;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.resetting .reset-refused {
+  color: var(--danger);
+  font-weight: 500;
+}
+
+.resetting .reset-working {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}
+
+.resetting code {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+/* Room between the last sentence and the buttons, and a name that is to be
+   typed or looked for is never broken across lines. */
+.kv-row-below .resetting .choices {
+  margin-top: var(--space-4);
+}
+
+.resetting code {
+  white-space: nowrap;
 }

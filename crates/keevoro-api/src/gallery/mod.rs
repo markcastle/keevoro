@@ -27,7 +27,7 @@ pub(crate) mod tests;
 
 pub use links::GalleryLinks;
 pub use services::{
-    forget_plugin_key, has_plugin_key, save_plugin_key, FileState, HttpsNetwork, KeychainSecrets, Quietly,
+    forget_plugin_key, has_plugin_key, save_plugin_key, FileState, HttpsNetwork, KeychainSecrets, Quietly, STATE_FOLDER,
 };
 pub use site::{template_settings, GallerySite};
 

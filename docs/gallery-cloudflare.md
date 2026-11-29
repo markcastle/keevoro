@@ -98,6 +98,15 @@ That is PBKDF2 with HMAC-SHA-256, **30,000 rounds**, a **16-byte salt** made fre
 
 One button. Keevoro deletes the gallery's Worker, and with it the Worker's code, its pages and lists, its route files and its `workers.dev` address, and forgets the random key it signed cookies with. It never touches your backup, its bucket or anything in it, and it never touches a Worker it did not make. Your account's `workers.dev` name stays: it is shared by every Worker in the account, costs nothing, and removing it could break another Worker you make later. A gallery taken down and published again gets the same link, and everyone has to give the password again.
 
+### Resetting Keevoro while a gallery is up
+
+Resetting Keevoro (Settings, Advanced, or `keevoro reset`) puts it back as it was when first installed, so it forgets every gallery, what the plugin kept about each, and your Cloudflare API token. After that it could never take a gallery down for you. So while one is up, Reset says so first, naming each and its address, and offers:
+
+- **Take it down and reset**: each gallery is taken down as above, then Keevoro resets. If one can't be taken down (Cloudflare out of reach, or the token refused), nothing is reset, and you can try again, reset and leave it up, or cancel.
+- **Reset and leave it up**: Keevoro resets and the gallery stays visible to anyone with the link. To take it down yourself later, delete its Worker in Cloudflare's dashboard, under Workers & Pages. The Worker is called `keevoro-` and then the gallery's name, `keevoro-family-photos` say, and Reset says the exact name. Your bucket is not part of it and is never touched.
+
+Whether a gallery is up is read from what Keevoro kept on this computer, without asking Cloudflare. With no gallery up, Reset is as it always was. On the command line, `keevoro reset` stops while a gallery is up until it is given `--take-down-galleries` or `--leave-galleries-up`.
+
 ## What is kept on your computer
 
 - The API token, in the keychain, as `plugin:com.keevoro.publisher.cloudflare-gallery:token`.

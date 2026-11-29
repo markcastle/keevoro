@@ -822,13 +822,27 @@ impl Keevoro {
     /// previews and any storage keys it saved. Nothing on a source, nothing
     /// that was sent anywhere, and no folder outside Keevoro's own data is
     /// touched.
+    ///
+    /// While a gallery is up, it is refused unless `galleries` says what to
+    /// do with it (`crate::galleries::at_reset`).
     pub fn reset(&self) -> Result<reset::Done> {
+        self.reset_with(None)
+    }
+
+    /// `keevoro.reset`, saying what to do with any gallery still up.
+    pub fn reset_with(&self, galleries: Option<crate::galleries::at_reset::OnReset>) -> Result<reset::Done> {
         if self.busy() {
             return Err(Error::busy(
                 "Keevoro is in the middle of something. Let that finish, or stop it, before starting again.",
             ));
         }
-        let done = reset::reset(&self.backups, self.secrets(), &self.cache)?;
+        let (taken_down, left_up) = self.galleries_before_reset(galleries)?;
+        let mut done = reset::reset(&self.backups, self.secrets(), &self.cache)?;
+        done.galleries_taken_down = taken_down;
+        done.galleries_left_up = left_up;
+        // What was kept about galleries goes too, now each is down or the
+        // person chose to leave it up.
+        self.forget_galleries();
         // What was learnt about this computer's speed goes too, and how
         // the app's window behaves and where it was. The app takes away its
         // own entry for starting with the computer.
@@ -1195,8 +1209,41 @@ pub(crate) mod tests {
         let home = keevoro.start_backup("Beach").unwrap().home;
         keevoro.start_backup("Test 2").unwrap();
         keevoro.forget_backup("Test 2", false).unwrap();
+        // A gallery published once and taken down since: its record, what
+        // the publisher kept, and the Cloudflare token.
+        let data = dir.path().join("data");
+        let mut record = crate::gallery::links::tests::record();
+        record.address = None;
+        crate::gallery::GalleryLinks::new(&data).keep("first", &record).unwrap();
+        let state = crate::gallery::FileState::new(&data, crate::plugins::CLOUDFLARE_GALLERY, "first");
+        std::fs::create_dir_all(state.path().parent().unwrap()).unwrap();
+        std::fs::write(state.path(), "{}").unwrap();
+        crate::gallery::save_plugin_key(
+            keevoro.secrets(),
+            crate::plugins::CLOUDFLARE_GALLERY,
+            crate::galleries::TOKEN,
+            "made-up-token",
+        )
+        .unwrap();
+        // And the built-in plugins, written out as they are when used.
+        assert_eq!(keevoro.plugins().len(), 2);
+        let built_in = std::fs::read_dir(data.join(crate::plugins::FOLDER)).unwrap().count();
+        assert!(built_in > 0);
+
         let done = keevoro.reset().unwrap();
         assert_eq!(done.removed, ["Beach"]);
+        assert!(!data.join("galleries.json").exists(), "as on first install");
+        assert!(!data.join("plugin-state").exists());
+        assert!(!crate::gallery::has_plugin_key(
+            keevoro.secrets(),
+            crate::plugins::CLOUDFLARE_GALLERY,
+            crate::galleries::TOKEN
+        ));
+        assert_eq!(
+            std::fs::read_dir(data.join(crate::plugins::FOLDER)).unwrap().count(),
+            built_in,
+            "the built-in plugins may stay: they would be put back anyway"
+        );
         assert!(!home.exists());
         assert!(keevoro.removed_backups().is_empty(), "nor one removed and waiting");
         assert!(!dir.path().join("data").join("removed").exists());

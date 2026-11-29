@@ -741,6 +741,17 @@ fn closing_minimising_and_starting_with_the_computer_are_set_by_the_names_and_sh
     // Kept in its own file, never in the settings file.
     let kept = app.state::<Shared>().keevoro.window_settings();
     assert_eq!((kept.keep_running, kept.minimise_to_tray), (Some(false), true));
+    // Reset asks first which galleries are up: none here, so it is as it
+    // always was, and saying what to do with one changes nothing.
+    assert_eq!(invoke(&window, "live_galleries", json!({})).unwrap(), json!([]));
+    invoke(&window, "reset_everything", json!({ "galleries": "leaveUp" })).unwrap();
+    assert!(invoke(&window, "reset_everything", json!({ "galleries": "sometimes" })).is_err());
+    invoke(
+        &window,
+        "set_keep_running",
+        json!({ "change": { "startWithComputer": true } }),
+    )
+    .unwrap();
     // Starting again from nothing takes Keevoro off the computer's list too.
     invoke(&window, "reset_everything", json!({})).unwrap();
     assert!(!app.state::<Shared>().desk.startup.is_on().unwrap());

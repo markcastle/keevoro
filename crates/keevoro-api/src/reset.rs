@@ -10,12 +10,29 @@
 //! Pictures from an early version, say, which may hold gathered photos) is
 //! forgotten and left exactly where it is. Sources and the places files
 //! were sent to are never opened by a reset at all.
+//!
+//! A gallery still up is the one thing a reset could leave out of reach for
+//! good, so it is dealt with first (`crate::galleries::at_reset`).
 
 use crate::backups::{Backups, Named, Settings};
 use crate::error::Result;
+use crate::galleries::at_reset::{LiveGallery, OnReset};
 use keevoro_engine::connect::{self, SecretStore};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+
+/// `keevoro.reset`. Nothing is needed unless a gallery is still up.
+#[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ResetRequest {
+    /// What to do with any gallery still up, which Keevoro could no longer
+    /// take down after a reset: "takeDown" to take each one down first
+    /// (nothing is reset if one can't be), or "leaveUp" to reset and leave
+    /// it visible to anyone with the link. A reset is refused while a
+    /// gallery is up and this is left out; `gallery.live` lists them.
+    #[serde(default)]
+    pub galleries: Option<OnReset>,
+}
 
 /// What a reset did.
 #[derive(Debug, Default, PartialEq, Eq, Serialize)]
@@ -25,6 +42,12 @@ pub struct Done {
     pub removed: Vec<String>,
     /// Folders that were only forgotten, because they are not Keevoro's own.
     pub left_alone: Vec<PathBuf>,
+    /// The backups whose galleries were taken down first, by name.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub galleries_taken_down: Vec<String>,
+    /// Galleries left up, as asked, with how to take each down by hand.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub galleries_left_up: Vec<LiveGallery>,
 }
 
 /// Is `folder` strictly inside `owned`? Compared as real, resolved paths,

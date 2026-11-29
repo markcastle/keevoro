@@ -168,6 +168,10 @@ pub struct FileState {
     path: PathBuf,
 }
 
+/// The folder in Keevoro's data folder that holds every plugin's own
+/// storage, one folder for each plugin.
+pub const STATE_FOLDER: &str = "plugin-state";
+
 #[derive(serde::Serialize, serde::Deserialize)]
 struct Kept {
     format: u32,
@@ -192,7 +196,7 @@ impl FileState {
         };
         FileState {
             path: data
-                .join("plugin-state")
+                .join(STATE_FOLDER)
                 .join(safe(plugin))
                 .join(format!("{}.json", safe(backup))),
         }

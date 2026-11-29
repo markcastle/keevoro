@@ -4853,6 +4853,115 @@ try {
   await page.getByRole('searchbox', { name: 'Search Settings' }).fill('plugins')
   assert.equal(await page.locator('#settings-found button').first().innerText(), 'Plugins\nSettings')
 
+  // ======================================================================
+  // --- Reset with a gallery still up (ui/src/settings/reset.tsx), against
+  // demoGallery.ts: said by name before anything else, offered to be taken
+  // down first, and nothing reset if that fails.
+  // ======================================================================
+  const GALLERY_ADDRESS = 'https://keevoro-family-photos.family-example.workers.dev/Q7cWm2Lx9pTzR4vNa8bKe3/'
+  const resetBox = page.getByRole('alertdialog', { name: 'Reset Keevoro?' })
+  const resetAt = async (cases) => {
+    await page.goto(`${base}/?fast&page=settings/advanced${cases === null ? '' : `&gallery=${cases}`}`)
+    await page.getByRole('button', { name: 'Reset Keevoro…' }).click()
+    await resetBox.waitFor()
+  }
+  const firstInstall = async () => {
+    await page.getByRole('heading', { name: 'Let’s find your photos' }).waitFor()
+    assert.equal(await page.getByLabel('What shall we call this backup?').inputValue(), 'My photos', 'as on first install')
+  }
+
+  // With no gallery, and with a token but no gallery, it is as it always was.
+  for (const cases of [null, 'token']) {
+    await resetAt(cases)
+    assert.equal(await resetBox.locator('.reset-galleries').count(), 0)
+    assert.deepEqual(await resetBox.getByRole('button').allInnerTexts(), ['Yes, reset Keevoro', 'Cancel'])
+    assert.doesNotMatch(await resetBox.innerText(), /gallery|Cloudflare/)
+  }
+  await resetBox.getByRole('button', { name: 'Yes, reset Keevoro' }).click()
+  await firstInstall()
+
+  // A gallery up: named, with its address, and what a reset would mean, first.
+  await resetAt('published')
+  assert.deepEqual(await resetBox.locator('.reset-galleries p').allTextContents(), [
+    `Your gallery for Family photos is still up at ${GALLERY_ADDRESS}`,
+    'After a reset, Keevoro will no longer be able to take it down for you.',
+  ])
+  // The address on a line of its own, to read and copy whole.
+  assert.equal(await resetBox.locator('.reset-address').innerText(), GALLERY_ADDRESS)
+  assert.match(await resetBox.innerText(), /This removes:.*And what it kept about your galleries, with your Cloudflare API token\..*This does not touch:/s)
+  assert.deepEqual(await resetBox.getByRole('button').allInnerTexts(), ['Take it down and reset', 'Reset and leave it up', 'Cancel'])
+  assert.equal(
+    await resetBox.locator('p.small').innerText(),
+    'If you leave it up, anyone with the link can still see it. To take it down yourself later, delete the Worker named keevoro-family-photos in Cloudflare’s dashboard, under Workers & Pages.',
+  )
+  assert.equal(await resetBox.locator('code').innerText(), 'keevoro-family-photos', 'the exact name, set apart')
+  // The words can be selected, to copy the address or the name.
+  for (const part of ['.reset-address', 'code', '.reset-galleries p'])
+    assert.notEqual(await resetBox.locator(part).first().evaluate((e) => getComputedStyle(e).userSelect), 'none', part)
+  // Keyboard: it starts on the safest way forward, Tab goes along, Escape cancels.
+  assert.equal(await focused(), 'Take it down and reset')
+  await page.keyboard.press('Tab')
+  assert.equal(await focused(), 'Reset and leave it up')
+  await page.keyboard.press('Tab')
+  assert.equal(await focused(), 'Cancel')
+  await resetBox.evaluate((box) => box.scrollIntoView({ block: 'center' }))
+  await shot('r1-reset-with-a-gallery-up')
+  await fitsNarrow('Reset with a gallery up')
+  await page.setViewportSize({ width: 400, height: 800 })
+  await resetBox.evaluate((box) => box.scrollIntoView({ block: 'center' }))
+  await shot('r1n-reset-with-a-gallery-up-narrow')
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await resetBox.getByRole('button', { name: 'Cancel' }).focus()
+  await page.keyboard.press('Escape')
+  await resetBox.waitFor({ state: 'detached' })
+
+  // Cancel changes nothing: the gallery is still there to be asked about.
+  await page.getByRole('button', { name: 'Reset Keevoro…' }).click()
+  await resetBox.getByRole('button', { name: 'Cancel' }).click()
+  assert.equal(await resetBox.count(), 0)
+  await page.getByRole('button', { name: 'Reset Keevoro…' }).click()
+  assert.match(await resetBox.innerText(), /Your gallery for Family photos is still up/)
+
+  // Take it down and reset: progress, then as on first install.
+  await resetBox.getByRole('button', { name: 'Take it down and reset' }).click()
+  assert.equal(await resetBox.getByRole('status').innerText(), 'Taking down your gallery for Family photos, then resetting…')
+  assert.equal(await resetBox.getByRole('button').count(), 0, 'nothing to press while it works')
+  await firstInstall()
+
+  // Reset and leave it up: no taking down, straight to first install.
+  await resetAt('published')
+  await resetBox.getByRole('button', { name: 'Reset and leave it up' }).click()
+  await firstInstall()
+
+  // Cloudflare out of reach: nothing is reset, it says why, and offers again.
+  await resetAt('published,offline')
+  await page.keyboard.press('Enter')
+  await resetBox.getByRole('alert').waitFor()
+  assert.equal(
+    await resetBox.getByRole('alert').innerText(),
+    'Keevoro couldn’t take down your gallery for Family photos, so nothing was reset. Cloudflare couldn’t be reached. Check this computer is online, then try again.',
+  )
+  assert.deepEqual(await resetBox.getByRole('button').allInnerTexts(), ['Try again', 'Reset and leave it up', 'Cancel'])
+  assert.equal(await focused(), 'Try again', 'the keyboard is on Try again')
+  assert.match(await resetBox.innerText(), /Your gallery for Family photos is still up/)
+  await resetBox.evaluate((box) => box.scrollIntoView({ block: 'center' }))
+  await shot('r2-reset-gallery-not-taken-down')
+  await fitsNarrow('Reset when a gallery could not be taken down')
+  // Still offline, Try again says so again; back online, it goes through.
+  await resetBox.getByRole('button', { name: 'Try again' }).click()
+  await resetBox.getByRole('alert').waitFor()
+  await page.evaluate(() => window.keevoroGalleryOnline())
+  await resetBox.getByRole('button', { name: 'Try again' }).click()
+  await firstInstall()
+  // And Cancel after a failure leaves everything as it was.
+  await resetAt('published,offline')
+  await resetBox.getByRole('button', { name: 'Take it down and reset' }).click()
+  await resetBox.getByRole('alert').waitFor()
+  await resetBox.getByRole('button', { name: 'Cancel' }).click()
+  assert.equal(await resetBox.count(), 0)
+  await page.getByRole('button', { name: 'Reset Keevoro…' }).click()
+  assert.match(await resetBox.innerText(), /Your gallery for Family photos is still up/, 'nothing was reset')
+
   assert.deepEqual(problems, [], 'the browser reported no errors')
   console.log(`UI test passed. Screenshots are in ${shots}`)
 } finally {
