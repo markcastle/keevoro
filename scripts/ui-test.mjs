@@ -749,6 +749,12 @@ try {
   await googleForm.getByText('Where to make the keys').click()
   assert.match(await googleForm.innerText(), /Make the keys in the Google Cloud console under Cloud Storage, Settings, Interoperability/)
   // What costs money stays in sight; the detail is behind its "i".
+  assert.match(await googleForm.locator('.storage-cost').innerText(), /^Google charges you for what you store here, by how much is kept each month\./)
+  assert.match(await tipSays('what you pay for', googleForm), /Google bills you directly; Keevoro never charges for storage and takes no share\./)
+  // Cloudflare R2 says what is free, and whether this backup fits in it.
+  await googleForm.getByLabel('Storage').selectOption('r2')
+  assert.match(await googleForm.locator('.storage-cost').innerText(), /^Cloudflare may charge you for what you store here\. The first 10 GB is free\.( This backup is about [\d.,]+ [KMGT]B, (which fits in that today|so expect a monthly charge)\.)?/)
+  await googleForm.getByLabel('Storage').selectOption('gcs')
   assert.match(await googleForm.innerText(), /Keep this bucket in Google’s Standard class\. Colder classes charge each time Keevoro checks a file\./)
   assert.match(await tipSays('Google’s bucket classes', googleForm), /Nearline, Coldline and Archive charge each time Keevoro reads a file back to check it/)
   assert.match(await googleForm.innerText(), /Use a key that can read and write this one bucket only\. It is kept in your computer’s keychain\./)
