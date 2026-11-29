@@ -2132,7 +2132,10 @@ export function demoBackend(): Backend {
       if (!found) throw new Error('That collection isn\u2019t there any more.')
       return filesOf(found).map((file) => ({ ...file }))
     },
-    // Two made-up duplicates: one checked byte for byte, one still being checked.
+    // Made-up duplicates: one checked byte for byte, one still being
+    // checked, and 118 photos found again on a phone's backup (34 of them a
+    // third time in Downloads): 120 in all, more than one page at the
+    // smallest page size, with 155 copies left out.
     duplicates: async () =>
       collections.length === 0
         ? []
@@ -2154,6 +2157,19 @@ export function demoBackend(): Backend {
               confirmed: false,
               copies: [{ name: 'MVI_0042.MP4', folder: 'E:\\Camcorder\\Unsorted' }],
             },
+            ...Array.from({ length: 118 }, (_, i) => {
+              const name = `IMG_${String(48 + i).padStart(4, '0')}.jpg`
+              return {
+                ...photo(name),
+                folder: 'E:\\Photos\\2012',
+                bytes: 3.4 * 1024 * 1024,
+                confirmed: true,
+                copies: [
+                  { name, folder: 'E:\\Backup of phone\\DCIM' },
+                  ...(i < 34 ? [{ name, folder: 'E:\\Downloads' }] : []),
+                ],
+              }
+            }),
           ],
     setAside: async () => asideNow().map((file) => ({ ...file })),
     // Every source in the stand-in has the same made-up mix of kinds.
