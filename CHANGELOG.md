@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.64.0] - 2026-11-29
+
 ### Added
 
 - **The sandbox that will run plugins is in.** Keevoro can now run a plugin's code shut away from everything else: it can reach only the websites its plugin said it needs, never sees your keys, and is stopped if it takes too long or uses too much memory. Nothing changes for you yet: no plugin comes with Keevoro and nothing uses the sandbox, so backups work just as before.
@@ -1044,7 +1048,8 @@ Posters and conversion use ffmpeg, which needs to be installed on the computer. 
 - **An index of every backup.** Each backup ends by writing one file that lists every album and photo, under a long random name that cannot be guessed, plus a `gallery.json` for the existing gallery site.
 - **Install in one line, update in one command.** A one-line installer for Windows, macOS and Linux, and `keevoro update` to move to the newest version. Every download is checked against the release's checksum before it is installed. Keevoro only contacts the internet for this when you ask it to.
 
-[Unreleased]: https://github.com/markcastle/keevoro/compare/v0.63.0...HEAD
+[Unreleased]: https://github.com/markcastle/keevoro/compare/v0.64.0...HEAD
+[0.64.0]: https://github.com/markcastle/keevoro/compare/v0.63.0...v0.64.0
 [0.63.0]: https://github.com/markcastle/keevoro/compare/v0.62.0...v0.63.0
 [0.62.0]: https://github.com/markcastle/keevoro/compare/v0.61.0...v0.62.0
 [0.61.0]: https://github.com/markcastle/keevoro/compare/v0.60.2...v0.61.0
