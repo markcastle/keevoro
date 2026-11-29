@@ -529,6 +529,26 @@ keevoro agents allow-changes on
 
 `keevoro agents` shows what is allowed now, and Settings, Advanced, AI agents, in the app shows the same. The folders given replace those allowed before, so name them all each time; `--none` takes them all away. A change counts at once, even while an agent is at work. An agent can read what it is allowed, but can never change it. How to set up an AI app, and what an agent can and cannot do, is in [docs/mcp.md](mcp.md).
 
+## Writing plugins
+
+Keevoro cannot load plugins yet, but the tools for making one are here, so a plugin's manifest and files can be got right first. The design is in [docs/plugins.md](plugins.md). These commands work on a plugin's folder on this computer. They never touch a backup, take no `-b`, and are not offered to AI agents.
+
+```sh
+keevoro plugin keygen author.key
+keevoro plugin pack example-storage
+keevoro plugin sign example-storage --key author.key
+keevoro plugin check example-storage
+```
+
+| Command | What it does |
+| --- | --- |
+| `keevoro plugin keygen FILE` | Makes a new key for signing your plugins, in a new file that only you can read, and says its fingerprint, such as `1a2b 3c4d 5e6f 7a8b`. A file already there is never replaced. Keep the key safe: an update must be signed by the same key, and anyone who has it can sign plugins as you. |
+| `keevoro plugin pack FOLDER` | Checks the folder's `plugin.toml` and lists every other file in it, with its size and fingerprint, in `files.toml`. Pack again after any change; an older signature then no longer matches. |
+| `keevoro plugin sign FOLDER --key FILE` | Checks the packed plugin and signs it with your key, in `signature.toml`. |
+| `keevoro plugin check FOLDER` | Says whether the manifest is valid, whether every file matches its list, what the plugin needs (the hosts it may reach, the keys it asks for, whether it reads the files you back up), who signed it and its package hash, which is what Keevoro's team lists once they have reviewed it. Ends with 5 when anything about the plugin is wrong (3 when the folder holds no plugin), saying what it was, such as `"plugin.wasm" has changed since the plugin was packed.` |
+
+Each says its answer as one JSON object with `--json`. The rules for `plugin.toml`, and exactly what is hashed and signed, are in [docs/developing.md](developing.md#plugins).
+
 ## Where Keevoro keeps its things
 
 Each backup has a folder of Keevoro's own, in Keevoro's data folder on this computer, holding its notes (`.keevoro/catalog.sqlite`) and the previews it makes until they are sent. It is working space, never a copy of your photos. Your photos are only ever in their sources and at the destinations you chose. What a backup looks like at a destination is explained in the note "What is in this backup.txt" that Keevoro writes into each one.

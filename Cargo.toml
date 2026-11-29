@@ -18,6 +18,7 @@ keevoro-engine = { path = "crates/keevoro-engine" }
 keevoro-frame = { path = "crates/keevoro-frame" }
 keevoro-index = { path = "crates/keevoro-index" }
 keevoro-mcp = { path = "crates/keevoro-mcp" }
+keevoro-plugin = { path = "crates/keevoro-plugin" }
 keevoro-media = { path = "crates/keevoro-media" }
 keevoro-publish = { path = "crates/keevoro-publish" }
 keevoro-scan = { path = "crates/keevoro-scan" }
@@ -35,6 +36,9 @@ aws-smithy-http-client = { version = "1.5", default-features = false, features =
 blake3 = "1"
 blurhash = { version = "0.2", default-features = false }
 dirs = "7"
+# Signs and checks plugins: the dalek project's Ed25519, sharing the SHA-2
+# and random-number crates already in the tree.
+ed25519-dalek = "3"
 clap = { version = "4", features = ["derive"] }
 fs4 = "1"
 # Keevoro's notes at each destination are a gzip file: already in the tree
@@ -54,6 +58,7 @@ regex = "1"
 # transport, nothing that opens a network connection.
 rmcp = { version = "3.11", default-features = false, features = ["server", "transport-io"] }
 schemars = "1"
+semver = "1"
 rpassword = "7"
 rusqlite = { version = "0.43", features = ["bundled"] }
 self-replace = "1"
@@ -63,11 +68,15 @@ sha2 = "0.11"
 sysinfo = { version = "0.37", default-features = false, features = ["disk", "system"] }
 tempfile = "3"
 thiserror = "2"
+# A plugin's plugin.toml and its list of files: already in the tree through
+# the desktop app's build.
+toml = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "io-util"] }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 ureq = { version = "3", features = ["platform-verifier"] }
 walkdir = "2"
 webp = { version = "0.3", default-features = false }
+zeroize = "1"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

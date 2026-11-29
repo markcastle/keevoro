@@ -1677,16 +1677,19 @@ pub fn program() -> Command {
          output. An AI app, such as Claude Desktop, starts it itself; docs/mcp.md says how to set that up. An agent \
          may only look until you allow more with `keevoro agents`.",
     ))
+    .subcommand(crate::plugin::command())
 }
 
 /// The command that starts the server for an AI agent. It is not an
 /// operation: it is a way in to all of them.
 pub const AGENT_SERVER: &str = "mcp";
 
-/// What was asked for: a command, or the server for an AI agent.
+/// What was asked for: a command, the server for an AI agent, or one of
+/// the tools for writing plugins, which are not operations either.
 pub enum Asked {
     Command(Typed),
     AgentServer,
+    Plugin(ArgMatches),
 }
 
 fn with_job_flags(row: &Row, command: Command) -> Command {
@@ -1742,6 +1745,15 @@ pub fn parse(args: Vec<OsString>) -> Result<Asked, Failure> {
             ));
         }
         return Ok(Asked::AgentServer);
+    }
+    if first == crate::plugin::PLUGIN {
+        let leaf_backup = rest.subcommand().and_then(|(_, leaf)| text(leaf, "backup"));
+        if text(&matches, "backup").is_some() || text(rest, "backup").is_some() || leaf_backup.is_some() {
+            return Err(Failure::not_understood(
+                "`keevoro plugin` works on a plugin's folder, not on a backup, so it takes no -b.",
+            ));
+        }
+        return Ok(Asked::Plugin(rest.clone()));
     }
     let (words, leaf): (Vec<&str>, &ArgMatches) = match rest.subcommand() {
         Some((second, leaf)) => (vec![first, second], leaf),
