@@ -37,9 +37,9 @@ use std::collections::{BTreeMap, BTreeSet};
 pub mod gallery;
 
 pub use gallery::{
-    build_gallery, gallery_list_schema_json, gallery_schema_json, Chosen, Gallery, GalleryCollection,
-    GalleryDateSource, GalleryInput, GalleryItem, GalleryKind, GalleryPart, GalleryPaths, SettingValue,
-    GALLERY_CONTRACT, ITEMS_PER_PART,
+    build_gallery, gallery_list_schema_json, gallery_schema_json, shows_in_a_gallery, Chosen, Gallery,
+    GalleryCollection, GalleryDateSource, GalleryInput, GalleryItem, GalleryKind, GalleryPart, GalleryPaths,
+    SettingValue, GALLERY_CONTRACT, ITEMS_PER_PART,
 };
 
 pub const SCHEMA_NAME: &str = "keevoro.index/2";

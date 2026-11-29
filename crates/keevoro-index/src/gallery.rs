@@ -239,6 +239,17 @@ fn can_be_shown(kind: GalleryKind, previews: &[Rendition]) -> bool {
     }
 }
 
+/// Whether an item of the index can be shown in a gallery now: a photo or
+/// a video whose small picture or still has reached the backup. Music and
+/// other files never are.
+pub fn shows_in_a_gallery(item: &crate::Item) -> bool {
+    match item.kind {
+        ItemType::Photo => can_be_shown(GalleryKind::Photo, &item.renditions),
+        ItemType::Video => can_be_shown(GalleryKind::Video, &item.renditions),
+        ItemType::Other | ItemType::Music => false,
+    }
+}
+
 /// Makes `gallery.json` and the parts of the list from the index, holding
 /// only the chosen collections and items, in the order chosen. A
 /// collection left with nothing to show is left out, and nothing in the
