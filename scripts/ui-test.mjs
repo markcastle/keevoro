@@ -2645,6 +2645,8 @@ try {
   // Scrolled into the camera roll: its tiles come, and those passed by are dropped.
   await page.getByRole('button', { name: 'Look at IMG_0013.jpg' }).first().scrollIntoViewIfNeeded()
   await page.getByRole('button', { name: 'Look at IMG_0013.jpg' }).first().getByText('Can’t be shown').waitFor({ timeout: 15000 })
+  // It also says what kind of file it is, so the reason shows without hovering.
+  assert.match(await page.getByRole('button', { name: 'Look at IMG_0013.jpg' }).first().locator('.picture').innerText(), /JPG file\s+Can’t be shown/)
   await page.locator('main').evaluate((main) => main.scrollBy(0, 1200))
   await page.getByRole('button', { name: 'Look at IMG_0050.jpg' }).first().waitFor()
   assert.equal(await page.getByRole('button', { name: 'Look at IMG_0050.jpg' }).first().innerText(), 'In OneDrive only, not on this computer')

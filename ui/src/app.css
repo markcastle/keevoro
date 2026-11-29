@@ -3821,6 +3821,15 @@ fieldset.wants {
   text-align: center;
 }
 
+/* What kind of file it is, above the reason there is no picture of it. */
+.picture.missing .kind-of-file {
+  display: block;
+  padding: 0;
+  color: var(--ink);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
 /* ---------- where the space goes ---------- */
 
 .trail ol {

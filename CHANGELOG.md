@@ -6,7 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
-Nothing yet.
+### Changed
+
+- **A tile with no picture says what kind of file it is.** Where Keevoro cannot show a file, such as a .psd, its tile now says "PSD file" above "No preview", so you can see why without hovering over it.
 
 ## [0.60.2] - 2026-11-29
 
