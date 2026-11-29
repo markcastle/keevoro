@@ -244,6 +244,24 @@ pub fn summary(op: Op, answer: &Value) -> String {
             )
         }),
         Op::GalleryLook => gallery_look(answer),
+        Op::GalleryPictures => {
+            let all: Vec<&Value> = each(answer.get("pictures").unwrap_or(&Value::Null)).collect();
+            let not_ready = all
+                .iter()
+                .filter(|p| p.get("ready").and_then(Value::as_bool) != Some(true))
+                .count();
+            let mut said = format!("{} in {}.", count(all.len(), "picture"), s(answer, "title"));
+            if not_ready > 0 {
+                said.push_str(&format!(
+                    " {} no preview in the bucket yet, so can't be shown.",
+                    match not_ready {
+                        1 => "1 has".to_string(),
+                        n => format!("{n} have"),
+                    }
+                ));
+            }
+            said
+        }
         Op::GalleryStatus => s(answer, "said").to_string(),
         Op::GalleryTakeDown => each(answer.get("said").unwrap_or(&Value::Null))
             .filter_map(Value::as_str)

@@ -5,7 +5,7 @@
 // `?gallery=` and any of these, joined by commas:
 //
 // - (nothing)   a backup to Cloudflare R2 that suits: "Family photos" with
-//               three collections, three pictures in Mum's card with no
+//               four collections (one of 124 pictures, to scroll), three pictures in Mum's card with no
 //               previews in the bucket yet, and no Cloudflare token saved
 // - `folder`    a backup that goes to a folder, so a gallery doesn't suit
 // - `token`     the Cloudflare token is saved already
@@ -25,6 +25,8 @@ import type {
   GalleryCollection,
   GalleryEvent,
   GalleryLook,
+  GalleryPicture,
+  GalleryPictures,
   GalleryTemplate,
   LiveGallery,
   PluginView,
@@ -63,14 +65,44 @@ const ALL_COLLECTIONS: GalleryCollection[] = [
   { id: 'holidays-spain-2009', title: 'Spain 2009', within: ['Holidays'], photos: 6, videos: 2, notReady: 0, pictures: ids('9f2c4be1a07d33', 8) },
   { id: 'mum-s-card', title: 'Mum’s card', photos: 1, videos: 0, notReady: 3, pictures: ids('b7d1e40c5a9f62', 1) },
   { id: 'holidays-cornwall', title: 'Cornwall', within: ['Holidays'], photos: 12, videos: 0, notReady: 0, pictures: ids('c3e5f70a1b2d44', 12) },
+  // Big enough to scroll, so choosing among many is tried too.
+  { id: 'garden-2015', title: 'Garden 2015', photos: 118, videos: 6, notReady: 0, pictures: ids('d4a6b8c0e2f135', 124) },
 ]
 
-export function demoGallery(search: string) {
+/** The pictures with no preview in the bucket yet, by collection: listed when choosing, never offered. */
+const NOT_READY: Record<string, string[]> = { 'mum-s-card': ids('b7d1e40c5a9f62f', 3) }
+
+/** Each collection's first file number, and which of its pictures are videos. */
+const NAMING: Record<string, { first: number; video: (at: number) => boolean }> = {
+  'holidays-spain-2009': { first: 48, video: (at) => at === 2 || at === 5 },
+  'mum-s-card': { first: 300, video: () => false },
+  'holidays-cornwall': { first: 201, video: () => false },
+  'garden-2015': { first: 1001, video: (at) => at % 20 === 7 },
+}
+
+/** What `gallery.pictures` lists for a collection: each one's id, a made-up file name, and whether it is a video or ready. */
+function picturesOf(collection: GalleryCollection): GalleryPicture[] {
+  const naming = NAMING[collection.id] ?? { first: 1, video: () => false }
+  const all = [...collection.pictures.map((id) => ({ id, ready: true })), ...(NOT_READY[collection.id] ?? []).map((id) => ({ id, ready: false }))]
+  return all.map(({ id, ready }, at) => {
+    const video = naming.video(at)
+    const number = String(naming.first + at).padStart(4, '0')
+    return { id, name: video ? `MVI_${number}.mov` : `IMG_${number}.jpg`, video, ready }
+  })
+}
+
+/**
+ * The stand-in for a backup's gallery. `draw` gives each picture a drawn
+ * stand-in for its small picture, by the same id `preview` is asked for,
+ * as the real window asks Keevoro for a picture by the gallery's own id.
+ */
+export function demoGallery(search: string, draw: (id: string, video: boolean) => void = () => {}) {
   const asked = new Set((new URLSearchParams(search).get('gallery') ?? '').split(',').filter(Boolean))
   // Twelve more photos in Spain 2009 than the gallery up was published with.
   const COLLECTIONS = asked.has('grown')
     ? ALL_COLLECTIONS.map((c) => (c.id === 'holidays-spain-2009' ? { ...c, photos: 18, pictures: ids('9f2c4be1a07d33', 20) } : c))
     : ALL_COLLECTIONS
+  for (const collection of COLLECTIONS) for (const p of picturesOf(collection)) draw(p.id, p.video)
   const later = (ms: number) => new Promise((done) => setTimeout(done, ms))
   const listeners = new Set<(event: GalleryEvent) => void>()
   const say = (event: GalleryEvent) => listeners.forEach((l) => l(event))
@@ -266,6 +298,13 @@ export function demoGallery(search: string) {
     plugins: async () => plugins(),
     galleryTemplates: async () => templates(),
     galleryLook: async () => look(),
+    async galleryPictures(collection: string): Promise<GalleryPictures> {
+      if (!suits) throw new Error('Galleries need a backup to Cloudflare R2 for now. This backup goes to the folder D:\\Backups.')
+      const found = COLLECTIONS.find((c) => c.id === collection)
+      if (!found) throw new Error(`This backup has no collection "${collection}" in its bucket. look_at_gallery lists those it has.`)
+      if (asked.has('slow')) await later(800)
+      return { collection: found.id, title: found.title, pictures: picturesOf(found) }
+    },
     async saveGalleryKey(change: { token?: string; forget?: boolean }) {
       if (change.forget) {
         tokenSaved = false
@@ -280,6 +319,9 @@ export function demoGallery(search: string) {
     },
     async publishGallery(request: PublishGalleryRequest) {
       if (running) throw new Error('Keevoro is already publishing this backup’s gallery. Let that finish first.')
+      // What was asked, for the screen tests to read back.
+      const heard = window as unknown as { keevoroGalleryAsked?: PublishGalleryRequest[] }
+      heard.keevoroGalleryAsked = [...(heard.keevoroGalleryAsked ?? []), JSON.parse(JSON.stringify(request))]
       const { chosen, ready, who } = checked(request)
       running = true
       stopAsked = false

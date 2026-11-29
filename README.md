@@ -91,7 +91,7 @@ These are rules the code is built around and automated tests guard, not hopes.
 - ☁️ **Destinations:** a folder or drive, Cloudflare R2, Amazon S3, Google Cloud Storage, MinIO or any S3-compatible storage. Keys live in the computer's own keychain.
 - 🖥️ **Previews without extra software:** photos and video stills are decoded by the computer's own codecs on Windows and macOS.
 - 📈 **A good guest on your computer:** a page saying what Keevoro is doing and why, with graphs of its own processor, disk, network and memory use, and one button to pause everything.
-- 🖼️ **Share a gallery:** for a backup in Cloudflare R2, choose collections and publish them as a web page of their own, for anyone with the link or behind a password, with your bucket kept private and your backup never touched. New, so try it on a spare account first; what it makes in your Cloudflare account is in [docs/gallery-cloudflare.md](docs/gallery-cloudflare.md).
+- 🖼️ **Share a gallery:** for a backup in Cloudflare R2, choose collections, or single pictures in them, and publish them as a web page of their own, for anyone with the link or behind a password, with your bucket kept private and your backup never touched. New, so try it on a spare account first; what it makes in your Cloudflare account is in [docs/gallery-cloudflare.md](docs/gallery-cloudflare.md).
 - 🔁 **Incremental:** open a backup again later and it sends only what is new.
 - ⏰ **By itself, on a schedule:** every day, week or month at a time you choose, while Keevoro is open, or from your computer's own scheduler with `keevoro run --unattended`. Anything that needs your say waits for you, it waits while the computer is on battery or busy, and a backup drive that looks wiped or swapped is never filled again without you.
 - 🔄 **Updates itself:** downloads the new version, checks it against the published checksums, and installs it.
@@ -200,7 +200,7 @@ Honest limits today:
 - Mac and Linux versions are built at milestones, so they trail Windows.
 - The app is not code-signed, hence the one-time trust prompt.
 - Cloud backups are tested against MinIO, which speaks the same language as R2 and S3. Try a spare bucket first.
-- Sharing a gallery needs a backup to Cloudflare R2, chooses whole collections, and has been checked against Cloudflare's documentation more than against real accounts.
+- Sharing a gallery needs a backup to Cloudflare R2, and has been checked against Cloudflare's documentation more than against real accounts.
 - An AI agent can use Keevoro only on the computer it runs on. Agents on other machines are for later.
 - A backup on a schedule runs while the Keevoro window is open; running from an icon by the clock, with the window closed, and when a card is plugged in, is next.
 

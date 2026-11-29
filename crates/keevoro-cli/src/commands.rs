@@ -208,6 +208,30 @@ fn destination(ctx: &Ctx<'_>, typed: &str) -> Result<usize, Failure> {
         .unwrap_or_default())
 }
 
+/// `--pictures COLLECTION=ID,ID`: a collection, by its id or name, and the
+/// ids of the only pictures from it to show. The ids are letters and
+/// digits, so the last `=` is the one between the two.
+pub(crate) fn pictures_choice(typed: &str) -> Result<(String, Vec<String>), Failure> {
+    let wrong = || {
+        Failure::not_understood(format!(
+            "--pictures is a collection and the ids of its pictures to show, such as \
+             --pictures \"Holiday videos=9f2c4be1a07d3300,4be1a07d33009f2c\", not \"{typed}\". \
+             `keevoro gallery pictures COLLECTION` lists the ids."
+        ))
+    };
+    let (collection, ids) = typed.rsplit_once('=').ok_or_else(wrong)?;
+    let ids: Vec<String> = ids
+        .split([',', ' '])
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .map(str::to_string)
+        .collect();
+    if collection.trim().is_empty() || ids.is_empty() {
+        return Err(wrong());
+    }
+    Ok((collection.trim().to_string(), ids))
+}
+
 /// Refuses a reset while a gallery is still up, saying which, what a reset
 /// would mean for it and how to say what to do.
 fn galleries_up(ctx: &Ctx<'_>) -> Result<(), Failure> {
@@ -230,6 +254,9 @@ fn galleries_up(ctx: &Ctx<'_>) -> Result<(), Failure> {
 /// A collection for a gallery by its id, or its title when only one has it.
 fn gallery_collection(ctx: &Ctx<'_>, typed: &str) -> Result<String, Failure> {
     let look = ctx.ask(Op::GalleryLook, json!({}))?;
+    if look.get("suits").and_then(Value::as_bool) != Some(true) {
+        return Err(Failure::new(Code::Refused, field(&look, "notSuited").to_string()));
+    }
     let typed = typed.trim();
     let list = look.get("collections").cloned().unwrap_or(Value::Null);
     if let Ok(found) = one_of(&list, |c| field(c, "id") == typed, String::new, String::new) {
@@ -1394,6 +1421,13 @@ pub static ROWS: &[Row] = &[
                     .action(ArgAction::Append)
                     .help("A collection to show, as `keevoro gallery` lists it; give it more than once for several"),
             )
+            .arg(
+                Arg::new("pictures")
+                    .long("pictures")
+                    .value_name("COLLECTION=ID,ID")
+                    .action(ArgAction::Append)
+                    .help("Only these pictures of a collection, by the ids `keevoro gallery pictures` lists; give it once for each collection"),
+            )
             .arg(Arg::new("title").long("title").value_name("TITLE").help("The gallery's title"))
             .arg(Arg::new("template").long("template").value_name("ID").help("The look, as `keevoro gallery templates` lists it"))
             .arg(
@@ -1415,13 +1449,33 @@ pub static ROWS: &[Row] = &[
             .arg(Arg::new("workers-name").long("workers-name").value_name("NAME").help("A workers.dev name for your Cloudflare account, only if it has none yet"))
         },
         ask: |c, m, io| {
-            let chosen: Option<Vec<Value>> = m
-                .get_many::<String>("collection")
-                .map(|all| {
-                    all.map(|id| gallery_collection(c, id).map(|id| json!({ "collection": id })))
-                        .collect::<Result<Vec<_>, _>>()
-                })
-                .transpose()?;
+            let whole = m.get_many::<String>("collection");
+            let some = m.get_many::<String>("pictures");
+            let chosen: Option<Vec<Value>> = if whole.is_none() && some.is_none() {
+                None
+            } else {
+                let mut chosen: Vec<Value> = Vec::new();
+                let mut seen: Vec<String> = Vec::new();
+                let mut once = |id: String| {
+                    if seen.contains(&id) {
+                        return Err(Failure::not_understood(format!(
+                            "The collection {id} is given more than once. Give it with --collection for all its pictures, or with --pictures for some."
+                        )));
+                    }
+                    seen.push(id.clone());
+                    Ok(id)
+                };
+                for typed in whole.into_iter().flatten() {
+                    let id = once(gallery_collection(c, typed)?)?;
+                    chosen.push(json!({ "collection": id }));
+                }
+                for typed in some.into_iter().flatten() {
+                    let (collection, pictures) = pictures_choice(typed)?;
+                    let id = once(gallery_collection(c, &collection)?)?;
+                    chosen.push(json!({ "collection": id, "pictures": pictures }));
+                }
+                Some(chosen)
+            };
             let settings: Option<serde_json::Map<String, Value>> = m
                 .get_many::<String>("setting")
                 .map(|all| {
@@ -1486,6 +1540,19 @@ pub static ROWS: &[Row] = &[
         args: none,
         ask: |c, m, io| nothing(c, m, io, Op::GalleryTakeDown),
         show: show::gallery_taken_down,
+    },
+    Row {
+        words: &["gallery", "pictures"],
+        ops: &[Op::GalleryPictures],
+        about: Some(
+            "Lists the photos and videos of one collection a gallery could show, each with its file name and the id `keevoro gallery publish --pictures` takes, marking any whose preview hasn't reached the bucket yet.",
+        ),
+        args: |c| c.arg(arg("collection", "The collection, by the id `keevoro gallery` gives or its name").required(true)),
+        ask: |c, m, _| {
+            let collection = gallery_collection(c, &required(m, "collection"))?;
+            Ok((Op::GalleryPictures, json!({ "collection": collection })))
+        },
+        show: show::gallery_pictures,
     },
     Row {
         words: &["gallery"],

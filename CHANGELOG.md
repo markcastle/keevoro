@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Added
+
+- **Choose single pictures for a gallery.** On Share a gallery, a ticked collection now has **Choose pictures**, which opens its pictures with a tick on each, all ticked to start with: leave out the ones you'd rather not share, with Choose all, Choose none and a count as you go, then Done. The collection's row then says "18 of 20 pictures", and the Publish button and the summary follow. Pictures whose preview hasn't reached your bucket yet are shown, marked, and can't be ticked until a backup sends them. A collection chosen picture by picture doesn't gain a backup's new pictures by itself; tick every picture again to show all of it, new ones included. From the command line, `keevoro gallery pictures` lists a collection's pictures with their ids, and `keevoro gallery publish --pictures` takes them.
+
 ### Changed
 
 - **Plain, the gallery look, is now under the MIT licence.** Anyone may copy Plain, change it, and publish, share or sell a look of their own made from it, keeping its licence notice. Keevoro itself and the Cloudflare gallery keep their own licence.

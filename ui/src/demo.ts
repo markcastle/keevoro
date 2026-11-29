@@ -1461,7 +1461,10 @@ export function demoBackend(): Backend {
     arrangeScans()
   }
 
-  const { beforeReset, forgetAll, ...gallery } = demoGallery(window.location.search)
+  // The gallery's pictures are drawn as stills; the tile marks a video itself.
+  const { beforeReset, forgetAll, ...gallery } = demoGallery(window.location.search, (id) =>
+    pictures.set(id, scene(parseInt(id.slice(-6), 16), false)),
+  )
   return {
     state: async () => state(),
     async startBackup(name, wants) {

@@ -40,6 +40,8 @@ import {
   whyNotYet,
 } from './galleryWords'
 import type { GalleryChoices } from './galleryWords'
+import { BY_HAND_SAID, byHand, sameTicks, someOfWords, tickedIn, withTicks } from './galleryChoice'
+import { ChoosePictures } from './galleryPictures'
 import { Toggle } from './toggle'
 
 /** Where Cloudflare's dashboard makes API tokens. */
@@ -130,6 +132,10 @@ export function GalleryScreen(props: {
   const [takenDown, setTakenDown] = useState<string[] | null>(null)
   const [copied, setCopied] = useState(false)
   const [stillUp, setStillUp] = useState<string | null>(null)
+  // The collection whose pictures are being chosen, on a page of its own.
+  const [choosing, setChoosing] = useState<string | null>(null)
+  const chooseButtons = useRef(new Map<string, HTMLButtonElement>())
+  const backTo = useRef<string | null>(null)
   const liveHeading = useRef<HTMLHeadingElement>(null)
   const downHeading = useRef<HTMLHeadingElement>(null)
   const stopButton = useRef<HTMLButtonElement>(null)
@@ -208,6 +214,15 @@ export function GalleryScreen(props: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [api],
   )
+
+  // Back from choosing pictures, the focus is on the row's button again.
+  useEffect(() => {
+    if (choosing || !backTo.current) return
+    const button = chooseButtons.current.get(backTo.current)
+    backTo.current = null
+    button?.focus()
+    button?.scrollIntoView({ block: 'center' })
+  })
 
   // The focus goes where the person will look next, once it is drawn.
   useEffect(() => {
@@ -301,6 +316,25 @@ export function GalleryScreen(props: {
         : choices.chosen.filter((c) => c.collection !== id),
     })
   const allChosen = look.collections.length > 0 && look.collections.every((c) => isChosen(c.id))
+
+  const inChooser = choosing ? look.collections.find((c) => c.id === choosing) : undefined
+  if (inChooser) {
+    const before = tickedIn(inChooser, choices.chosen)
+    return (
+      <ChoosePictures
+        api={api}
+        collection={inChooser}
+        ticked={before}
+        onDone={(ticked) => {
+          // Only a change is put in, so opening and closing alone changes nothing.
+          if (!sameTicks(before, ticked)) set({ chosen: withTicks(choices.chosen, inChooser, ticked) })
+          backTo.current = inChooser.id
+          setChoosing(null)
+        }}
+        onProblem={onProblem}
+      />
+    )
+  }
 
   const publish = () => {
     setRefused(null)
@@ -510,19 +544,41 @@ export function GalleryScreen(props: {
             <p>Nothing in this backup has reached your bucket with a preview yet. Back up first, then come back.</p>
           ) : (
             <ul className="gallery-collections" aria-label="Collections">
-              {look.collections.map((c) => (
-                <li key={c.id}>
-                  <label>
-                    <input type="checkbox" checked={isChosen(c.id)} onChange={(e) => choose(c.id, e.target.checked)} />
-                    <span className="gallery-collection-name">
-                      <b>{c.title}</b>
-                      {c.within && c.within.length > 0 && <span className="quiet small"> in {c.within.join(', ')}</span>}
-                    </span>
-                    <span className="gallery-collection-counts quiet">{countsWords(c.photos, c.videos)}</span>
-                  </label>
-                  {c.notReady > 0 && <p className="gallery-not-ready small">{notReadyWords(c.notReady)}</p>}
-                </li>
-              ))}
+              {look.collections.map((c) => {
+                const some = byHand(c, choices.chosen)
+                return (
+                  <li key={c.id}>
+                    <label>
+                      <input type="checkbox" checked={isChosen(c.id)} onChange={(e) => choose(c.id, e.target.checked)} />
+                      <span className="gallery-collection-name">
+                        <b>{c.title}</b>
+                        {c.within && c.within.length > 0 && <span className="quiet small"> in {c.within.join(', ')}</span>}
+                      </span>
+                      <span className="gallery-collection-counts quiet">
+                        {some ? someOfWords(tickedIn(c, choices.chosen).length, c.pictures.length) : countsWords(c.photos, c.videos)}
+                      </span>
+                    </label>
+                    {isChosen(c.id) && c.pictures.length > 0 && (
+                      <p className="gallery-collection-more small">
+                        <button
+                          type="button"
+                          className="link"
+                          ref={(button) => {
+                            if (button) chooseButtons.current.set(c.id, button)
+                            else chooseButtons.current.delete(c.id)
+                          }}
+                          aria-label={`Choose pictures from ${c.title}`}
+                          onClick={() => setChoosing(c.id)}
+                        >
+                          Choose pictures
+                        </button>
+                      </p>
+                    )}
+                    {some && <p className="gallery-collection-more quiet small">{BY_HAND_SAID}</p>}
+                    {c.notReady > 0 && <p className="gallery-not-ready small">{notReadyWords(c.notReady)}</p>}
+                  </li>
+                )
+              })}
             </ul>
           )}
           {look.notSent > 0 && (

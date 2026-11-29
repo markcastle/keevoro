@@ -8144,6 +8144,91 @@ p.drives-said {
   margin-top: 0;
 }
 
+/* A chosen collection's row: Choose pictures under its name, lined up
+   with it, and, once some are left out, that new ones aren't added. */
+.gallery-collection-more {
+  margin: var(--space-1) 0 0 calc(18px + var(--space-3));
+}
+
+.gallery-screen .gallery-collection-more {
+  margin-top: var(--space-1);
+}
+
+/* Choosing pictures in one collection (galleryPictures.tsx): a page of its
+   own with Back, as looking inside a collection is on the Photos screen:
+   Choose all or none and the view on one line under the heading, and the
+   count and Done in the bar at the foot. */
+.gallery-pictures-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-5);
+  margin-top: var(--space-4);
+}
+
+.gallery-pictures-count {
+  font-variant-numeric: tabular-nums;
+}
+
+.gallery-pictures-bar .choices,
+.gallery-pictures-bar .sort {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.gallery-pictures-bar .sort .small,
+.gallery-pictures-bar .button,
+.gallery-pictures-bar .primary {
+  margin: 0;
+}
+
+.gallery-pictures header > p.small {
+  margin-top: var(--space-3);
+}
+
+.gallery-pictures .gallery-not-ready {
+  margin-left: 0;
+}
+
+.gallery-pictures .virtual-tiles {
+  margin-top: 0;
+}
+
+/* A picture with no preview in the bucket yet: shown, dimmed, and said
+   so where the tick would be, as it can't be chosen. */
+.gallery-pictures .tile.not-ready .why {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  margin: 0;
+  padding: 2px var(--space-2);
+}
+
+/* As a list: a tick, the name, and whether it is a photo or a video. */
+.gallery-pick-row {
+  cursor: pointer;
+  font-family: var(--font-sans);
+  font-weight: 400;
+}
+
+.gallery-pick-row input[type='checkbox'] {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--primary);
+}
+
+.gallery-pick-row:has(input:disabled) {
+  cursor: default;
+}
+
+.gallery-pick-row.out .file-row-name {
+  color: var(--ink-muted);
+}
+
 /* Reset with a gallery still up: which, where, and what a reset would
    mean for it, before anything else is said. */
 /* What is still up: said first and plainly, as words, not as another box. */
