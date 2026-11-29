@@ -15,6 +15,8 @@ Nothing here is in the app yet. Templates are step 3 of the plugin work in [plug
 
 ## A template in five minutes
 
+Plain is yours to build on. Unlike the rest of Keevoro, it is under the [MIT licence](../plugins/templates/plain/LICENSE.md): copy Plain, change it as much as you like, and publish, share or sell your own template made from it. The one thing the licence asks is that you keep its notice, `LICENSE.md`, in your copy. Your own template can then be under any licence you choose, given in its `plugin.toml`.
+
 1. Copy Plain, which is in [plugins/templates/plain](../plugins/templates/plain), to a folder of your own, say `my-look`.
 2. Change `id`, `name`, `purpose` and `author` in `my-look/plugin.toml` (more below). Use a reverse domain name you own for the id, such as `com.example.template.my-look`.
 3. See it with a made-up gallery of 328 pictures, under the same headers a real gallery is served with. From a copy of Keevoro's repository, after `npm install`:

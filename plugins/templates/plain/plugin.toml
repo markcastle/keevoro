@@ -5,7 +5,7 @@ version = "1.0.0"
 interface = "template@1"
 kind = "pack"
 author = "Keevoro"
-licence = "FSL-1.1-MIT"
+licence = "MIT"
 
 [settings]
 accent = { label = "Accent colour", kind = "choice", choices = ["Blue", "Green", "Orange", "Pink", "Purple", "Graphite"], default = "Blue" }

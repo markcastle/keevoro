@@ -300,6 +300,8 @@ Keevoro's source is open to read, use, change and share under the [Functional So
 - ✅ Each release becomes plain MIT two years after it comes out, for good.
 - ❌ Until then, do not sell it or offer it as a product or service that competes with Keevoro.
 
+One folder is different: Plain, the gallery look in [plugins/templates/plain](plugins/templates/plain), is under the [MIT licence](plugins/templates/plain/LICENSE.md), so anyone may copy it to make, publish or sell a look of their own.
+
 The licence itself is what counts; this is only a summary. The Keevoro name and logo are not part of it: a fork needs its own name and icon, as [TRADEMARKS.md](TRADEMARKS.md) explains.
 
 ## 📖 The name

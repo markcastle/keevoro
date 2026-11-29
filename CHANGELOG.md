@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Changed
 
+- **Plain, the gallery look, is now under the MIT licence.** Anyone may copy Plain, change it, and publish, share or sell a look of their own made from it, keeping its licence notice. Keevoro itself and the Cloudflare gallery keep their own licence.
 - **No boxes inside boxes.** The questions on Share a gallery and the Reset Keevoro question now sit in their own card as plain words under a thin line, where each used to be a coloured box inside the card.
 - **Reset Keevoro now looks after a gallery you left up.** Resetting forgets everything about your galleries and your Cloudflare API token, so afterwards Keevoro couldn't take a gallery down for you. When one is still up, Reset now says so by name, with its address, and offers to take it down first, to reset and leave it up (telling you which Worker to delete in Cloudflare to remove it yourself), or to cancel. If it can't be taken down, nothing is reset. `keevoro reset` stops in the same way until you give `--take-down-galleries` or `--leave-galleries-up`.
 

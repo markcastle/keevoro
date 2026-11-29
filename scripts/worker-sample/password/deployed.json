@@ -1,6 +1,10 @@
 {
   "about": "Made by the gallery tests in crates/keevoro-api from what the Cloudflare gallery plugin uploaded. Run them with KEEVORO_WRITE_WORKER_SAMPLE=1 to write it again.",
   "assets": {
+    "/Q7cWm2Lx9pTzR4vNa8bKe3/LICENSE.md": {
+      "from": "plugins/templates/plain/LICENSE.md",
+      "type": "text/markdown; charset=utf-8"
+    },
     "/Q7cWm2Lx9pTzR4vNa8bKe3/README.md": {
       "from": "plugins/templates/plain/README.md",
       "type": "text/markdown; charset=utf-8"
