@@ -86,7 +86,7 @@ Keevoro never keeps your gallery's password, and the Worker is never given it. B
 pbkdf2-sha256$30000$<salt>$<hash>
 ```
 
-That is PBKDF2 with HMAC-SHA-256, **30,000 rounds**, a **16-byte salt** made fresh each time a password is set, and a **32-byte** result, the salt and hash written in base64url. Keevoro asks for at least 8 characters. The scrambled form is given to the Worker as a *secret*, which Cloudflare does not show to anyone, even in your dashboard.
+That is PBKDF2 with HMAC-SHA-256, **30,000 rounds**, a **16-byte salt** made fresh each time a password is set, and a **32-byte** result, the salt and hash written in base64url. Keevoro asks for at least 8 characters. The scrambled form is given to the Worker as a *secret*, which Cloudflare’s dashboard does not show again once it is saved.
 
 - **Signing in.** A visitor without a cookie sees a small page asking for the password. It follows the same content security policy as the gallery: its script and style come from the gallery's own address, nothing is written into the page, and the password is sent by that script to the gallery itself. The Worker scrambles the guess the same way with the Web Crypto built into every Worker and compares the two in constant time.
 - **Staying signed in.** A right guess gets a cookie, `__Host-keevoro`, marked HttpOnly (scripts cannot read it), Secure (sent only over https) and SameSite=Lax, that lasts **30 days**. It holds when it runs out and a signature (HMAC-SHA-256) over that and the gallery's link. The key it is signed with is made from 32 random bytes kept by the plugin and the scrambled password together, so **setting a new password signs everyone out**. Publishing again with the same password does not. Taking the gallery down throws the random key away.

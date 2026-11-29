@@ -6,13 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
-Nothing yet.
+### Added
+
+- **Galleries on Cloudflare are ready to be offered.** Keevoro can now put a gallery of pictures you choose in front of a backup in Cloudflare R2, at an address on your own `workers.dev` name, without making your bucket public: visitors reach only the pictures you chose, by a link nobody can guess or with a password you share, and originals only if you allow downloads. Taking a gallery down removes it and never touches your backup. Nothing changes for you yet, as the screens to publish one come in a later version. [The guide](docs/gallery-cloudflare.md) says what it makes in your Cloudflare account and which permissions its API token needs.
 
 ## [0.64.0] - 2026-11-29
 
 ### Added
 
-- **Galleries on Cloudflare are ready to be offered.** Keevoro can now put a gallery of pictures you choose in front of a backup in Cloudflare R2, at an address on your own `workers.dev` name, without making your bucket public: visitors reach only the pictures you chose, by a link nobody can guess or with a password you share, and originals only if you allow downloads. Taking a gallery down removes it and never touches your backup. Nothing changes for you yet, as the screens to publish one come in a later version. [The guide](docs/gallery-cloudflare.md) says what it makes in your Cloudflare account and which permissions its API token needs.
 - **The sandbox that will run plugins is in.** Keevoro can now run a plugin's code shut away from everything else: it can reach only the websites its plugin said it needs, never sees your keys, and is stopped if it takes too long or uses too much memory. Nothing changes for you yet: no plugin comes with Keevoro and nothing uses the sandbox, so backups work just as before.
 - **The first look for galleries you will be able to share.** Keevoro now has a gallery template, Plain: a calm grid of your chosen pictures, collection by collection, that opens each one to fill the screen, works on a phone and in dark mode, and offers downloads only if you allow them. A gallery will be given only the pictures you chose, never the names or number of the rest. Nothing changes for you yet, as Keevoro can't publish a gallery until a later version. For people who want to design their own look, [the guide](docs/gallery-templates.md) says how, and `keevoro plugin check` now checks a template against the rules it will be served under.
 
