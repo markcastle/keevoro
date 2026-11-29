@@ -93,10 +93,13 @@ impl SecretKey {
     /// a key file other people can read is refused, as `ssh` does, since
     /// the key may already be someone else's.
     pub fn read(path: &Path) -> Result<SecretKey, Error> {
+        // Asked on every system, so a key that is not there is said the same way everywhere.
+        let meta = std::fs::metadata(path).map_err(|e| Error::io("read the key in", path, &e))?;
+        #[cfg(not(unix))]
+        let _ = &meta;
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            let meta = std::fs::metadata(path).map_err(|e| Error::io("read the key in", path, &e))?;
             if meta.permissions().mode() & 0o077 != 0 {
                 return Err(Error::Signature(format!(
                     "{} can be read by other people on this computer, so Keevoro won't sign with it. Make it private first (chmod 600).",
