@@ -13,7 +13,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ### Changed
 
 - **Plain, the gallery look, is now under the MIT licence.** Anyone may copy Plain, change it, and publish, share or sell a look of their own made from it, keeping its licence notice. Keevoro itself and the Cloudflare gallery keep their own licence.
+
+## [0.66.2] - 2026-11-29
+
+### Changed
+
 - **No boxes inside boxes.** The questions on Share a gallery and the Reset Keevoro question now sit in their own card as plain words under a thin line, where each used to be a coloured box inside the card.
+
+## [0.66.1] - 2026-11-29
+
+### Changed
+
 - **Reset Keevoro now looks after a gallery you left up.** Resetting forgets everything about your galleries and your Cloudflare API token, so afterwards Keevoro couldn't take a gallery down for you. When one is still up, Reset now says so by name, with its address, and offers to take it down first, to reset and leave it up (telling you which Worker to delete in Cloudflare to remove it yourself), or to cancel. If it can't be taken down, nothing is reset. `keevoro reset` stops in the same way until you give `--take-down-galleries` or `--leave-galleries-up`.
 
 ## [0.66.0] - 2026-11-29
@@ -1076,7 +1086,9 @@ Posters and conversion use ffmpeg, which needs to be installed on the computer. 
 - **An index of every backup.** Each backup ends by writing one file that lists every album and photo, under a long random name that cannot be guessed, plus a `gallery.json` for the existing gallery site.
 - **Install in one line, update in one command.** A one-line installer for Windows, macOS and Linux, and `keevoro update` to move to the newest version. Every download is checked against the release's checksum before it is installed. Keevoro only contacts the internet for this when you ask it to.
 
-[Unreleased]: https://github.com/markcastle/keevoro/compare/v0.66.0...HEAD
+[Unreleased]: https://github.com/markcastle/keevoro/compare/v0.66.2...HEAD
+[0.66.2]: https://github.com/markcastle/keevoro/compare/v0.66.1...v0.66.2
+[0.66.1]: https://github.com/markcastle/keevoro/compare/v0.66.0...v0.66.1
 [0.66.0]: https://github.com/markcastle/keevoro/compare/v0.65.0...v0.66.0
 [0.65.0]: https://github.com/markcastle/keevoro/compare/v0.64.1...v0.65.0
 [0.64.1]: https://github.com/markcastle/keevoro/compare/v0.64.0...v0.64.1
