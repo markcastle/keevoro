@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.62.0] - 2026-11-29
+
 ### Added
 
 - **See every duplicate, a page at a time.** The Duplicates screen used to show only the first 200. It now shows them all, a page at a time, with Back and Next to move between pages and a line such as "Showing 201 to 400 of 1,234" to say which you are looking at. Choose 50, 100, 200 or 400 on each page; Keevoro remembers your choice on this computer, and changing it keeps you near where you were.
@@ -1031,7 +1035,8 @@ Posters and conversion use ffmpeg, which needs to be installed on the computer. 
 - **An index of every backup.** Each backup ends by writing one file that lists every album and photo, under a long random name that cannot be guessed, plus a `gallery.json` for the existing gallery site.
 - **Install in one line, update in one command.** A one-line installer for Windows, macOS and Linux, and `keevoro update` to move to the newest version. Every download is checked against the release's checksum before it is installed. Keevoro only contacts the internet for this when you ask it to.
 
-[Unreleased]: https://github.com/markcastle/keevoro/compare/v0.61.0...HEAD
+[Unreleased]: https://github.com/markcastle/keevoro/compare/v0.62.0...HEAD
+[0.62.0]: https://github.com/markcastle/keevoro/compare/v0.61.0...v0.62.0
 [0.61.0]: https://github.com/markcastle/keevoro/compare/v0.60.2...v0.61.0
 [0.60.2]: https://github.com/markcastle/keevoro/compare/v0.60.1...v0.60.2
 [0.60.1]: https://github.com/markcastle/keevoro/compare/v0.60.0...v0.60.1
