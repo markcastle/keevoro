@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.60.2] - 2026-11-29
+
 ### Changed
 
 - **Tiny pictures are backed up unless you choose otherwise.** Pictures under 300 px used to be set aside as probably not photos. They are now backed up like any other photo, as a small scan of an old print may be the only copy. If you would rather leave them out, as they are mostly thumbnails and icon-sized pictures, switch on "Leave out tiny pictures" in Settings, This backup. Any picture you kept or left out yourself stays as you chose, and app icons and other leftovers are still set aside.
@@ -1015,7 +1019,8 @@ Posters and conversion use ffmpeg, which needs to be installed on the computer. 
 - **An index of every backup.** Each backup ends by writing one file that lists every album and photo, under a long random name that cannot be guessed, plus a `gallery.json` for the existing gallery site.
 - **Install in one line, update in one command.** A one-line installer for Windows, macOS and Linux, and `keevoro update` to move to the newest version. Every download is checked against the release's checksum before it is installed. Keevoro only contacts the internet for this when you ask it to.
 
-[Unreleased]: https://github.com/markcastle/keevoro/compare/v0.60.1...HEAD
+[Unreleased]: https://github.com/markcastle/keevoro/compare/v0.60.2...HEAD
+[0.60.2]: https://github.com/markcastle/keevoro/compare/v0.60.1...v0.60.2
 [0.60.1]: https://github.com/markcastle/keevoro/compare/v0.60.0...v0.60.1
 [0.60.0]: https://github.com/markcastle/keevoro/compare/v0.59.1...v0.60.0
 [0.59.1]: https://github.com/markcastle/keevoro/compare/v0.59.0...v0.59.1
