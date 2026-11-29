@@ -242,7 +242,7 @@ impl Plugin {
         let settings = settings_for(&self.manifest, job);
         let hosts = crate::address::allowed_hosts(&self.manifest.needs.hosts, &settings);
         let keys = self.manifest.needs.keys.iter().map(|k| k.name.clone()).collect();
-        let state = Call::new(&self.limits, services.clone(), hosts, keys);
+        let state = Call::new(&self.limits, services.clone(), hosts, keys, job.originals);
         let deadline = state.deadline();
         let most = self.limits.call_time;
         let mut store = Store::new(&self.engine, state);

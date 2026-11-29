@@ -116,6 +116,56 @@ pub trait Template: Send + Sync {
     fn read(&self, path: &str, most_bytes: usize) -> Result<Vec<u8>, String>;
 }
 
+/// One address a published site may answer from the backup, and the file
+/// behind it. See `site` in `wit/publisher.wit`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Route {
+    /// Relative to `gallery.json`, such as `previews/thumb/9f2c4be1a07d33e8.webp`.
+    pub path: String,
+    pub stored: crate::Stored,
+    /// An original, which carries where and when a picture was taken. The
+    /// sandbox passes one on only when the job allows downloads.
+    pub original: bool,
+    /// The name to save an original as; empty for a preview.
+    pub name: String,
+}
+
+/// What Keevoro made for one job from the backup's index: the gallery's
+/// own files, the addresses it may answer from the backup, and the
+/// unguessable part of its address. Read-only.
+pub trait Site: Send + Sync {
+    /// Letters and digits, from at least 128 random bits, the same every
+    /// time this gallery is published.
+    fn link(&self) -> String;
+    /// Every file's path, with `/` between folders.
+    fn files(&self) -> Vec<String>;
+    /// One file's bytes. If it holds more than `most_bytes`, say so with
+    /// an error rather than reading it all.
+    fn read(&self, path: &str, most_bytes: usize) -> Result<Vec<u8>, String>;
+    /// Every address the site may answer from the backup.
+    fn routes(&self) -> Vec<Route>;
+}
+
+/// No site at all: for a publisher that is not making a gallery, and for
+/// tests that do not need one.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct NoSite;
+
+impl Site for NoSite {
+    fn link(&self) -> String {
+        String::new()
+    }
+    fn files(&self) -> Vec<String> {
+        Vec::new()
+    }
+    fn read(&self, path: &str, _most_bytes: usize) -> Result<Vec<u8>, String> {
+        Err(format!("This job has no file called {}.", keevoro_plugin::shown(path)))
+    }
+    fn routes(&self) -> Vec<Route> {
+        Vec::new()
+    }
+}
+
 /// Everything the app gives one call of a plugin.
 #[derive(Clone)]
 pub struct Services {
@@ -125,4 +175,7 @@ pub struct Services {
     pub log: Arc<dyn Log>,
     pub progress: Arc<dyn Progress>,
     pub template: Arc<dyn Template>,
+    /// What was made for this job from the backup's index. [`NoSite`] when
+    /// there is none.
+    pub site: Arc<dyn Site>,
 }

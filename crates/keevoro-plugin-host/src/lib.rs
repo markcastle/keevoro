@@ -15,7 +15,10 @@
 //!   keychain, a little storage, the log, progress and a template, each a
 //!   trait, so this crate itself opens no connection and reads no key.
 //!   A [`keevoro_plugin::Pack`] is a [`Template`], so a checked template
-//!   pack can be handed to a publisher as it is.
+//!   pack can be handed to a publisher as it is. A [`Site`] is what
+//!   Keevoro made for the job from the backup's index: a gallery's own
+//!   files and the addresses it may answer from the backup (added in
+//!   `publisher@1.1`; a plugin built for 1.0 runs unchanged).
 //!
 //! Nothing here is used by the app yet.
 
@@ -44,5 +47,6 @@ pub use job::{Audience, Item, Job, SettingValue, Shape, Stored};
 pub use limits::{Limit, Limits};
 pub use sandbox::{Plugin, Sandbox, SUPPORTED_INTERFACES};
 pub use services::{
-    IncomingResponse, Level, Log, Network, NetworkError, OutgoingRequest, Progress, Secrets, Services, State, Template,
+    IncomingResponse, Level, Log, Network, NetworkError, NoSite, OutgoingRequest, Progress, Route, Secrets, Services,
+    Site, State, Template,
 };

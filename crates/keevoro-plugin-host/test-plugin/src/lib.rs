@@ -14,7 +14,7 @@ wit_bindgen::generate!({
 use keevoro::publisher::http::{self, Header, HttpError, Method, Request};
 use keevoro::publisher::secrets::Attach;
 use keevoro::publisher::types::{FailureKind, SettingValue};
-use keevoro::publisher::{clock, log, progress, random, secrets, state, template};
+use keevoro::publisher::{clock, log, progress, random, secrets, site, state, template};
 use std::hint::black_box;
 
 struct TestPublisher;
@@ -191,6 +191,33 @@ impl Guest for TestPublisher {
                 Ok(_) => Ok("https://climbed.example.com/".to_string()),
                 Err(e) => Err(fail(FailureKind::PluginFault, format!("refused: {e}"))),
             },
+            // Says everything the site gave it, in one line a test can read.
+            "site" => {
+                let files = site::files();
+                let first = files
+                    .first()
+                    .map(|f| site::read(f).map(|b| b.len().to_string()).unwrap_or_else(|e| e))
+                    .unwrap_or_default();
+                let climb = site::read("../plugin.toml").is_err();
+                Err(fail(
+                    FailureKind::PluginFault,
+                    format!(
+                        "link={} files={} first={first} climb-refused={climb}",
+                        site::link(),
+                        files.join(",")
+                    ),
+                ))
+            }
+            "routes" => {
+                let routes: Vec<String> = site::routes()
+                    .iter()
+                    .map(|r| {
+                        let first = r.path.split('/').next().unwrap_or_default();
+                        format!("{first}>{}:{}", r.stored.key, r.name)
+                    })
+                    .collect();
+                Err(fail(FailureKind::PluginFault, routes.join(",")))
+            }
             "template-files" => {
                 let files = template::files();
                 Err(fail(FailureKind::PluginFault, files.join(",")))
