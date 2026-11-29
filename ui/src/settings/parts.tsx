@@ -252,6 +252,12 @@ export function SectionIcon(props: { id: SectionId }) {
         <path d="M10 6.5v6.5M7.25 10.5 10 13.25l2.75-2.75" />
       </>
     ),
+    // A piece of a jigsaw.
+    plugins: (
+      <>
+        <path d="M5 7.5h2.75a1.75 1.75 0 1 1 3.5 0H14v2.75a1.75 1.75 0 1 1 0 3.5V16.5H5Z" />
+      </>
+    ),
     // Two sliders.
     advanced: (
       <>

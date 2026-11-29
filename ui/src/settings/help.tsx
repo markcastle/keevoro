@@ -16,7 +16,12 @@ import type { SetUp } from '../stratus'
 import { Group, Intro, Row, RowButton } from './parts'
 
 /** Where an answer's button goes: a step of the backup, or a row of Settings. */
-export type Going = { step: 'find' } | { step: 'send'; adding?: boolean } | { row: string } | { opening: true }
+export type Going =
+  | { step: 'find' }
+  | { step: 'send'; adding?: boolean }
+  | { row: string }
+  | { opening: true }
+  | { gallery: true }
 
 type Answer = { id: string; said: string; button?: string; going?: Going }
 
@@ -67,6 +72,12 @@ export function HowToSection(props: { api: Backend; onGo: (going: Going) => void
       said: 'On the backup screen, “Check they all arrived” looks for every file where it was sent. “Prove every copy…” reads each one back and compares it with its original.',
       button: 'Go to the backup screen',
       going: { step: 'send' },
+    },
+    {
+      id: 'howGallery',
+      said: 'For a backup to Cloudflare R2: on the backup screen, choose Share a gallery, tick the collections to show and press Publish. Visitors see only what you chose, by a link or with a password, and your backup is never touched.',
+      button: 'Share a gallery',
+      going: { gallery: true },
     },
     {
       id: 'howWindowClosed',

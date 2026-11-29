@@ -14,6 +14,7 @@ export type SectionId =
   | 'byItself'
   | 'appearance'
   | 'updates'
+  | 'plugins'
   | 'advanced'
   | 'howTo'
   | 'report'
@@ -39,6 +40,7 @@ export const SECTIONS: Section[] = [
   { id: 'byItself', where: 'settings', title: 'Backing up by itself' },
   { id: 'appearance', where: 'settings', title: 'Appearance' },
   { id: 'updates', where: 'settings', title: 'Updates' },
+  { id: 'plugins', where: 'settings', title: 'Plugins' },
   { id: 'advanced', where: 'settings', title: 'Advanced', apart: true },
   { id: 'howTo', where: 'help', title: 'How do I…' },
   { id: 'report', where: 'help', title: 'Report a problem or suggest an idea' },
@@ -88,6 +90,7 @@ export const ROWS: RowInfo[] = [
   { id: 'startWithComputer', section: 'byItself', title: 'Start Keevoro when this computer starts', words: 'startup login logon boot sign in open automatically quietly programs' },
   { id: 'theme', section: 'appearance', title: 'Light or dark', words: 'appearance theme dark mode light mode colour color match my computer' },
   { id: 'version', section: 'updates', title: 'Check for updates', words: 'update upgrade new version newest' },
+  { id: 'plugins', section: 'plugins', title: 'Plugins', words: 'plugins plugin add-ons add-on built in sandboxed gallery template cloudflare token key forget' },
   { id: 'kinds', section: 'advanced', title: 'Kinds of file', words: 'file types endings extensions formats raw music documents other files look for' },
   { id: 'agents', section: 'advanced', title: 'AI agents', words: 'ai agent claude mcp assistant chatbot' },
   { id: 'agentChanges', section: 'advanced', detail: 'agents', title: 'Let AI agents make changes', words: 'ai agent allow changes claude mcp look only delete' },
@@ -102,6 +105,7 @@ export const ROWS: RowInfo[] = [
   { id: 'howSecondPlace', section: 'howTo', title: 'Back up to a second place', words: 'another destination two copies second drive cloud both' },
   { id: 'howByItself', section: 'howTo', title: 'Make it back up by itself', words: 'schedule automatic automatically every day night' },
   { id: 'howPluggedIn', section: 'howTo', title: 'Back up a card when it is plugged in', words: 'plug card camera memory drive arrives automatically' },
+  { id: 'howGallery', section: 'howTo', title: 'Share a gallery of your pictures', words: 'gallery share publish website web page link password cloudflare r2 family friends' },
   { id: 'howCheck', section: 'howTo', title: 'Check a backup is all there', words: 'check arrived prove every copy verify safe missing damaged' },
   { id: 'howWindowClosed', section: 'howTo', title: 'Bring Keevoro back when its window is closed', words: 'closed window icon clock tray menu bar open again where gone' },
   { id: 'howLeaveOut', section: 'howTo', title: 'Leave a folder out', words: 'skip exclude ignore folder not back up' },

@@ -34,6 +34,7 @@ import type { Going } from './help'
 import { LogPage } from './log'
 import { ReportPage } from './report'
 import { Intro, SectionIcon } from './parts'
+import { PluginsSection } from './plugins'
 import { DETAILS, PLACE_TITLES, findRows, placeOfRow, sectionTitle, sectionsOf, whereSaid } from './places'
 import type { DetailId, Place, SectionId } from './places'
 import { ThisBackupSection } from './thisBackup'
@@ -251,6 +252,8 @@ export function PlaceScreen(props: {
         return (
           <UpdatesSection api={api} version={state.version} update={props.update} onUpdate={props.onUpdate} onProblem={onProblem} />
         )
+      case 'plugins':
+        return <PluginsSection api={api} onProblem={onProblem} />
       case 'advanced':
         return <AdvancedSection api={api} state={state} onOpen={openDetail} onReset={props.onReset} onProblem={onProblem} />
       case 'howTo':

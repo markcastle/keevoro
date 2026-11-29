@@ -552,6 +552,15 @@ export function demoBackend(): Backend {
     dests = [{ name: 'the folder \\\\NAS\\Photos', kind: 'folder', folder: '\\\\NAS\\Photos', there: 0 }]
     said()
   }
+  // `?gallery=…` (demoGallery.ts): a backup that already goes to Cloudflare
+  // R2, or with `folder` among the cases, to a folder, so a gallery doesn't suit.
+  const galleryAsked = new URLSearchParams(window.location.search).get('gallery')
+  if (galleryAsked !== null) {
+    dests = galleryAsked.split(',').includes('folder')
+      ? [{ name: 'the folder D:\\Backups', kind: 'folder', folder: 'D:\\Backups', there: 0 }]
+      : [{ name: 'the Cloudflare R2 bucket family-photos-backup', kind: 'r2', folder: null, there: 0 }]
+    said()
+  }
   let stopAsked = false
   let stopLooking = false
   // Pictures of files in a folder being looked inside, a few at a time.
