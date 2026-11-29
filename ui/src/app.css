@@ -5275,7 +5275,8 @@ tr[aria-selected='true'] .share-bar .carried {
 
 /* A part of the backup's own panel, set off by one hairline: never a box
    inside the box. */
-.schedule-card {
+.schedule-card,
+.share-gallery {
   margin: var(--space-5) 0 0;
   padding: var(--space-4) 0 0;
   align-self: stretch;
@@ -5287,7 +5288,8 @@ tr[aria-selected='true'] .share-bar .carried {
   background: none;
 }
 
-.schedule-card h3 {
+.schedule-card h3,
+.share-gallery h3 {
   margin: 0 0 var(--space-2);
   padding: 0;
   border: 0;
@@ -7631,4 +7633,500 @@ p.drives-said {
 
 .space-side .list-controls .list-tabs {
   margin-bottom: 0;
+}
+
+/* ---------- Share a gallery (gallery.tsx) ----------
+   One calm column of parts, each a short heading and its control, in the
+   order a person decides, with Publish at the foot. */
+
+/* Lined up with every other screen on the left, kept to a comfortable
+   width for a form. */
+.gallery-screen > * {
+  max-width: 860px;
+}
+
+.gallery-screen .panel,
+.gallery-part {
+  margin-top: var(--space-4);
+}
+
+.gallery-part {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  justify-items: start;
+  padding: var(--space-5);
+  background: var(--surface-raised);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+}
+
+.gallery-part > p,
+.gallery-screen .panel > p {
+  max-width: 68ch;
+}
+
+.gallery-screen .gallery-form {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+/* While publishing, the choices wait: dimmed, and not to be changed. */
+.gallery-form:disabled .gallery-part {
+  opacity: 0.6;
+}
+
+.gallery-screen input[type='checkbox'],
+.gallery-screen input[type='radio'] {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+  accent-color: var(--primary);
+}
+
+.gallery-part-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+  width: 100%;
+}
+
+/* What to show: one row a collection, its tick, its name and its counts
+   on one line, the counts lined up at the right. */
+.gallery-collections {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  border-top: 1px solid var(--line);
+}
+
+.gallery-collections li {
+  border-bottom: 1px solid var(--line);
+  padding: var(--space-3) 0;
+}
+
+.gallery-collections label {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+  cursor: pointer;
+  font-family: var(--font-sans);
+  font-weight: 400;
+}
+
+.gallery-collection-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.gallery-collection-counts {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.gallery-not-ready {
+  margin: var(--space-1) 0 0 calc(18px + var(--space-3));
+  color: var(--sun-ink);
+}
+
+.gallery-question,
+.gallery-note {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+  width: 100%;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--peach-soft);
+}
+
+.gallery-note {
+  background: var(--surface-sunken);
+}
+
+.gallery-question p,
+.gallery-note p {
+  max-width: 68ch;
+}
+
+.gallery-tick {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  cursor: pointer;
+}
+
+/* How it looks: the looks as picture tiles of one width, however many. */
+.template-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 240px));
+  gap: var(--space-3);
+  width: 100%;
+}
+
+.template-tile {
+  display: grid;
+  gap: var(--space-2);
+  align-content: start;
+  padding: var(--space-2) var(--space-2) var(--space-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  cursor: pointer;
+  font-family: var(--font-sans);
+  font-weight: 400;
+}
+
+.template-tile > span {
+  padding: 0 var(--space-1);
+}
+
+.template-tile.on {
+  border-color: var(--primary);
+  box-shadow: inset 0 0 0 1px var(--primary);
+}
+
+.template-tile:has(input:focus-visible) {
+  box-shadow:
+    0 0 0 2px var(--surface),
+    0 0 0 4px var(--focus-ring);
+}
+
+.template-tile img,
+.template-blank {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  object-fit: cover;
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+}
+
+.template-name {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+/* The title and the look's own settings: names in one column, controls in
+   the next, every row on one centre line. */
+.gallery-fields {
+  display: grid;
+  grid-template-columns: 11rem minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-3) var(--space-4);
+  width: 100%;
+  margin-top: var(--space-2);
+}
+
+.gallery-field-name {
+  font-family: var(--font-display);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+}
+
+.gallery-field-control {
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+  min-width: 0;
+}
+
+.gallery-field-control input,
+.gallery-field-control select {
+  width: min(100%, 360px);
+}
+
+/* Who can see it: a radio a choice, its name and one sentence. */
+.gallery-radios {
+  display: grid;
+  gap: var(--space-3);
+  width: 100%;
+}
+
+.gallery-radio {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-3);
+  cursor: pointer;
+  font-family: var(--font-sans);
+  font-weight: 400;
+}
+
+.gallery-radio input {
+  margin-top: 2px !important;
+}
+
+.gallery-radio > span {
+  display: grid;
+  gap: 2px;
+}
+
+.gallery-radio.later {
+  cursor: default;
+}
+
+.gallery-radio.later b {
+  color: var(--ink-muted);
+}
+
+.gallery-password {
+  display: grid;
+  gap: var(--space-2);
+  margin-left: calc(18px + var(--space-3));
+  max-width: 68ch;
+}
+
+.gallery-password > label {
+  font-size: 14px;
+}
+
+.gallery-password-box,
+.gallery-token-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.gallery-password-box input {
+  flex: 1 1 220px;
+  max-width: 360px;
+}
+
+.gallery-password-box .button.small {
+  min-width: 64px;
+}
+
+/* Originals: the sentence under the switch starts where its words do. */
+.gallery-under-toggle {
+  margin-left: calc(36px + 10px);
+  max-width: 68ch;
+}
+
+.gallery-cost {
+  margin: 0;
+  padding-left: 1.2em;
+  display: grid;
+  gap: var(--space-1);
+  max-width: 68ch;
+}
+
+/* Cloudflare: the token's box, or that it is saved. */
+.gallery-token {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+  width: 100%;
+}
+
+.gallery-token > label {
+  font-size: 14px;
+  margin-top: var(--space-1);
+}
+
+.gallery-token-box {
+  width: 100%;
+}
+
+.gallery-token-box input {
+  flex: 1 1 240px;
+  max-width: 420px;
+}
+
+.gallery-how {
+  margin-top: var(--space-1);
+}
+
+.gallery-how-steps {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+  width: 100%;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+}
+
+.gallery-how-steps ol {
+  margin: 0;
+  padding-left: 1.3em;
+  display: grid;
+  gap: var(--space-2);
+  max-width: 68ch;
+}
+
+.gallery-token-saved {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  width: 100%;
+}
+
+.gallery-token-saved .choices {
+  margin: 0;
+  gap: var(--space-2);
+}
+
+.tick-mark {
+  color: var(--status-done);
+  font-weight: 700;
+}
+
+/* Publish: the summary, then the one button with why it waits beside it. */
+.gallery-summary {
+  font-weight: 500;
+}
+
+.gallery-go {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-4);
+}
+
+.gallery-why {
+  max-width: 44ch;
+}
+
+.gallery-progress {
+  margin: 0;
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+}
+
+.gallery-progress progress {
+  width: 100%;
+}
+
+.gallery-ended {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+}
+
+.gallery-stopped {
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--surface-sunken);
+  user-select: text;
+}
+
+/* The gallery that is up: its address, to read and copy. */
+.gallery-live .choices {
+  margin-top: 0;
+}
+
+.gallery-address {
+  width: 100%;
+  max-width: none !important;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.gallery-new {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.gallery-confirm {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+  width: 100%;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--danger-soft);
+}
+
+.gallery-confirm .choices {
+  margin-top: 0;
+}
+
+.gallery-was {
+  margin-top: var(--space-4);
+}
+
+.gallery-not-suited .primary {
+  margin-top: var(--space-1);
+}
+
+.badge.danger {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.kv-plugin .kv-row-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.kv-plugins-later {
+  margin-top: var(--space-2);
+}
+
+@media (max-width: 640px) {
+  .gallery-part {
+    padding: var(--space-4);
+  }
+
+  .gallery-fields {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-1);
+  }
+
+  .gallery-fields .gallery-field-control {
+    margin-bottom: var(--space-2);
+  }
+
+  .gallery-collections label {
+    grid-template-columns: 18px minmax(0, 1fr);
+    row-gap: 2px;
+  }
+
+  .gallery-collection-counts {
+    grid-column: 2;
+    text-align: left;
+  }
+
+  .template-tiles {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* `.small` brings a top margin meant for a sentence on its own; beside a
+   name in the gallery's rows it would only open a gap. */
+.gallery-screen span.small,
+.gallery-screen p.small,
+.gallery-screen .gallery-under-toggle,
+.gallery-screen .gallery-not-ready {
+  margin-top: 0;
 }

@@ -2,7 +2,7 @@
 
 Keevoro's Cloudflare gallery shows pictures you choose from a backup that is already in Cloudflare R2, at an address of its own, and nothing else in the bucket. This page says what it makes in your Cloudflare account, what the API token it asks for must allow and why, what it may cost, what the gallery will and will not hand to a visitor, how the password works, and how taking it down works.
 
-**Where this stands.** The publisher, the Worker it uploads and the Rust that runs them are built and tested (step 4 of [plugins.md](plugins.md)). The screens to choose pictures and press Publish come next, so nobody can publish a gallery from the app yet. Everything below about Cloudflare's API was **checked against Cloudflare's documentation, not yet against a real account**; the list at the end says what still needs a real account.
+**Where this stands.** The publisher, the Worker it uploads and the Rust that runs them are built and tested (step 4 of [plugins.md](plugins.md)). So are the app's screens: Share a gallery, on the backup screen, chooses what to show and publishes it, and `keevoro gallery` does the same at the command line. Everything below about Cloudflare's API was **checked against Cloudflare's documentation, not yet against a real account**; the list at the end says what still needs a real account.
 
 ## What it makes in your Cloudflare account
 

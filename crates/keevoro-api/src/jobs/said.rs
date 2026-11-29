@@ -128,6 +128,11 @@ pub struct GalleryEvent {
     /// (`refused`, `unreachable`, `failed`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub problem_kind: Option<String>,
+    /// With `problem`: what it was about, when Keevoro knows: `token` when
+    /// Cloudflare refused the API token itself, so a screen can open the
+    /// place to give another.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub problem_about: Option<String>,
 }
 
 /// Progress reading, in the background, the files a quick search only

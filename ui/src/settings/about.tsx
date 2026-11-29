@@ -68,7 +68,7 @@ export const LEAVES: { id: string; said: string }[] = [
   },
   {
     id: 'gallery',
-    said: 'If you publish a gallery of a backup in Cloudflare R2, Keevoro sends Cloudflare (api.cloudflare.com) the gallery’s pages and the list of the pictures you chose, with the Cloudflare API token you gave it, which is kept in the keychain too. Your pictures are not sent again: the gallery shows the previews already in your bucket. It does this only when you press Publish, and asks Cloudflare after the gallery, or takes it down, only when you ask.',
+    said: 'If you publish a gallery of a backup in Cloudflare R2, Keevoro sends Cloudflare (api.cloudflare.com) the gallery’s pages and the list of the pictures you chose, with the Cloudflare API token you gave it, which is kept in the keychain too. Your pictures are not sent again: the gallery shows the previews already in your bucket. It does this only when you press Publish, and asks Cloudflare whether the gallery is still up, or takes it down, only when you ask. You can see each plugin and what it may reach in Settings, Plugins.',
   },
   {
     id: 'here',

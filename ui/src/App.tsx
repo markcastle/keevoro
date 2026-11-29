@@ -85,6 +85,7 @@ import { OtherFilesScreen, OtherFilesSection } from './otherFiles'
 import { ThereNow, WhatWasFound } from './whatIsThere'
 import { PutRight } from './putRight'
 import { ManageBackups } from './manageBackups'
+import { GalleryScreen } from './gallery'
 import { ConnectAgain, OpenFrom } from './openFrom'
 import { CheckLine, CheckStopped } from './checking'
 import { WindowAsks } from './tray'
@@ -109,7 +110,7 @@ import type { SetUp } from './stratus'
 
 type Step = 'find' | 'choose' | 'send'
 /** Looking inside a collection, or at what was set aside, sits on top of step 2. */
-type Overlay = { collection: Collection } | 'setAside' | 'duplicates' | Where | 'activity' | 'backups' | null
+type Overlay = { collection: Collection } | 'setAside' | 'duplicates' | Where | 'activity' | 'backups' | 'gallery' | null
 
 /** Something asked of the backup screen from elsewhere: to add a destination, or set up one a comparison chose. */
 type SendAsk = { adding: true } | { setUp: SetUp }
@@ -477,6 +478,7 @@ export function App() {
     : overlay === 'backups' ? 'Manage backups'
     : overlay === 'duplicates' ? 'Duplicates'
     : overlay === 'setAside' ? 'Set aside'
+    : overlay === 'gallery' ? 'Share a gallery'
     : overlay ? 'Choose what to keep, looking inside a collection'
     : (STEPS.find((s) => s.id === shownStep)?.title ?? '')
 
@@ -545,6 +547,10 @@ export function App() {
     }
     if ('row' in going) {
       openSettings(placeOfRow(going.row))
+      return
+    }
+    if ('gallery' in going) {
+      setOverlay(state.backup ? 'gallery' : null)
       return
     }
     go(going.step)
@@ -808,6 +814,18 @@ export function App() {
           activity
         ) : overlay === 'duplicates' ? (
           <DuplicatesScreen api={api} onBack={() => setOverlay(null)} onProblem={report} />
+        ) : overlay === 'gallery' ? (
+          <GalleryScreen
+            api={api}
+            name={state.backup.name}
+            onBack={() => setOverlay(null)}
+            onAddR2={() => {
+              go('send')
+              setSendAsk({ setUp: { kind: 'r2', place: '' } })
+            }}
+            onSettings={(row) => openSettings(placeOfRow(row))}
+            onProblem={report}
+          />
         ) : overlay !== 'setAside' && overlay?.collection.byFolder ? (
           <OtherFilesScreen
             api={api}
@@ -918,6 +936,7 @@ export function App() {
             onSent={() => void refresh(api)}
             arrange={arranged?.arrange}
             onSettings={(row) => openSettings(placeOfRow(row))}
+            onGallery={() => show('gallery')}
             ask={sendAsk}
             onAsked={() => setSendAsk(null)}
             next={
@@ -2375,6 +2394,8 @@ function SendScreen(props: {
   arrange?: Arrange
   /** Opens Settings at a row: how files are arranged, previews. */
   onSettings: (row: string) => void
+  /** Opens Share a gallery. */
+  onGallery: () => void
   /** Asked from Help: to add a destination, or set up one a comparison chose. */
   ask: SendAsk | null
   onAsked: () => void
@@ -2413,6 +2434,7 @@ function SendScreen(props: {
         onWhere={props.onSendingTo}
         onSent={props.onSent}
         onSettings={props.onSettings}
+        onGallery={props.onGallery}
         keptBytes={props.found?.bytes ?? 0}
         ask={props.ask}
         onAsked={props.onAsked}
@@ -2446,6 +2468,8 @@ function SendPanel(props: {
   onSent: () => void
   /** Opens Settings at a row. */
   onSettings: (row: string) => void
+  /** Opens Share a gallery. */
+  onGallery: () => void
   /** What is being kept, in bytes, for comparing what cloud storage of that size costs. */
   keptBytes: number
   /** Asked from Help: to add a destination, or set up one a comparison chose. */
@@ -2699,6 +2723,11 @@ function SendPanel(props: {
       label: 'Compare providers',
       title: 'Compares what cloud storage costs, with prices from Stratus.',
       onChoose: () => setComparing(true),
+    },
+    {
+      label: 'Share a gallery',
+      title: 'Puts pictures you choose from this backup on a web page of their own, to share with a link.',
+      onChoose: props.onGallery,
     },
     ...(destinations.length <= 1
       ? [
@@ -3130,6 +3159,19 @@ function SendPanel(props: {
             </p>
           </details>
         <ScheduleCard api={api} name={props.name} running={running !== null} onProblem={onProblem} />
+        {!running && (
+          <section className="share-gallery" aria-labelledby="share-gallery-title">
+            <h3 id="share-gallery-title">Sharing a gallery</h3>
+            <p className="schedule-line">
+              <span className="quiet">Show pictures you choose from this backup on a web page of their own.</span>
+              <span className="actions">
+                <button className="button small" onClick={props.onGallery}>
+                  Share a gallery
+                </button>
+              </span>
+            </p>
+          </section>
+        )}
         {history.length > 0 && !running && <History history={history} />}
         </>
       )}

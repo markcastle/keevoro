@@ -15,7 +15,7 @@ test('every row has one home, in a section that exists, on a page of that sectio
 test('Settings holds only what you set, and Help sits beside it with its own sections', () => {
   assert.deepEqual(
     sectionsOf('settings').map((s) => s.id),
-    ['backup', 'byItself', 'appearance', 'updates', 'advanced'],
+    ['backup', 'byItself', 'appearance', 'updates', 'plugins', 'advanced'],
   )
   assert.deepEqual(
     sectionsOf('help').map((s) => s.id),
@@ -114,4 +114,14 @@ test('words moved from a row’s sentence into its “i” are still found by se
   assert.equal(findRows('trial run')[0].id, 'reset')
   assert.equal(findRows('screen-sized')[0].id, 'previews')
   assert.equal(findRows('processor cores')[0].id, 'codecs')
+})
+
+test('the plugins and sharing a gallery are found by the words a person uses', () => {
+  assert.equal(findRows('plugins')[0]?.id, 'plugins')
+  assert.equal(whereSaid(rowInfo('plugins')), 'Settings')
+  assert.equal(findRows('share gallery')[0]?.id, 'howGallery')
+  assert.equal(findRows('publish')[0]?.id, 'howGallery')
+  assert.ok(findRows('gallery').some((r) => r.id === 'howGallery'))
+  assert.deepEqual(placeOfRow('howGallery'), { where: 'help', section: 'howTo', detail: undefined, row: 'howGallery' })
+  assert.deepEqual(parsePlace('settings/plugins'), { where: 'settings', section: 'plugins' })
 })

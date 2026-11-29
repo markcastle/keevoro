@@ -14,6 +14,8 @@
 // - `noname`    publishing ends with Cloudflare refusing the workers.dev name
 // - `offline`   publishing ends with Cloudflare out of reach
 // - `slow`      each step takes longer, so Stop can be pressed
+// - `grown`     with `published`: a backup since has added 12 pictures to
+//               Spain 2009, which the gallery up doesn't show yet
 
 import type {
   ChosenCollection,
@@ -53,7 +55,7 @@ const STEPS = [
 
 const ids = (prefix: string, count: number) => Array.from({ length: count }, (_, i) => `${prefix}${i.toString(16).padStart(2, '0')}`)
 
-const COLLECTIONS: GalleryCollection[] = [
+const ALL_COLLECTIONS: GalleryCollection[] = [
   { id: 'holidays-spain-2009', title: 'Spain 2009', within: ['Holidays'], photos: 6, videos: 2, notReady: 0, pictures: ids('9f2c4be1a07d33', 8) },
   { id: 'mum-s-card', title: 'Mum’s card', photos: 1, videos: 0, notReady: 3, pictures: ids('b7d1e40c5a9f62', 1) },
   { id: 'holidays-cornwall', title: 'Cornwall', within: ['Holidays'], photos: 12, videos: 0, notReady: 0, pictures: ids('c3e5f70a1b2d44', 12) },
@@ -61,6 +63,10 @@ const COLLECTIONS: GalleryCollection[] = [
 
 export function demoGallery(search: string) {
   const asked = new Set((new URLSearchParams(search).get('gallery') ?? '').split(',').filter(Boolean))
+  // Twelve more photos in Spain 2009 than the gallery up was published with.
+  const COLLECTIONS = asked.has('grown')
+    ? ALL_COLLECTIONS.map((c) => (c.id === 'holidays-spain-2009' ? { ...c, photos: 18, pictures: ids('9f2c4be1a07d33', 20) } : c))
+    : ALL_COLLECTIONS
   const later = (ms: number) => new Promise((done) => setTimeout(done, ms))
   const listeners = new Set<(event: GalleryEvent) => void>()
   const say = (event: GalleryEvent) => listeners.forEach((l) => l(event))
@@ -191,12 +197,13 @@ export function demoGallery(search: string) {
     return { chosen, ready, who }
   }
 
-  const ending = (): Pick<GalleryEvent, 'problem' | 'problemKind'> | null => {
+  const ending = (): Pick<GalleryEvent, 'problem' | 'problemKind' | 'problemAbout'> | null => {
     if (asked.has('refused'))
       return {
         problem:
           'Cloudflare refused your API token when Keevoro tried to look up your workers.dev name. Check the token is right, was made for this account, and has the "Account: Workers Scripts: Edit" permission.',
         problemKind: 'refused',
+        problemAbout: 'token',
       }
     if (asked.has('noname'))
       return {

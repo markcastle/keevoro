@@ -207,6 +207,7 @@ pub(crate) mod tests {
             shown: Some(11),
             problem: Some("x".into()),
             problem_kind: Some("refused".into()),
+            problem_about: Some("token".into()),
         };
         assert_eq!(keys(&gallery), fields_of("GalleryEvent"));
 
