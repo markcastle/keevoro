@@ -511,12 +511,61 @@ try {
   await page.getByRole('button', { name: /^Duplicates left out/ }).click()
   await page.getByRole('heading', { name: 'Duplicates', level: 1 }).waitFor()
   await page.locator('.duplicates .groups li').first().waitFor()
-  assert.equal(await text('.duplicates .status'), '2 files were found more than once. One copy of each is kept, and 3 extra copies are left out, saving 3.9 GB.')
+  assert.equal(await text('.duplicates .status'), '120 files were found more than once. One copy of each is kept, and 155 extra copies are left out, saving 4.4 GB.')
   assert.match(await text('.duplicates .knows'), /only when every byte of one matches every byte of the other/)
-  assert.match(await text('.duplicates .knows'), /1 file below is marked still being checked/)
+  assert.match(await text('.duplicates .knows'), /1 file is marked still being checked\. Those copies/)
   assert.deepEqual(await page.locator('.duplicates .groups li').first().locator('.mark').allInnerTexts(), ['Kept', 'Left out', 'Left out'])
   await shot('9o-duplicates')
   await footHere('Duplicates')
+  // A page at a time, 200 to a page until another size is chosen: the
+  // line says which are shown, Back and Next turn the pages and cannot be
+  // pressed past either end, and the size chosen is remembered.
+  const dupRows = page.locator('.duplicates .groups li')
+  const dupLine = page.locator('.duplicates .pages-line')
+  const dupTop = page.getByRole('navigation', { name: 'Pages of duplicates', exact: true })
+  const dupBelow = page.getByRole('navigation', { name: 'Pages of duplicates, below the list', exact: true })
+  const dupSize = page.getByLabel('On each page')
+  const dupFirst = () => dupRows.first().locator('.name b').innerText()
+  assert.equal(await dupLine.innerText(), 'Showing all 120')
+  assert.equal(await dupLine.getAttribute('aria-live'), 'polite', 'a new page is said, without interrupting')
+  assert.equal(await dupSize.inputValue(), '200')
+  assert.deepEqual(await dupSize.locator('option').allInnerTexts(), ['50', '100', '200', '400'])
+  assert.equal(await dupRows.count(), 120)
+  assert.ok(await dupTop.getByRole('button', { name: 'Back a page' }).isDisabled(), 'one page: nowhere to go back to')
+  assert.ok(await dupTop.getByRole('button', { name: 'Next page' }).isDisabled(), 'one page: nothing after it')
+  assert.equal(await dupBelow.count(), 0, 'no second set of buttons for a single page')
+  await dupSize.selectOption('50')
+  assert.equal(await dupLine.innerText(), 'Showing 1 to 50 of 120')
+  assert.equal(await dupRows.count(), 50)
+  assert.equal(await page.evaluate(() => localStorage.getItem('keevoro-duplicates-per-page')), '50', 'remembered on this computer')
+  assert.match(await text('.duplicates .knows'), /1 file is marked still being checked, on whichever page it is\./)
+  assert.ok(await dupTop.getByRole('button', { name: 'Back a page' }).isDisabled(), 'the first page')
+  assert.ok(await dupTop.getByRole('button', { name: 'Next page' }).isEnabled())
+  await dupTop.getByRole('button', { name: 'Next page' }).click()
+  assert.equal(await dupLine.innerText(), 'Showing 51 to 100 of 120')
+  assert.equal(await dupFirst(), 'IMG_0096.jpg')
+  assert.ok(await dupTop.getByRole('button', { name: 'Back a page' }).isEnabled())
+  await shot('9o2-duplicates-a-page-at-a-time')
+  // From the buttons below the list, the window goes back to the top of
+  // it and the focus to the line, so the next page reads from its start.
+  await dupBelow.getByRole('button', { name: 'Next page' }).click()
+  assert.equal(await dupLine.innerText(), 'Showing 101 to 120 of 120')
+  assert.equal(await dupRows.count(), 20)
+  assert.ok(await dupTop.getByRole('button', { name: 'Next page' }).isDisabled(), 'the last page')
+  assert.ok(await dupBelow.getByRole('button', { name: 'Next page' }).isDisabled(), 'the last page, below too')
+  await page.waitForFunction(() => document.activeElement?.classList.contains('pages-line'))
+  const dupTopBox = await page.locator('.duplicates .pages').boundingBox()
+  assert.ok(dupTopBox.y >= 0 && dupTopBox.y < 300, `the top of the list is in sight (${dupTopBox.y})`)
+  // A new size keeps the first one shown on the page: 101 starts the second page of 100.
+  await dupSize.selectOption('100')
+  assert.equal(await dupLine.innerText(), 'Showing 101 to 120 of 120')
+  assert.equal(await dupFirst(), 'IMG_0146.jpg')
+  // By keyboard alone.
+  await dupTop.getByRole('button', { name: 'Back a page' }).focus()
+  await page.keyboard.press('Enter')
+  assert.equal(await dupLine.innerText(), 'Showing 1 to 100 of 120')
+  assert.equal(await dupFirst(), 'IMG_2041.jpg')
+  await fitsNarrow('Duplicates, a page at a time')
   await page.getByRole('button', { name: '‹ Back' }).click()
 
   // What was set aside can be looked at, with the reason, and rescued.
@@ -700,6 +749,12 @@ try {
   await googleForm.getByText('Where to make the keys').click()
   assert.match(await googleForm.innerText(), /Make the keys in the Google Cloud console under Cloud Storage, Settings, Interoperability/)
   // What costs money stays in sight; the detail is behind its "i".
+  assert.match(await googleForm.locator('.storage-cost').innerText(), /^Google charges you for what you store here, by how much is kept each month\./)
+  assert.match(await tipSays('what you pay for', googleForm), /Google bills you directly; Keevoro never charges for storage and takes no share\./)
+  // Cloudflare R2 says what is free, and whether this backup fits in it.
+  await googleForm.getByLabel('Storage').selectOption('r2')
+  assert.match(await googleForm.locator('.storage-cost').innerText(), /^Cloudflare may charge you for what you store here\. The first 10 GB is free\.( This backup is about [\d.,]+ [KMGT]B, (which fits in that today|so expect a monthly charge)\.)?/)
+  await googleForm.getByLabel('Storage').selectOption('gcs')
   assert.match(await googleForm.innerText(), /Keep this bucket in Google’s Standard class\. Colder classes charge each time Keevoro checks a file\./)
   assert.match(await tipSays('Google’s bucket classes', googleForm), /Nearline, Coldline and Archive charge each time Keevoro reads a file back to check it/)
   assert.match(await googleForm.innerText(), /Use a key that can read and write this one bucket only\. It is kept in your computer’s keychain\./)
@@ -1523,6 +1578,14 @@ try {
   // looking again, listed by folder under the collections, each opening to
   // a plain list, and on the map as a third kind wanted.
   await page.goto(`${base}/?fast`)
+  await page.getByRole('heading', { name: 'Which of these should we keep?', level: 1 }).waitFor()
+  // How many duplicates are shown on a page, chosen earlier, is still the choice after a reload.
+  await page.getByRole('button', { name: /^Duplicates left out/ }).click()
+  await page.locator('.duplicates .pages-line').waitFor()
+  assert.equal(await page.getByLabel('On each page').inputValue(), '100', 'the size chosen before the reload')
+  assert.equal(await page.locator('.duplicates .pages-line').innerText(), 'Showing 1 to 100 of 120')
+  await page.getByLabel('On each page').selectOption('200')
+  await page.getByRole('button', { name: '‹ Back' }).click()
   await page.getByRole('heading', { name: 'Which of these should we keep?', level: 1 }).waitFor()
   assert.equal(await page.getByRole('heading', { name: 'Other files' }).count(), 0, 'nothing of the sort until a person adds a kind')
   await page.getByRole('button', { name: 'Settings' }).click()
@@ -2645,6 +2708,8 @@ try {
   // Scrolled into the camera roll: its tiles come, and those passed by are dropped.
   await page.getByRole('button', { name: 'Look at IMG_0013.jpg' }).first().scrollIntoViewIfNeeded()
   await page.getByRole('button', { name: 'Look at IMG_0013.jpg' }).first().getByText('Can’t be shown').waitFor({ timeout: 15000 })
+  // It also says what kind of file it is, so the reason shows without hovering.
+  assert.match(await page.getByRole('button', { name: 'Look at IMG_0013.jpg' }).first().locator('.picture').innerText(), /JPG file\s+Can’t be shown/)
   await page.locator('main').evaluate((main) => main.scrollBy(0, 1200))
   await page.getByRole('button', { name: 'Look at IMG_0050.jpg' }).first().waitFor()
   assert.equal(await page.getByRole('button', { name: 'Look at IMG_0050.jpg' }).first().innerText(), 'In OneDrive only, not on this computer')
