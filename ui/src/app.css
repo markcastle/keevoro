@@ -2703,6 +2703,37 @@ main > section > :nth-last-child(2) {
   overflow-wrap: anywhere;
 }
 
+/* A page of them at a time: which are shown, Back and Next, and how many to a page. */
+.duplicates .pages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-4);
+  margin-top: var(--space-5);
+  scroll-margin-top: var(--space-4);
+}
+
+.duplicates .pages-line {
+  font-size: 14px;
+  outline: none;
+}
+
+.duplicates .pages-turn {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.duplicates .pages-turn.below {
+  margin-bottom: var(--space-5);
+}
+
+.duplicates .pages-size {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-left: auto;
+}
+
 /* About: where the name comes from. */
 
 /* Looking closely at one picture, over the grid. */
@@ -3819,6 +3850,15 @@ fieldset.wants {
 .picture.missing span {
   padding: var(--space-2);
   text-align: center;
+}
+
+/* What kind of file it is, above the reason there is no picture of it. */
+.picture.missing .kind-of-file {
+  display: block;
+  padding: 0;
+  color: var(--ink);
+  font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
 /* ---------- where the space goes ---------- */

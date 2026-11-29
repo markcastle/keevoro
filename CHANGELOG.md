@@ -6,7 +6,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
-Nothing yet.
+### Added
+
+- **See every duplicate, a page at a time.** The Duplicates screen used to show only the first 200. It now shows them all, a page at a time, with Back and Next to move between pages and a line such as "Showing 201 to 400 of 1,234" to say which you are looking at. Choose 50, 100, 200 or 400 on each page; Keevoro remembers your choice on this computer, and changing it keeps you near where you were.
+
+### Changed
+
+- **A tile with no picture says what kind of file it is.** Where Keevoro cannot show a file, such as a .psd, its tile now says "PSD file" above "No preview", so you can see why without hovering over it.
 
 ## [0.61.0] - 2026-11-29
 
