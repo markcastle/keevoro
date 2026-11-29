@@ -25,11 +25,14 @@ export function ThisBackupSection(props: {
   const { api, state, onProblem } = props
   // Whether this backup also makes previews, or sends the originals alone.
   const [previews, setPreviews] = useState<boolean | null>(null)
+  // Whether this backup leaves out tiny pictures; off unless the person asks.
+  const [tinyLeftOut, setTinyLeftOut] = useState<boolean | null>(null)
   // What a change to what it backs up, or to how it is arranged, means, said under its panel.
   const [wantsSaid, setWantsSaid] = useState('')
   const [arrangeSaid, setArrangeSaid] = useState('')
   useEffect(() => {
     api.previewsWanted().then(setPreviews).catch(onProblem)
+    api.tinyImagesLeftOut().then(setTinyLeftOut).catch(onProblem)
   }, [api, onProblem])
 
   return (
@@ -81,6 +84,25 @@ export function ThisBackupSection(props: {
                 onChange={(wanted) => {
                   setPreviews(wanted)
                   api.setPreviewsWanted(wanted).catch(onProblem)
+                }}
+              />
+            }
+          />
+        )}
+        {tinyLeftOut !== null && (
+          <Row
+            id="tinyImages"
+            about="Thumbnails and icon-sized pictures, under 300 px. Off, they are backed up like any photo."
+            tip="On, pictures smaller than 300 pixels on their longest side are set aside and not backed up. You can still keep any of them under Set aside. Off, they are kept, which suits a small scan of an old print that may be the only copy. A picture you kept or left out yourself stays as you chose, and app icons and leftovers are set aside either way."
+            control={
+              <RowSwitch
+                on={tinyLeftOut}
+                onChange={(leftOut) => {
+                  setTinyLeftOut(leftOut)
+                  api
+                    .setTinyImagesLeftOut(leftOut)
+                    .then(() => props.onLibrary(state))
+                    .catch(onProblem)
                 }}
               />
             }

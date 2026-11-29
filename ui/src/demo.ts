@@ -343,6 +343,8 @@ export function demoBackend(): Backend {
     { ...photo('1952 scan.png'), taken: null, kept: false, junkReason: 'Tiny images (under 300 px)' },
   ]
   const junk: PhotoChoice[] = collections.length === 0 ? [] : junkFound()
+  // What is set aside now: a tiny picture only while the backup leaves them out.
+  const asideNow = () => junk.filter((file) => tinyLeftOut || file.junkReason !== 'Tiny images (under 300 px)')
   // Other files found by the last look, by ending; each file's row, once made.
   const carriedFound = new Set<string>()
   const otherRows = new Map<string, PhotoChoice>()
@@ -564,6 +566,8 @@ export function demoBackend(): Backend {
   let systemCodecs = true
   let agents = { lookIn: [] as string[], backUpTo: [] as string[], mayChange: false }
   let previews = true
+  // Tiny pictures are backed up like any other unless the person asks to leave them out.
+  let tinyLeftOut = false
   // What the backup is for, and each source's own choice, as keevoro_core::Wants says them.
   let backupWants: Wants = ['photos', 'videos', 'others']
   const sourceChoices = new Map<number, Wants>()
@@ -1197,7 +1201,7 @@ export function demoBackend(): Backend {
         folders.reduce((n, c) => n + (c.bytes ?? 0), 0),
       duplicates: collections.length * 31,
       duplicateBytes: collections.length * 31 * 3.4 * 1024 * 1024,
-      junk: junk.length,
+      junk: asideNow().length,
       waitingToGather: kept.reduce((n, c) => n + c.photos + c.videos - c.gathered, 0) + waitingOthers.length,
       waitingBytes: waitingBytes() + waitingOthers.reduce((n, r) => n + (r.bytes ?? 0), 0),
       sources: sources.map((s) => ({
@@ -1723,6 +1727,10 @@ export function demoBackend(): Backend {
     setPreviewsWanted: async (wanted) => {
       previews = wanted
     },
+    tinyImagesLeftOut: async () => tinyLeftOut,
+    setTinyImagesLeftOut: async (leftOut) => {
+      tinyLeftOut = leftOut
+    },
     room: async () => {
       // Asking for the room looks at each destination first.
       const first = dests[0]
@@ -2147,7 +2155,7 @@ export function demoBackend(): Backend {
               copies: [{ name: 'MVI_0042.MP4', folder: 'E:\\Camcorder\\Unsorted' }],
             },
           ],
-    setAside: async () => junk.map((file) => ({ ...file })),
+    setAside: async () => asideNow().map((file) => ({ ...file })),
     // Every source in the stand-in has the same made-up mix of kinds.
     backupArrange: async () => arrangeView(),
     async setBackupArrange(to) {

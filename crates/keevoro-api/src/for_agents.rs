@@ -434,6 +434,7 @@ mod tests {
             call_for_agent(k, op, None, json!({})).unwrap();
         }
         assert_eq!(call_for_agent(k, Op::BackupPreviews, None, json!({})).unwrap(), true);
+        assert_eq!(call_for_agent(k, Op::BackupTinyImages, None, json!({})).unwrap(), false);
 
         // Anything that changes something is refused, saying how to allow it.
         for (op, request) in [
@@ -443,6 +444,7 @@ mod tests {
                 json!({ "collection": "Holidays / Cornwall", "keep": false }),
             ),
             (Op::BackupPreviews, json!({ "wanted": false })),
+            (Op::BackupTinyImages, json!({ "leftOut": true })),
             (Op::JobsPause, json!({})),
             (Op::BackupRun, json!({})),
             (

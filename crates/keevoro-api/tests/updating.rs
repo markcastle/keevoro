@@ -99,6 +99,12 @@ fn fixture(name: &str) -> String {
 
 /// Keevoro's folders as 0.37.1 left them, opened by the Keevoro of today.
 fn as_0_37_1_left_it(dir: &Path) -> (Keevoro, Places) {
+    as_0_37_1_left_it_with(dir, "")
+}
+
+/// As [`as_0_37_1_left_it`], with more rows in the "Family photos"
+/// catalog, written in 0.37.1's own form before today's Keevoro opens it.
+fn as_0_37_1_left_it_with(dir: &Path, more_for_family_photos: &str) -> (Keevoro, Places) {
     // 0.37.1 kept each source under its real path, as Keevoro does now, so
     // the places are spelled that way here too: a temporary folder can be
     // reached by another spelling (`/var/...` for `/private/var/...` on a
@@ -133,6 +139,12 @@ fn as_0_37_1_left_it(dir: &Path) -> (Keevoro, Places) {
             .unwrap()
             .execute_batch(&places.fill(&fixture(sql)))
             .unwrap();
+        if id == "backup-1" && !more_for_family_photos.is_empty() {
+            rusqlite::Connection::open(&catalog)
+                .unwrap()
+                .execute_batch(&places.fill(more_for_family_photos))
+                .unwrap();
+        }
     }
     std::fs::write(
         places.folders.data.join("measured rates.json"),
@@ -1371,4 +1383,89 @@ fn a_backup_0_37_1_kept_gets_its_notes_at_its_next_backup_and_can_then_be_opened
     let found = ask(&other, Op::BackupsFindAt, None, place);
     assert_eq!(found["found"], "notes", "{found}");
     assert_eq!(found["name"], "Family photos");
+}
+
+#[test]
+fn tiny_images_0_37_1_set_aside_are_kept_after_updating_and_every_keep_or_skip_a_person_made_stays() {
+    // Three tiny pictures and an icon on the card, as 0.37.1 recorded them:
+    // the icon and one tiny picture nobody chose about, one tiny picture
+    // the person kept after all, and one they kept and then left out.
+    const MORE: &str = "
+        INSERT INTO items (source_id, path, kind, mime, bytes, blake3, date, date_source, album, folder_date, width, height, junk, hashed, quick) VALUES (1, '{CARD}/DCIM/IMG_0048.jpg', 'photo', 'image/jpeg', 21000, '4848484848484848484848484848484848484848484848484848484848484848', '2024-06-01T10:20:00', 'exif', '[\"DCIM\"]', NULL, 240, 180, 'tiny_image', 1, NULL);
+        INSERT INTO items (source_id, path, kind, mime, bytes, blake3, date, date_source, album, folder_date, width, height, junk, hashed, quick) VALUES (1, '{CARD}/DCIM/IMG_0049.jpg', 'photo', 'image/jpeg', 22000, '4949494949494949494949494949494949494949494949494949494949494949', '2024-06-01T10:21:00', 'exif', '[\"DCIM\"]', NULL, 240, 180, 'tiny_image', 1, NULL);
+        INSERT INTO items (source_id, path, kind, mime, bytes, blake3, date, date_source, album, folder_date, width, height, junk, hashed, quick) VALUES (1, '{CARD}/DCIM/IMG_0050.jpg', 'photo', 'image/jpeg', 23000, '5050505050505050505050505050505050505050505050505050505050505050', '2024-06-01T10:22:00', 'exif', '[\"DCIM\"]', NULL, 240, 180, 'tiny_image', 1, NULL);
+        INSERT INTO items (source_id, path, kind, mime, bytes, blake3, date, date_source, album, folder_date, width, height, junk, hashed, quick) VALUES (1, '{CARD}/DCIM/favicon.jpg', 'photo', 'image/jpeg', 1000, '5151515151515151515151515151515151515151515151515151515151515151', NULL, NULL, '[\"DCIM\"]', NULL, 32, 32, 'app_icons', 1, NULL);
+        INSERT INTO choices (blake3, keep) VALUES ('5050505050505050505050505050505050505050505050505050505050505050', 1);
+        INSERT INTO choices (blake3, keep) VALUES ('4949494949494949494949494949494949494949494949494949494949494949', 0);
+    ";
+    let dir = tempfile::tempdir().unwrap();
+    let (keevoro, places) = as_0_37_1_left_it_with(dir.path(), MORE);
+    let family = Some("Family photos");
+    let home = places.folders.data.join("backups").join("backup-1");
+    let catalog = || keevoro_catalog::Catalog::open_in_library(&home).unwrap();
+    let hash = |two: &str| two.repeat(32);
+    let choices = || {
+        let c = catalog();
+        ["c3", "48", "49", "50", "51"].map(|h| c.choice(&hash(h)).unwrap())
+    };
+    let before = [Some(false), None, Some(false), Some(true), None];
+    let set_aside = |keevoro: &Keevoro| {
+        let list = ask(keevoro, Op::SetAsideList, family, Value::Null);
+        let mut names: Vec<String> = list
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| p["name"].as_str().unwrap().to_string())
+            .collect();
+        names.sort();
+        names
+    };
+
+    // The backup gets the new choice as nobody having made it: tiny
+    // images are not left out.
+    assert_eq!(ask(&keevoro, Op::BackupTinyImages, family, Value::Null), false);
+    assert_eq!(
+        catalog().setting("leave_out_tiny_images").unwrap(),
+        None,
+        "nothing is written"
+    );
+
+    // So the tiny picture nobody chose about is kept, the one kept after
+    // all is still kept, and the one left out is still left out. The icon
+    // keeps its own rule, and nothing else a person set has moved.
+    assert_eq!(set_aside(&keevoro), ["favicon.jpg"]);
+    let found = ask(&keevoro, Op::FoundSummary, family, Value::Null);
+    assert_eq!(
+        (
+            found["photos"].as_u64(),
+            found["setAside"].as_u64(),
+            found["waiting"].as_u64()
+        ),
+        (Some(6), Some(1), Some(6)),
+        "three more photos, two of them kept: {found}"
+    );
+    assert_eq!(choices(), before, "no keep or skip is written or lost");
+    let wants = ask(&keevoro, Op::BackupWants, family, Value::Null);
+    assert_eq!(wants["wants"], json!(["photos"]), "{wants}");
+
+    // Leaving tiny images out sets aside the two not kept by hand; asking
+    // again brings them back. A person's own choice is never touched.
+    assert_eq!(
+        ask(&keevoro, Op::BackupTinyImages, family, json!({ "leftOut": true })),
+        true
+    );
+    assert_eq!(set_aside(&keevoro), ["IMG_0048.jpg", "IMG_0049.jpg", "favicon.jpg"]);
+    let found = ask(&keevoro, Op::FoundSummary, family, Value::Null);
+    assert_eq!(
+        (found["setAside"].as_u64(), found["waiting"].as_u64()),
+        (Some(3), Some(5)),
+        "{found}"
+    );
+    assert_eq!(choices(), before);
+    assert_eq!(
+        ask(&keevoro, Op::BackupTinyImages, family, json!({ "leftOut": false })),
+        false
+    );
+    assert_eq!(set_aside(&keevoro), ["favicon.jpg"]);
+    assert_eq!(choices(), before);
 }

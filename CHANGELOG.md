@@ -6,7 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
-Nothing yet.
+### Changed
+
+- **Tiny pictures are backed up unless you choose otherwise.** Pictures under 300 px used to be set aside as probably not photos. They are now backed up like any other photo, as a small scan of an old print may be the only copy. If you would rather leave them out, as they are mostly thumbnails and icon-sized pictures, switch on "Leave out tiny pictures" in Settings, This backup. Any picture you kept or left out yourself stays as you chose, and app icons and other leftovers are still set aside.
 
 ## [0.60.1] - 2026-11-28
 

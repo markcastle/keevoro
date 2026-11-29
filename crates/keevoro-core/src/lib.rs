@@ -42,7 +42,7 @@ pub use arrange::Arrange;
 pub use collections::{date_range_label, group_into_collections, Collection, CollectionInput, NOT_IN_A_FOLDER};
 pub use date::{best_date, date_from_filename, date_from_folder, DateGuess, DateSource, FolderDate, PartialDate};
 pub use folders::{folder_hints, FolderHints};
-pub use junk::{junk_hint, JunkInput, JunkReason};
+pub use junk::{junk_hint, JunkInput, JunkReason, TINY_IMAGES_LEFT_OUT_UNLESS_ASKED};
 pub use kinds::{plain_ending, FileKind, FileKinds, KindChange, KindRefusal, Kinds, OTHER_FILES_SAID};
 pub use layout::{fit_place, library_folder, numbered_name, safe_name, MUSIC, OTHER_FILES};
 pub use libraries::{holds_originals, library_album_segments, photo_library, PhotoLibrary};

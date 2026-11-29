@@ -203,6 +203,17 @@ pub struct PreviewsRequest {
     pub wanted: Option<bool>,
 }
 
+/// `backup.tiny_images`: without `leftOut` it only reads.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TinyImagesRequest {
+    /// True to leave out pictures under 300 pixels on their longest side as
+    /// probably not photos, false to back them up like any other photo.
+    /// Left out, nothing changes.
+    #[serde(default)]
+    pub left_out: Option<bool>,
+}
+
 /// `places.survey`, `sources.look`
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -572,6 +583,14 @@ pub fn call(keevoro: &Keevoro, op: Op, backup: Option<&str>, request: Value) -> 
                 backup.set_previews(wanted)?;
             }
             answer(backup.previews()?)
+        }
+        Op::BackupTinyImages => {
+            let r: TinyImagesRequest = read(request)?;
+            let backup = open()?;
+            if let Some(left_out) = r.left_out {
+                backup.set_tiny_images_left_out(left_out)?;
+            }
+            answer(backup.tiny_images_left_out()?)
         }
         Op::KeevoroAbout => {
             read::<Nothing>(request)?;

@@ -67,6 +67,8 @@ const BACKED: &[(&str, &[Op])] = &[
     ("last_backup_said", &[Op::BackupLastSummary]),
     ("previews_wanted", &[Op::BackupPreviews]),
     ("set_previews_wanted", &[Op::BackupPreviews]),
+    ("tiny_images_left_out", &[Op::BackupTinyImages]),
+    ("set_tiny_images_left_out", &[Op::BackupTinyImages]),
     ("activity", &[Op::KeevoroActivity]),
     ("log_tail", &[Op::KeevoroLog]),
     // Reporting a problem or an idea: made and shown, then sent as shown.

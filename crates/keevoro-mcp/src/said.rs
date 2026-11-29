@@ -202,6 +202,13 @@ pub fn summary(op: Op, answer: &Value) -> String {
                 "This backup also makes previews, for a gallery to show.".to_string()
             }
         }
+        Op::BackupTinyImages => {
+            if answer.as_bool() == Some(true) {
+                "This backup leaves out tiny pictures, under 300 px, as probably not photos.".to_string()
+            } else {
+                "This backup keeps tiny pictures, under 300 px, like any other photo.".to_string()
+            }
+        }
         Op::JobsStatus => status(answer),
         Op::SourcesLeaveOut => s(answer, "said").to_string(),
         Op::JobsPause => "Paused: Keevoro's heavy work waits once the file in hand is done.".to_string(),

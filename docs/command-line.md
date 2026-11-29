@@ -81,7 +81,7 @@ While it looks, a line underneath says how far it has got. The source is now par
 
 ### Choose what to keep
 
-Everything found is kept, except pictures that are clearly not photos (app icons, game artwork, anything tiny), which are set aside with the reason. Nothing is hidden without saying so.
+Everything found is kept, except pictures that are clearly not photos (app icons, game artwork, browser leftovers), which are set aside with the reason. Nothing is hidden without saying so. Tiny pictures, under 300 px, are kept like any other photo unless you ask for them to be set aside too with `keevoro tiny-images on`: they are mostly thumbnails and icon-sized pictures, but a small scan of an old print may be the only copy.
 
 ```sh
 keevoro found
@@ -483,6 +483,7 @@ A collection is named by its whole name, such as "Holidays / Cornwall", or by it
 | `keevoro arrange [by-date or folders]` | How the backup arranges photos and videos where it sends them: `by-date` (a folder for each year and month, keeping folders with real names) or `folders` (the same folders and names as on the source, starting with the source's own folder). It only changes where files go from now on: nothing already backed up is moved, sent again or counted missing. A backup made before this choice existed is by date. Until you choose, it says what Keevoro suggests and why ("Suggested because the photos in Family Scans look like scans."). |
 | `keevoro wants [KINDS]` | What the backup is for: one or more of `photos`, `videos`, `music` and `others` (other files, once a kind of them is on the list), as words of their own or with commas. It counts at once on what was found; nothing already backed up is touched. Music is looked for only in a backup that is for it, so after `keevoro wants photos videos music` look through the sources again (`keevoro look --again`) to find it. |
 | `keevoro previews [on or off]` | Whether the backup also makes previews for a gallery, or sends the originals alone. |
+| `keevoro tiny-images [on or off]` | Whether the backup leaves out tiny pictures, under 300 px, as probably not photos. Off unless you say. On, they are set aside and listed by `keevoro set-aside`; a picture you kept or left out yourself stays as you chose either way. |
 
 `look`, `survey`, `run`, `check` and `repair` each take `--detach`.
 

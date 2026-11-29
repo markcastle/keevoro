@@ -26,12 +26,13 @@ use std::path::{Path, PathBuf};
 /// The backup's own settings that make sense on another computer, by the
 /// name the catalog keeps them under. Anything else (the destinations
 /// with their disks, marks, what a look found, the history) stays here.
-pub const SETTINGS_THAT_TRAVEL: [&str; 6] = [
+pub const SETTINGS_THAT_TRAVEL: [&str; 7] = [
     "wants",
     "arrange",
     "arranged_as",
     "arrange_changed_at",
     "previews",
+    crate::TINY_IMAGES,
     NOTES_ID,
 ];
 
@@ -550,6 +551,7 @@ mod tests {
             .unwrap();
         catalog.set_setting("wants", "[\"photos\"]").unwrap();
         catalog.set_setting("index_key:x", "never travels").unwrap();
+        catalog.set_tiny_images_left_out(true).unwrap();
         for (hash, key) in [
             ('a', "originals/2009/07/IMG_0048.jpg"),
             ('b', "originals/2009/07/IMG_0049.mov"),
@@ -638,6 +640,7 @@ mod tests {
         let before = fresh.elsewhere(&sources[0].root).unwrap().unwrap();
         assert_eq!(before.was_at, path_text(Path::new("/home/you/Pictures")));
         assert!(fresh.source_wants(sources[0].id).unwrap().is_some());
+        assert!(fresh.tiny_images_left_out().unwrap(), "leaving tiny images out travels");
 
         for (hash, key) in [
             ('a', "originals/2009/07/IMG_0048.jpg"),

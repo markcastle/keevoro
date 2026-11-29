@@ -53,7 +53,19 @@ impl JunkReason {
             .into_iter()
             .find(|r| r.as_str() == s)
     }
+
+    /// Does this reason set a file aside, given whether the person asked
+    /// for tiny images to be left out? Being tiny is only a reason when
+    /// they did: a small picture may be the only copy of an old print.
+    /// Every other reason always counts.
+    pub fn sets_aside(self, tiny_images_left_out: bool) -> bool {
+        self != Self::TinyImage || tiny_images_left_out
+    }
 }
+
+/// Whether tiny images are left out when nobody has said: they are not,
+/// so they are backed up like any other photo.
+pub const TINY_IMAGES_LEFT_OUT_UNLESS_ASKED: bool = false;
 
 /// The facts about one file that the junk rules need.
 #[derive(Debug, Clone, Copy)]
@@ -200,6 +212,18 @@ mod tests {
             file_name: "clip.3gp",
         });
         assert_eq!(v, None);
+    }
+
+    #[test]
+    fn being_tiny_sets_a_picture_aside_only_when_the_person_asked_for_that() {
+        assert!(!JunkReason::TinyImage.sets_aside(false));
+        assert!(JunkReason::TinyImage.sets_aside(true));
+        // Tiny images are kept unless asked.
+        const { assert!(!TINY_IMAGES_LEFT_OUT_UNLESS_ASKED) };
+        // Icons, caches and game artwork keep their own rules either way.
+        for r in [JunkReason::BrowserCache, JunkReason::GameTextures, JunkReason::AppIcons] {
+            assert!(r.sets_aside(false) && r.sets_aside(true), "{r:?}");
+        }
     }
 
     #[test]

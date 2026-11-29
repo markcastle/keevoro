@@ -293,6 +293,8 @@ fn app<R: Runtime>(
             commands::room,
             commands::previews_wanted,
             commands::set_previews_wanted,
+            commands::tiny_images_left_out,
+            commands::set_tiny_images_left_out,
             commands::activity,
             commands::duplicates,
             commands::acceleration,
