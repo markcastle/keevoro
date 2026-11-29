@@ -747,6 +747,23 @@ export type GalleryStatus = { live: boolean; address?: string; said: string }
 /** `gallery.take_down`: what was done and what was left alone, a sentence each. */
 export type GalleryTakenDown = { said: string[] }
 
+/** A gallery Keevoro last left up, as Reset asks before it says anything. */
+export type LiveGallery = {
+  /** The backup it shows, by its name. */
+  backup: string
+  gallery: string
+  address: string
+  /** The Cloudflare Worker that is the gallery, to delete by hand. */
+  worker: string
+  /** "Your gallery for Family photos is still up at …" */
+  said: string
+  /** What leaving it up means, and how to take it down by hand. */
+  byHand: string
+}
+
+/** What Reset does with any gallery still up: take each down first, or leave it up. */
+export type GalleriesOnReset = 'takeDown' | 'leaveUp'
+
 export type CheckEvent = {
   done: number
   total: number
@@ -1426,9 +1443,12 @@ export interface Backend {
   clearAwayBackup(id: string): Promise<RemovedBackup>
   /**
    * Puts Keevoro back as it was when first installed. Sources and anything
-   * already sent are not touched.
+   * already sent are not touched. While a gallery is up, `galleries` says
+   * whether to take it down first or leave it up; without it, it is refused.
    */
-  resetEverything(): Promise<AppState>
+  resetEverything(galleries?: GalleriesOnReset): Promise<AppState>
+  /** Every gallery Keevoro last left up, from what it keeps. Asks Cloudflare nothing. */
+  liveGalleries(): Promise<LiveGallery[]>
   /** What Keevoro is doing now, why, and how hard it has been working. */
   activity(): Promise<Activity>
   /** This backup's earlier sends, newest first. */
@@ -1772,7 +1792,8 @@ async function tauriBackend(): Promise<Backend> {
     lastBackupSaid: () => invoke('last_backup_said'),
     pauseWork: (paused) => invoke('pause_work', { paused }),
     stopScanning: () => invoke('stop_scanning'),
-    resetEverything: () => invoke('reset_everything'),
+    resetEverything: (galleries) => invoke('reset_everything', galleries ? { galleries } : {}),
+    liveGalleries: () => invoke('live_galleries'),
     stopSending: () => invoke('stop_sending'),
     openPlace: (path) => invoke('open_place', { path }),
     discover: () => invoke('discover'),

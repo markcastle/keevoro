@@ -966,17 +966,10 @@ impl Keevoro {
     /// bucket and everything in it are never touched, and the choices are
     /// kept so publishing again is one press.
     pub fn take_down_gallery(&self, named: &Named) -> Result<TakenDown> {
-        let Some(mut record) = self.gallery_links().published(&named.id)? else {
+        let Some(record) = self.gallery_links().published(&named.id)? else {
             return Err(Error::not_found("This backup has no gallery to take down."));
         };
-        let (gallery, template) = self.kept_gallery(&record)?;
-        let plugin = crate::plugins::cloudflare_gallery(&self.data, Some(self.log()))?;
-        let world = self.gallery_world(&named.id, Arc::new(crate::gallery::Quietly));
-        crate::gallery::unpublish(&plugin, template, &gallery, &world)?;
-        record.address = None;
-        record.taken_down_at = Some(now());
-        self.keep_gallery(&named.id, &record)?;
-        self.log().say(&format!("Took down the gallery of \"{}\"", named.name));
+        self.take_down_kept(&named.id, &named.name, record)?;
         Ok(TakenDown {
             said: vec![
                 "The gallery is down: its address no longer shows anything.".into(),
@@ -985,10 +978,26 @@ impl Keevoro {
             ],
         })
     }
+
+    /// Takes down the gallery kept for the backup with this id, called
+    /// `name` in the log, and keeps that it is down.
+    pub(crate) fn take_down_kept(&self, backup: &str, name: &str, mut record: Published) -> Result<()> {
+        let (gallery, template) = self.kept_gallery(&record)?;
+        let plugin = crate::plugins::cloudflare_gallery(&self.data, Some(self.log()))?;
+        let world = self.gallery_world(backup, Arc::new(crate::gallery::Quietly));
+        crate::gallery::unpublish(&plugin, template, &gallery, &world)?;
+        record.address = None;
+        record.taken_down_at = Some(now());
+        self.keep_gallery(backup, &record)?;
+        self.log().say(&format!("Took down the gallery of \"{name}\""));
+        Ok(())
+    }
 }
 
+pub mod at_reset;
+
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::gallery::tests::{FakeCloudflare, ACCOUNT, BUCKET, TOKEN as MADE_UP_TOKEN};
     use crate::jobs::{one_at_a_time_for_tests as one_at_a_time, Said};
@@ -1001,7 +1010,7 @@ mod tests {
     /// Keevoro with "Card photos" backed up to a folder, which the record
     /// then says is the R2 bucket of a made-up account: what a real backup
     /// to R2 leaves in the catalog, without reaching Cloudflare.
-    fn backed_up_to_r2(dir: &Path) -> (Keevoro, Named, Arc<FakeCloudflare>) {
+    pub(crate) fn backed_up_to_r2(dir: &Path) -> (Keevoro, Named, Arc<FakeCloudflare>) {
         let cloud = FakeCloudflare::new();
         let keevoro = crate::keevoro::tests::keevoro(dir).with_gallery_network(cloud.clone());
         let (named, _card, _usb) = crate::jobs::card_going_to_usb_for_tests(dir, &keevoro);
@@ -1029,7 +1038,7 @@ mod tests {
         (keevoro, named, cloud)
     }
 
-    fn last_word(keevoro: &Keevoro, id: crate::JobId) -> GalleryEvent {
+    pub(crate) fn last_word(keevoro: &Keevoro, id: crate::JobId) -> GalleryEvent {
         match keevoro.wait(id) {
             Some(Said::Gallery(e)) => e,
             other => panic!("{other:?}"),

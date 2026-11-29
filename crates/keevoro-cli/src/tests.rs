@@ -753,6 +753,87 @@ fn exit_codes_say_what_happened_without_reading_the_words() {
     assert!(ran.out.contains("1 backup forgotten"), "{}", ran.out);
 }
 
+/// A gallery recorded as up, as publishing leaves it, for a backup that
+/// is no longer listed, so it is named by its title.
+fn a_gallery_up(dir: &Path, backup: &str) {
+    use keevoro_api::gallery::links::{KeptWho, Published};
+    let data = keevoro_api::Folders::under(&dir.join("home")).data;
+    let record = Published {
+        gallery: "family-photos".into(),
+        title: "Family photos".into(),
+        template: "com.keevoro.template.plain".into(),
+        template_settings: Default::default(),
+        chosen: Vec::new(),
+        who: KeptWho::Link,
+        originals: false,
+        account: "0123456789abcdef0123456789abcdef".into(),
+        bucket: "family-photos-backup".into(),
+        workers_name: None,
+        address: Some("https://keevoro-family-photos.family-example.workers.dev/Q7cWm2Lx9pTzR4vNa8bKe3/".into()),
+        published_at: Some(1_795_946_400),
+        taken_down_at: None,
+        shown: 8,
+    };
+    keevoro_api::gallery::GalleryLinks::new(&data)
+        .keep(backup, &record)
+        .unwrap();
+}
+
+#[test]
+fn a_reset_stops_while_a_gallery_is_up_until_told_what_to_do_with_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let at = At::new(dir.path());
+    at.keevoro(&["backups", "start", "Holiday videos"]);
+    a_gallery_up(dir.path(), "backup-gone");
+    let data = keevoro_api::Folders::under(&dir.path().join("home")).data;
+
+    // Said before anything is asked, even with --yes.
+    let ran = at.keevoro(&["reset", "--yes"]);
+    assert_eq!(ran.code, Code::Refused, "{}", ran.out);
+    assert_eq!(
+        ran.err.trim_end(),
+        "Your gallery for Family photos is still up at \
+         https://keevoro-family-photos.family-example.workers.dev/Q7cWm2Lx9pTzR4vNa8bKe3/.\n\
+         After a reset, Keevoro will no longer be able to take it down for you.\n\
+         If you leave it up, anyone with the link can still see it. To take it down yourself later, delete the \
+         Worker named keevoro-family-photos in Cloudflare's dashboard, under Workers & Pages.\n\
+         Give --take-down-galleries to take it down first, or --leave-galleries-up to reset and leave it up."
+    );
+    assert_eq!(at.keevoro(&["backups", "--json"]).json().as_array().unwrap().len(), 1);
+    let both = at.keevoro(&["reset", "--yes", "--take-down-galleries", "--leave-galleries-up"]);
+    assert_eq!(both.code, Code::NotUnderstood);
+
+    // Left up: reset, and told how to take it down by hand.
+    let ran = at.keevoro(&["reset", "--yes", "--leave-galleries-up"]);
+    assert_eq!(ran.code, Code::Worked, "{}", ran.err);
+    assert!(ran.out.contains("1 backup forgotten"), "{}", ran.out);
+    assert!(
+        ran.out.contains(
+            "Your gallery for Family photos is still up at https://keevoro-family-photos.family-example.workers.dev/\
+             Q7cWm2Lx9pTzR4vNa8bKe3/. You chose to leave it up, so anyone with the link can still see it. To take \
+             it down yourself, delete the Worker named keevoro-family-photos in Cloudflare's dashboard, under \
+             Workers & Pages."
+        ),
+        "{}",
+        ran.out
+    );
+    assert!(!data.join("galleries.json").exists());
+
+    // Taken down first. Nothing was ever made from this computer for it,
+    // so there is nothing to ask Cloudflare.
+    a_gallery_up(dir.path(), "backup-gone");
+    let ran = at.keevoro(&["reset", "--yes", "--take-down-galleries"]);
+    assert_eq!(ran.code, Code::Worked, "{}", ran.err);
+    assert!(
+        ran.out.contains("Took down your gallery for Family photos first."),
+        "{}",
+        ran.out
+    );
+    assert!(!data.join("galleries.json").exists());
+    // With nothing up, a reset is as it always was.
+    assert_eq!(at.keevoro(&["reset", "--yes"]).code, Code::Worked);
+}
+
 #[test]
 fn the_app_and_the_command_line_see_each_others_backups_at_once() {
     let dir = tempfile::tempdir().unwrap();

@@ -392,6 +392,9 @@ register! {
     GalleryTakeDown = "gallery.take_down",
         "Takes a backup's gallery down, keeping its choices. The backup is never touched",
         changes: Always, job: false, command_line: true, agents: Agents::Yes, implemented: true;
+    GalleryLive = "gallery.live",
+        "Every gallery Keevoro last left up, from what it keeps here. Asks Cloudflare nothing",
+        changes: Never, job: false, command_line: true, agents: Agents::No, implemented: true;
 }
 
 impl Op {
@@ -468,6 +471,7 @@ impl Op {
                 | Op::PluginsList
                 | Op::GalleryTemplates
                 | Op::GallerySaveKey
+                | Op::GalleryLive
         )
     }
 
@@ -581,6 +585,7 @@ impl Op {
             Op::FileKindsChange => schema::<ChangeFileKindRequest>(),
             Op::FileKindsRemove => schema::<FileKindRequest>(),
             Op::GallerySaveKey => schema::<crate::galleries::SaveGalleryKeyRequest>(),
+            Op::KeevoroReset => schema::<crate::reset::ResetRequest>(),
             Op::GalleryPublish => schema::<crate::galleries::PublishGalleryRequest>(),
             Op::BackupsList
             | Op::BackupsRemoved
@@ -602,7 +607,6 @@ impl Op {
             | Op::KeevoroAbout
             | Op::KeevoroActivity
             | Op::KeevoroUpdate
-            | Op::KeevoroReset
             | Op::FileKindsList
             | Op::FileKindsReset
             | Op::ReportsList
@@ -613,6 +617,7 @@ impl Op {
             | Op::GalleryLook
             | Op::GalleryStatus
             | Op::GalleryTakeDown
+            | Op::GalleryLive
             | Op::PlacesForgetMaps => schema::<Nothing>(),
         }
     }
@@ -1044,6 +1049,7 @@ impl Op {
             | Op::StorageCompare
             | Op::GalleryTemplates
             | Op::GallerySaveKey
+            | Op::GalleryLive
             | Op::PlacesForgetMaps => return None,
         };
         Some(Tool { name, tells })
@@ -1096,7 +1102,7 @@ mod tests {
 
     #[test]
     fn the_register_has_every_operation_in_the_plan() {
-        assert_eq!(Op::ALL.len(), 91);
+        assert_eq!(Op::ALL.len(), 92);
         // Each entry is the one for its own operation.
         for op in Op::ALL {
             assert_eq!(op.entry().op, *op);
@@ -1203,6 +1209,10 @@ mod tests {
             // template sheet is a form for a person.
             Op::GallerySaveKey,
             Op::GalleryTemplates,
+            // Which galleries are up, across every backup, is what Reset
+            // asks before starting again, and resetting is the person's. An
+            // agent asks after one backup's gallery with look_at_gallery.
+            Op::GalleryLive,
         ]
         .into();
         assert_eq!(kept_from_agents, plan);

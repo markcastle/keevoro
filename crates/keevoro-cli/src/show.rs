@@ -1209,6 +1209,17 @@ pub fn reset(io: &mut Io<'_>, _: &ArgMatches, done: &Value) -> Said_ {
     for folder in each(done.get("leftAlone").unwrap_or(&Value::Null)).filter_map(Value::as_str) {
         writeln!(io.out, "Left alone, because it is not Keevoro's own: {folder}")?;
     }
+    for backup in each(done.get("galleriesTakenDown").unwrap_or(&Value::Null)).filter_map(Value::as_str) {
+        writeln!(io.out, "Took down your gallery for {backup} first.")?;
+    }
+    for gallery in each(done.get("galleriesLeftUp").unwrap_or(&Value::Null)) {
+        writeln!(
+            io.out,
+            "{}. You chose to leave it up, so anyone with the link can still see it. To take it down yourself, delete the Worker named {} in Cloudflare's dashboard, under Workers & Pages.",
+            s(gallery, "said"),
+            s(gallery, "worker")
+        )?;
+    }
     Ok(Code::Worked)
 }
 

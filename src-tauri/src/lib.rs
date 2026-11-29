@@ -303,6 +303,7 @@ fn app<R: Runtime>(
             commands::stop_publishing,
             commands::gallery_status,
             commands::take_down_gallery,
+            commands::live_galleries,
             commands::activity,
             commands::duplicates,
             commands::acceleration,

@@ -181,6 +181,18 @@ impl GalleryLinks {
             .collect())
     }
 
+    /// Every backup's gallery record, by backup id.
+    pub fn all_published(&self) -> crate::Result<BTreeMap<String, Published>> {
+        Ok(self.load()?.published)
+    }
+
+    /// Forgets every link and record, as on first install: for a reset,
+    /// once each gallery is down or the person chose to leave it up.
+    pub(crate) fn forget_all(&self) {
+        let _ = std::fs::remove_file(&self.path);
+        let _ = std::fs::remove_file(self.path.with_extension("json.new"));
+    }
+
     /// Keeps what a backup's gallery was published with.
     pub fn keep(&self, backup: &str, published: &Published) -> crate::Result<()> {
         let mut kept = self.load()?;

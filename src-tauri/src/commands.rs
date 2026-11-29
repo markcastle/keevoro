@@ -176,15 +176,34 @@ pub async fn clear_away_backup<R: Runtime>(
 /// forgotten, along with what it found and chose, the previews, and any
 /// storage keys in the keychain. Nothing on a source, nothing that was sent
 /// anywhere, and no folder outside Keevoro's own data is touched.
+///
+/// While a gallery is still up, `galleries` says whether to take each one
+/// down first or leave it up; without it the API refuses. Taking down
+/// reaches Cloudflare, so it runs off the window's thread.
 #[tauri::command]
-pub fn reset_everything(shared: State<'_, Shared>) -> Said<AppState> {
-    // The API refuses while any of Keevoro's programs is working.
-    shared.keevoro.reset().map_err(say)?;
-    // Nor does Keevoro start with the computer any more.
-    if let Err(why) = shared.desk.startup.set(false) {
-        shared.keevoro.log().say(&crate::startup::could_not(false, &why));
-    }
-    Ok(current_state(&shared))
+pub async fn reset_everything<R: Runtime>(
+    app: AppHandle<R>,
+    galleries: Option<keevoro_api::galleries::at_reset::OnReset>,
+) -> Said<AppState> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let shared = app.state::<Shared>();
+        // The API refuses while any of Keevoro's programs is working.
+        shared.keevoro.reset_with(galleries).map_err(say)?;
+        // Nor does Keevoro start with the computer any more.
+        if let Err(why) = shared.desk.startup.set(false) {
+            shared.keevoro.log().say(&crate::startup::could_not(false, &why));
+        }
+        Ok(current_state(&shared))
+    })
+    .await
+    .map_err(say)?
+}
+
+/// Every gallery Keevoro last left up, across every backup, from what it
+/// keeps: what Reset asks before it says anything. Asks Cloudflare nothing.
+#[tauri::command]
+pub fn live_galleries(shared: State<'_, Shared>) -> Said<Vec<keevoro_api::galleries::at_reset::LiveGallery>> {
+    shared.keevoro.live_galleries().map_err(say)
 }
 
 /// Shows the folder this backup sends to, if it sends to a folder.

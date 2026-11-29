@@ -208,6 +208,25 @@ fn destination(ctx: &Ctx<'_>, typed: &str) -> Result<usize, Failure> {
         .unwrap_or_default())
 }
 
+/// Refuses a reset while a gallery is still up, saying which, what a reset
+/// would mean for it and how to say what to do.
+fn galleries_up(ctx: &Ctx<'_>) -> Result<(), Failure> {
+    let up = ctx.ask(Op::GalleryLive, json!({}))?;
+    let up = up.as_array().cloned().unwrap_or_default();
+    if up.is_empty() {
+        return Ok(());
+    }
+    let words = |g: &Value, field: &str| g.get(field).and_then(Value::as_str).unwrap_or_default().to_string();
+    let mut said: Vec<String> = up.iter().map(|g| format!("{}.", words(g, "said"))).collect();
+    said.push(keevoro_api::galleries::at_reset::after_a_reset(up.len()));
+    said.extend(up.iter().map(|g| words(g, "byHand")));
+    let it = if up.len() == 1 { "it" } else { "them" };
+    said.push(format!(
+        "Give --take-down-galleries to take {it} down first, or --leave-galleries-up to reset and leave {it} up."
+    ));
+    Err(Failure::new(Code::Refused, said.join("\n")))
+}
+
 /// A collection for a gallery by its id, or its title when only one has it.
 fn gallery_collection(ctx: &Ctx<'_>, typed: &str) -> Result<String, Failure> {
     let look = ctx.ask(Op::GalleryLook, json!({}))?;
@@ -1551,14 +1570,33 @@ pub static ROWS: &[Row] = &[
     },
     Row {
         words: &["reset"],
-        ops: &[Op::KeevoroReset],
+        ops: &[Op::KeevoroReset, Op::GalleryLive],
         about: Some(
-            "Puts Keevoro back as it was when first installed. Every backup is forgotten; nothing on a source or at a destination is touched.",
+            "Puts Keevoro back as it was when first installed. Every backup is forgotten; nothing on a source or at a destination is touched. While a gallery you published is still up, it stops and says so: give --take-down-galleries to take it down first, or --leave-galleries-up to reset and leave it up.",
         ),
-        args: |c| c.arg(flag("yes", "Do it without being asked first")),
-        ask: |_, m, io| {
+        args: |c| {
+            c.arg(flag("yes", "Do it without being asked first"))
+                .arg(
+                    flag("take-down-galleries", "Take down any gallery still up first, then reset")
+                        .conflicts_with("leave-galleries-up"),
+                )
+                .arg(flag(
+                    "leave-galleries-up",
+                    "Reset and leave any gallery still up, visible to anyone with the link",
+                ))
+        },
+        ask: |c, m, io| {
+            let galleries = if m.get_flag("take-down-galleries") {
+                json!("takeDown")
+            } else if m.get_flag("leave-galleries-up") {
+                json!("leaveUp")
+            } else {
+                // Said before anything is asked, so nobody types yes first.
+                galleries_up(c)?;
+                Value::Null
+            };
             crate::keys::sure(m.get_flag("yes"), io)?;
-            Ok((Op::KeevoroReset, json!({})))
+            Ok((Op::KeevoroReset, json!({ "galleries": galleries })))
         },
         show: show::reset,
     },

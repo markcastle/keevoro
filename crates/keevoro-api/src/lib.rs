@@ -679,8 +679,8 @@ pub fn call(keevoro: &Keevoro, op: Op, backup: Option<&str>, request: Value) -> 
             answer(keevoro.update_offer())
         }
         Op::KeevoroReset => {
-            read::<Nothing>(request)?;
-            answer(keevoro.reset()?)
+            let r: reset::ResetRequest = read(request)?;
+            answer(keevoro.reset_with(r.galleries)?)
         }
         Op::FileKindsList => {
             read::<Nothing>(request)?;
@@ -808,6 +808,10 @@ pub fn call(keevoro: &Keevoro, op: Op, backup: Option<&str>, request: Value) -> 
         Op::GalleryStatus => {
             read::<Nothing>(request)?;
             answer(keevoro.gallery_status(&named()?)?)
+        }
+        Op::GalleryLive => {
+            read::<Nothing>(request)?;
+            answer(keevoro.live_galleries()?)
         }
         Op::GalleryTakeDown => {
             read::<Nothing>(request)?;

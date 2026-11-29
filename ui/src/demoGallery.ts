@@ -12,17 +12,21 @@
 // - `published` a gallery is up already, at a made-up workers.dev address
 // - `refused`   publishing ends with Cloudflare refusing the token
 // - `noname`    publishing ends with Cloudflare refusing the workers.dev name
-// - `offline`   publishing ends with Cloudflare out of reach
+// - `offline`   publishing ends with Cloudflare out of reach, and taking
+//               a gallery down fails, before a reset too, until a test calls
+//               `window.keevoroGalleryOnline()`
 // - `slow`      each step takes longer, so Stop can be pressed
 // - `grown`     with `published`: a backup since has added 12 pictures to
 //               Spain 2009, which the gallery up doesn't show yet
 
 import type {
   ChosenCollection,
+  GalleriesOnReset,
   GalleryCollection,
   GalleryEvent,
   GalleryLook,
   GalleryTemplate,
+  LiveGallery,
   PluginView,
   PublishedGallery,
   PublishGalleryRequest,
@@ -92,6 +96,27 @@ export function demoGallery(search: string) {
     : undefined
   // Whether a password has been set; the stand-in, like Keevoro, never keeps it.
   let password = false
+  // Out of reach until a test says otherwise.
+  let offline = asked.has('offline')
+  ;(window as unknown as { keevoroGalleryOnline: () => void }).keevoroGalleryOnline = () => {
+    offline = false
+  }
+  const unreachable = 'Cloudflare couldn’t be reached. Check this computer is online, then try again.'
+
+  /** The galleries up, as Keevoro keeps them, for Reset: asks Cloudflare nothing. */
+  const live = (): LiveGallery[] =>
+    published?.live && published.address
+      ? [
+          {
+            backup: published.title,
+            gallery: published.gallery,
+            address: published.address,
+            worker: `keevoro-${published.gallery}`,
+            said: `Your gallery for ${published.title} is still up at ${published.address}`,
+            byHand: `If you leave it up, anyone with the link can still see it. To take it down yourself later, delete the Worker named keevoro-${published.gallery} in Cloudflare’s dashboard, under Workers & Pages.`,
+          },
+        ]
+      : []
 
   const suits = !asked.has('folder')
   const look = (): GalleryLook => ({
@@ -211,11 +236,33 @@ export function demoGallery(search: string) {
           'Cloudflare wouldn’t give your account the workers.dev name "family-example": another account may have it. Choose another name and publish again.',
         problemKind: 'refused',
       }
-    if (asked.has('offline')) return { problem: 'Cloudflare couldn’t be reached. Check this computer is online, then publish again.', problemKind: 'unreachable' }
+    if (offline) return { problem: 'Cloudflare couldn’t be reached. Check this computer is online, then publish again.', problemKind: 'unreachable' }
     return null
   }
 
+  /** Before a reset: refused while a gallery is up and nothing was said, or each taken down first. */
+  const beforeReset = async (galleries?: GalleriesOnReset) => {
+    const up = live()
+    if (up.length === 0 || galleries === 'leaveUp') return
+    if (!galleries)
+      throw new Error(
+        `${up.map((g) => `${g.said}.`).join(' ')} After a reset, Keevoro will no longer be able to take it down for you. Say whether to take it down first, or to reset and leave it up.`,
+      )
+    await later(asked.has('slow') ? 1500 : 600)
+    if (offline) throw new Error(`Keevoro couldn’t take down your gallery for ${up[0].backup}, so nothing was reset. ${unreachable}`)
+  }
+
+  /** A reset forgets every gallery, and the token, as on first install. */
+  const forgetAll = () => {
+    published = undefined
+    password = false
+    tokenSaved = false
+  }
+
   return {
+    beforeReset,
+    forgetAll,
+    liveGalleries: async () => live(),
     plugins: async () => plugins(),
     galleryTemplates: async () => templates(),
     galleryLook: async () => look(),
@@ -297,14 +344,14 @@ export function demoGallery(search: string) {
     },
     async galleryStatus() {
       if (!published) return { live: false, said: 'This backup has no gallery. Nothing has been published from it.' }
-      if (asked.has('offline')) throw new Error('Cloudflare couldn’t be reached. Check this computer is online, then ask again.')
+      if (offline) throw new Error('Cloudflare couldn’t be reached. Check this computer is online, then ask again.')
       return published.live && published.address
         ? { live: true, address: published.address, said: `The gallery is up, at ${published.address}` }
         : { live: false, said: 'The gallery isn’t up. Publish it to put it up again with the same choices.' }
     },
     async takeDownGallery() {
       if (!published) throw new Error('This backup has no gallery to take down.')
-      if (asked.has('offline')) throw new Error('Cloudflare couldn’t be reached. Check this computer is online, then try again.')
+      if (offline) throw new Error(unreachable)
       await later(asked.has('slow') ? 1500 : 300)
       const { address: _gone, ...rest } = published
       void _gone
