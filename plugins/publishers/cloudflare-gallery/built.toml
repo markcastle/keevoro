@@ -1,0 +1,5 @@
+# Made by `cargo xtask gallery-plugin`. The plugin's source and the file
+# built from it; a test fails if either no longer matches.
+source = "f38f0bab61b729697e4195b85fc6731424830f78f069b8afefbe8f3e619c1695"
+wasm = "00b3e20795e9224808c5c86cf657c076dd0f0e28f0bd48d94ec52cd35d4ec26e"
+built-with = "rustc 1.100.0 (0ef1bc386 2026-11-09), wasm-tools 1.263.0"

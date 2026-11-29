@@ -38,6 +38,7 @@ pub mod destinations;
 pub mod error;
 pub mod file_kinds;
 pub mod for_agents;
+pub mod gallery;
 pub mod glance;
 pub mod inside;
 pub mod jobs;

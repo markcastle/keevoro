@@ -113,11 +113,21 @@ impl fmt::Display for Shown {
 /// The longest piece of a plugin's text Keevoro repeats in its words.
 const LONGEST_SHOWN: usize = 120;
 
+/// The longest sentence of a plugin's own that Keevoro passes on, such as
+/// why it could not finish: long enough to say what to do about it.
+pub const LONGEST_SENTENCE: usize = 500;
+
 /// Makes text from a plugin safe to show. See [`Shown`].
 pub fn shown(text: &str) -> Shown {
+    shown_at_most(text, LONGEST_SHOWN)
+}
+
+/// [`shown`], cut at `most` characters instead: for a plugin's sentence,
+/// not a name.
+pub fn shown_at_most(text: &str, most: usize) -> Shown {
     let mut out = String::new();
     for (count, c) in text.chars().enumerate() {
-        if count == LONGEST_SHOWN {
+        if count == most {
             out.push_str("...");
             break;
         }
@@ -142,6 +152,8 @@ mod tests {
         let said = shown(&long).to_string();
         assert!(said.len() < 130, "{said}");
         assert!(said.ends_with("...\""), "{said}");
+        let sentence = shown_at_most(&"y".repeat(600), LONGEST_SENTENCE).to_string();
+        assert_eq!(sentence.len(), LONGEST_SENTENCE + 5, "{sentence}");
     }
 
     #[test]

@@ -783,7 +783,7 @@ fn answers_keevoro_cannot_use_are_named_not_passed_on() {
     ));
     // A failure message of any length is cut short before it is shown.
     let said = failure(plugin.publish(&job("huge-failure"), &world.services()));
-    assert!(said.len() < 200, "{}", said.len());
+    assert!(said.len() < 600, "{}", said.len());
     assert!(said.ends_with("...\""));
 }
 

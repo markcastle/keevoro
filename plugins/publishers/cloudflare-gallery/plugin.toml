@@ -1,0 +1,18 @@
+id = "com.keevoro.publisher.cloudflare-gallery"
+name = "Cloudflare gallery"
+purpose = "Shows pictures you choose from a backup in Cloudflare R2 at a private address, with nothing else reachable."
+version = "1.0.0"
+interface = "publisher@1"
+kind = "component"
+entry = "plugin.wasm"
+author = "Keevoro"
+licence = "FSL-1.1-MIT"
+
+[needs]
+hosts = ["api.cloudflare.com"]
+keys = [{ name = "token", label = "Cloudflare API token" }]
+
+[settings]
+account = { label = "Cloudflare account ID", kind = "text" }
+jurisdiction = { label = "Where the bucket keeps its data", kind = "choice", choices = ["Anywhere", "European Union"], default = "Anywhere" }
+name = { label = "A workers.dev name, if your account has none yet", kind = "text" }

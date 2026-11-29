@@ -305,7 +305,8 @@ impl Plugin {
                 wit::FailureKind::Unreachable => FailureKind::Unreachable,
                 wit::FailureKind::PluginFault => FailureKind::PluginFault,
             },
-            message: shown(&call.scrub(&failure.message)),
+            // A sentence, not a name: long enough to say what to do.
+            message: keevoro_plugin::shown_at_most(&call.scrub(&failure.message), keevoro_plugin::LONGEST_SENTENCE),
         }
     }
 

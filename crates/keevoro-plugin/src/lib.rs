@@ -33,7 +33,7 @@ mod template;
 mod trust;
 
 pub use catalogue::{verify_catalogue, Catalogue, Listing, Roots, Withdrawal, CATALOGUE_LIMIT};
-pub use error::{shown, Error, Shown};
+pub use error::{shown, shown_at_most, Error, Shown, LONGEST_SENTENCE};
 pub use keys::{PublicKey, SecretKey};
 pub use manifest::{
     is_invisible, Host, Interface, KeyNeed, Manifest, Needs, PluginKind, Setting, SettingKind, MANIFEST_LIMIT,

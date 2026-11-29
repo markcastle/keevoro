@@ -11,25 +11,34 @@ repository.workspace = true
 anyhow.workspace = true
 dirs.workspace = true
 fs4.workspace = true
+getrandom.workspace = true
+hmac.workspace = true
 keevoro-catalog.workspace = true
 jiff.workspace = true
 keevoro-core.workspace = true
 keevoro-engine.workspace = true
 keevoro-frame.workspace = true
+keevoro-index.workspace = true
 keevoro-media.workspace = true
+keevoro-plugin.workspace = true
+keevoro-plugin-host.workspace = true
 keevoro-scan.workspace = true
 keevoro-update.workspace = true
 serde.workspace = true
 schemars.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 sysinfo.workspace = true
 ureq.workspace = true
+zeroize.workspace = true
 
 [dev-dependencies]
+blake3.workspace = true
 flate2.workspace = true
 image.workspace = true
 rusqlite.workspace = true
 tempfile.workspace = true
+url.workspace = true
 
 [lints]
 workspace = true

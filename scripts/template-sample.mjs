@@ -302,6 +302,45 @@ export function serveTemplate(folder, sample, { port = 0, host = '127.0.0.1' } =
   })
 }
 
+// ---- Watching a page in a browser ----
+
+/**
+ * Opens pages of a gallery at `base` in `browser` (Playwright's Chromium)
+ * and notes everything that goes wrong on them: errors, anything the
+ * content security policy blocked, and anything asked of anywhere else.
+ */
+export function visitor(browser, base) {
+  /** A fresh page that notes everything that goes wrong. */
+  async function visit({ viewport = { width: 1280, height: 860 }, colorScheme = 'light', ...more } = {}) {
+    const context = await browser.newContext({ viewport, colorScheme, acceptDownloads: true, ...more })
+    const page = await context.newPage()
+    const seen = { errors: [], blocked: [], elsewhere: [] }
+    // Told of by the browser itself, before any of the page's own script.
+    await page.addInitScript(() => {
+      window.__blocked = []
+      document.addEventListener('securitypolicyviolation', (e) => window.__blocked.push(`${e.violatedDirective} ${e.blockedURI}`))
+    })
+    page.on('pageerror', (error) => seen.errors.push(String(error)))
+    page.on('console', (message) => message.type() === 'error' && seen.errors.push(message.text()))
+    page.on('request', (request) => {
+      const url = request.url()
+      if (!url.startsWith(`${base}/`)) seen.elsewhere.push(url)
+    })
+    return { page, context, seen }
+  }
+
+  /** Nothing went wrong on the page, and nothing left the gallery. */
+  async function clean({ page, seen }, expectedErrors = []) {
+    const blocked = await page.evaluate(() => window.__blocked)
+    if (blocked.length) throw new Error(`The content security policy blocked: ${blocked.join(', ')}`)
+    const errors = seen.errors.filter((e) => !expectedErrors.some((x) => e.includes(x)))
+    if (errors.length) throw new Error(`Errors in the console: ${errors.join(' | ')}`)
+    if (seen.elsewhere.length) throw new Error(`Asked of somewhere else: ${seen.elsewhere.join(', ')}`)
+  }
+
+  return { visit, clean }
+}
+
 // ---- Checking data against the published schemas ----
 
 /**
