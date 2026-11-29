@@ -234,11 +234,58 @@ pub fn summary(op: Op, answer: &Value) -> String {
             "No reporting code is kept on this computer."
         }
         .to_string(),
+        Op::PluginsList => listed(answer, "plugin", |p| {
+            format!(
+                "{} {} ({}): {}",
+                s(p, "name"),
+                s(p, "version"),
+                s(p, "mark"),
+                s(p, "purpose")
+            )
+        }),
+        Op::GalleryLook => gallery_look(answer),
+        Op::GalleryStatus => s(answer, "said").to_string(),
+        Op::GalleryTakeDown => each(answer.get("said").unwrap_or(&Value::Null))
+            .filter_map(Value::as_str)
+            .collect::<Vec<_>>()
+            .join(" "),
         _ => match answer {
             Value::Array(all) => format!("{}.", count(all.len(), "item")),
             _ => "Done.".to_string(),
         },
     }
+}
+
+/// What a gallery could show, and the one there is, in a few lines.
+fn gallery_look(answer: &Value) -> String {
+    let mut lines = Vec::new();
+    if let Some(p) = answer.get("published").filter(|p| p.is_object()) {
+        lines.push(match p.get("address").and_then(Value::as_str) {
+            Some(address) => format!("Published at {address}: {}", s(p, "said")),
+            None => format!("Not up now. It was last published with {}", s(p, "said").to_lowercase()),
+        });
+    }
+    if answer.get("suits").and_then(Value::as_bool) != Some(true) {
+        lines.push(s(answer, "notSuited").to_string());
+        return lines.join("\n");
+    }
+    let collections = each(answer.get("collections").unwrap_or(&Value::Null)).count();
+    lines.push(format!(
+        "{} in {} can be shown.",
+        count(collections, "collection"),
+        s(answer, "destination")
+    ));
+    if answer.get("tokenSaved").and_then(Value::as_bool) != Some(true) {
+        lines.push(
+            "The person has not given Keevoro their Cloudflare API token yet; only they can, in the Keevoro app or \
+             with keevoro gallery key."
+                .to_string(),
+        );
+    }
+    if let Some(said) = answer.get("notReadySaid").and_then(Value::as_str) {
+        lines.push(said.to_string());
+    }
+    lines.join("\n")
 }
 
 /// One backup in full when one was asked for; otherwise how many, and the
@@ -429,6 +476,14 @@ fn last_word(last: Option<&Said>) -> Vec<String> {
             lines.extend(found.left_out.iter().map(|left| left.said.clone()));
             lines
         }
+        Some(Said::Gallery(e)) => match (&e.address, &e.problem) {
+            (Some(address), _) => vec![format!(
+                "Published, showing {}. Anyone with this address can see it: {address}",
+                count(e.shown.unwrap_or_default(), "picture")
+            )],
+            (None, Some(problem)) => vec![format!("Not published. {problem}")],
+            (None, None) => vec!["Not published.".to_string()],
+        },
         Some(_) => Vec::new(),
         None => vec!["It ended without saying how.".to_string()],
     }

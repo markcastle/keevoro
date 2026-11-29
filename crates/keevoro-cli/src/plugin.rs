@@ -746,8 +746,17 @@ keys = [{ name = "token", label = "Example access token" }]
 
     #[test]
     fn the_plugin_commands_are_not_operations_for_the_app_or_agents() {
+        // The developer's commands (`keevoro plugin ...`) are not; listing
+        // the plugins Keevoro has (`plugins.list`) is, for all three doors.
         for entry in keevoro_api::entries() {
-            assert!(!entry.name.starts_with("plugin"), "{} is in the register", entry.name);
+            assert!(!entry.name.starts_with("plugin."), "{} is in the register", entry.name);
+            for word in ["keygen", "pack", "sign", "check"] {
+                assert!(
+                    !(entry.name.starts_with("plugins.") && entry.name.contains(word)),
+                    "{} is in the register",
+                    entry.name
+                );
+            }
         }
     }
 }

@@ -1631,3 +1631,89 @@ fn a_backup_is_opened_on_a_new_computer_from_the_command_line_and_its_card_conne
     );
     assert!(ran.out.contains("3 files already there"), "{}", ran.out);
 }
+
+#[test]
+fn the_built_in_plugins_and_a_gallery_are_reached_from_the_command_line_and_keys_never_shown() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut at = At::new(dir.path());
+    let plugins = at.keevoro(&["plugins"]);
+    assert_eq!(plugins.code, Code::Worked, "{}", plugins.err);
+    assert!(
+        plugins
+            .out
+            .starts_with("Cloudflare gallery 1.0.0  (Built in, sandboxed)\n"),
+        "{}",
+        plugins.out
+    );
+    assert!(
+        plugins.out.contains("May reach only api.cloudflare.com."),
+        "{}",
+        plugins.out
+    );
+    assert!(
+        plugins.out.contains("Asks for: Cloudflare API token (not given yet)"),
+        "{}",
+        plugins.out
+    );
+    assert!(
+        plugins.out.contains("Plain 1.0.0  (Built in, sandboxed)"),
+        "{}",
+        plugins.out
+    );
+    let templates = at.keevoro(&["gallery", "templates"]);
+    assert!(
+        templates
+            .out
+            .contains("--setting accent=...  Accent colour: Blue, Green"),
+        "{}",
+        templates.out
+    );
+
+    // The token is read from standard input, kept and never shown.
+    at.stdin = "made-up-cloudflare-token-5d2e\n".into();
+    let saved = at.keevoro(&["gallery", "key"]);
+    assert_eq!(saved.code, Code::Worked, "{}", saved.err);
+    assert!(
+        saved.out.starts_with("Your Cloudflare API token is kept"),
+        "{}",
+        saved.out
+    );
+    // Each run here has a keychain of its own, so whether it is kept is
+    // the API's tests' to show; here, only that it is never said.
+    let plugins = at.keevoro(&["plugins", "--json"]);
+    assert_eq!(plugins.json()[0]["keys"][0]["label"], "Cloudflare API token");
+    for ran in [&saved, &plugins] {
+        assert!(!ran.out.contains("made-up-cloudflare-token") && !ran.err.contains("made-up-cloudflare-token"));
+    }
+
+    // A backup that goes to a folder is told galleries need R2.
+    let started = at.keevoro(&["backups", "start", "Family photos"]);
+    assert_eq!(started.code, Code::Worked, "{}", started.err);
+    let usb = dir.path().join("USB");
+    std::fs::create_dir_all(&usb).unwrap();
+    let added = at.keevoro(&["destinations", "add", "--folder", &text(&usb)]);
+    assert_eq!(added.code, Code::Worked, "{}", added.err);
+    let look = at.keevoro(&["gallery"]);
+    assert!(
+        look.out
+            .starts_with("Galleries need a backup to Cloudflare R2 for now. This backup goes to the folder"),
+        "{}",
+        look.out
+    );
+    let publish = at.keevoro(&["gallery", "publish"]);
+    assert_eq!(publish.code, Code::Refused, "{}", publish.err);
+    assert!(
+        publish.err.contains("Galleries need a backup to Cloudflare R2"),
+        "{}",
+        publish.err
+    );
+    let status = at.keevoro(&["gallery", "status"]);
+    assert_eq!(
+        status.out,
+        "This backup has no gallery. Nothing has been published from it.\n"
+    );
+    let down = at.keevoro(&["gallery", "take-down"]);
+    assert_eq!(down.code, Code::NotFound, "{}", down.err);
+    let forgot = at.keevoro(&["gallery", "key", "--forget"]);
+    assert_eq!(forgot.out, "No Cloudflare API token is kept on this computer.\n");
+}

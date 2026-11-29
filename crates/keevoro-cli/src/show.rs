@@ -1480,6 +1480,21 @@ pub fn last_word(io: &mut Io<'_>, last: Option<&Said>) -> std::io::Result<()> {
         Some(Said::Check(e)) => {
             writeln!(io.out, "Checked {} for duplicates.", count(e.done, "file"))?;
         }
+        Some(Said::Gallery(e)) => {
+            if let Some(address) = &e.address {
+                writeln!(
+                    io.out,
+                    "Published, showing {}. Anyone with this address can see it:",
+                    count(e.shown.unwrap_or_default(), "picture")
+                )?;
+                writeln!(io.out, "{address}")?;
+            } else if e.stopped {
+                writeln!(io.out, "Stopped, as you asked. The gallery was not published.")?;
+            }
+            if let Some(problem) = e.problem.as_ref().filter(|_| !e.stopped) {
+                writeln!(io.err, "{problem}")?;
+            }
+        }
         Some(Said::Survey(_)) => {}
         None => writeln!(
             io.err,
@@ -1601,6 +1616,174 @@ pub fn schedule(io: &mut Io<'_>, _: &ArgMatches, view: &Value) -> Said_ {
                 run.get("said").and_then(Value::as_str).unwrap_or_default()
             )?;
         }
+    }
+    Ok(Code::Worked)
+}
+
+/// `keevoro plugins`
+pub fn plugins(io: &mut Io<'_>, _: &ArgMatches, list: &Value) -> Said_ {
+    for plugin in each(list) {
+        writeln!(
+            io.out,
+            "{} {}  ({}, {})",
+            s(plugin, "name"),
+            s(plugin, "version"),
+            s(plugin, "mark"),
+            if yes(plugin, "sandboxed") {
+                "sandboxed"
+            } else {
+                "not sandboxed"
+            }
+        )?;
+        writeln!(io.out, "  {}", s(plugin, "purpose"))?;
+        let hosts: Vec<&str> = each(&plugin["hosts"]).filter_map(Value::as_str).collect();
+        if hosts.is_empty() {
+            writeln!(io.out, "  Reaches nothing on the internet.")?;
+        } else {
+            writeln!(io.out, "  May reach only {}.", hosts.join(", "))?;
+        }
+        for key in each(&plugin["keys"]) {
+            writeln!(
+                io.out,
+                "  Asks for: {} ({})",
+                s(key, "label"),
+                if yes(key, "saved") {
+                    "kept in the keychain"
+                } else {
+                    "not given yet"
+                }
+            )?;
+        }
+        if let Some(problem) = plugin.get("problem").and_then(Value::as_str) {
+            writeln!(io.err, "{problem}")?;
+        }
+    }
+    Ok(Code::Worked)
+}
+
+/// `keevoro gallery templates`
+pub fn gallery_templates(io: &mut Io<'_>, _: &ArgMatches, list: &Value) -> Said_ {
+    for template in each(list) {
+        writeln!(io.out, "{} ({})", s(template, "name"), s(template, "id"))?;
+        writeln!(io.out, "  {}", s(template, "purpose"))?;
+        for setting in each(&template["settings"]) {
+            let choices: Vec<&str> = each(&setting["choices"]).filter_map(Value::as_str).collect();
+            let default = match &setting["default"] {
+                Value::Bool(true) => "on".to_string(),
+                Value::Bool(false) => "off".to_string(),
+                other => other.as_str().unwrap_or_default().to_string(),
+            };
+            let can = if choices.is_empty() {
+                String::new()
+            } else {
+                format!(": {}", choices.join(", "))
+            };
+            writeln!(
+                io.out,
+                "  --setting {}=...  {}{can} (unless you say, {default})",
+                s(setting, "name"),
+                s(setting, "label")
+            )?;
+        }
+    }
+    Ok(Code::Worked)
+}
+
+/// `keevoro gallery`
+pub fn gallery_look(io: &mut Io<'_>, _: &ArgMatches, look: &Value) -> Said_ {
+    if let Some(published) = look.get("published").filter(|p| p.is_object()) {
+        if yes(published, "live") {
+            writeln!(io.out, "Published: {}", s(published, "said"))?;
+            writeln!(io.out, "{}", s(published, "address"))?;
+        } else {
+            writeln!(
+                io.out,
+                "Not up now. Last published with {} `keevoro gallery publish` puts it back as it was.",
+                s(published, "said").to_lowercase()
+            )?;
+        }
+    }
+    if !yes(look, "suits") {
+        writeln!(io.out, "{}", s(look, "notSuited"))?;
+        return Ok(Code::Worked);
+    }
+    writeln!(io.out, "A gallery shows pictures from {}.", s(look, "destination"))?;
+    if !yes(look, "tokenSaved") {
+        writeln!(
+            io.out,
+            "It needs your Cloudflare API token first: `keevoro gallery key`."
+        )?;
+    }
+    for c in each(&look["collections"]) {
+        let within: Vec<&str> = each(&c["within"]).filter_map(Value::as_str).collect();
+        let name = if within.is_empty() {
+            s(c, "title").to_string()
+        } else {
+            format!("{} / {}", within.join(" / "), s(c, "title"))
+        };
+        let not_ready = n(c, "notReady");
+        writeln!(
+            io.out,
+            "  {name}  {}{}  (--collection {})",
+            keevoro_api::words::in_full(n(c, "photos"), n(c, "videos"), 0, 0),
+            if not_ready > 0 {
+                format!(", {} without previews yet", count(not_ready, "picture"))
+            } else {
+                String::new()
+            },
+            s(c, "id")
+        )?;
+    }
+    if let Some(said) = look.get("notReadySaid").and_then(Value::as_str) {
+        writeln!(io.out, "{said}")?;
+    }
+    if n(look, "notSent") > 0 {
+        let waiting = n(look, "notSent");
+        writeln!(
+            io.out,
+            "{} being kept {} not backed up there yet, so a gallery can't show {} until the next backup.",
+            if waiting == 1 {
+                "1 photo or video".to_string()
+            } else {
+                format!("{} photos and videos", thousands(waiting))
+            },
+            if waiting == 1 { "is" } else { "are" },
+            if waiting == 1 { "it" } else { "them" }
+        )?;
+    }
+    if look.get("published").is_none_or(Value::is_null) {
+        writeln!(io.out, "What it may cost:")?;
+        for line in each(&look["cost"]).filter_map(Value::as_str) {
+            writeln!(io.out, "  {line}")?;
+        }
+        writeln!(io.out, "  Cloudflare's own prices: {}", s(look, "pricing"))?;
+    }
+    Ok(Code::Worked)
+}
+
+/// `keevoro gallery key`
+pub fn gallery_key(io: &mut Io<'_>, _: &ArgMatches, answer: &Value) -> Said_ {
+    if yes(answer, "saved") {
+        writeln!(
+            io.out,
+            "Your Cloudflare API token is kept in this computer's keychain. It is never shown again."
+        )?;
+    } else {
+        writeln!(io.out, "No Cloudflare API token is kept on this computer.")?;
+    }
+    Ok(Code::Worked)
+}
+
+/// `keevoro gallery status`
+pub fn gallery_status(io: &mut Io<'_>, _: &ArgMatches, answer: &Value) -> Said_ {
+    writeln!(io.out, "{}", s(answer, "said"))?;
+    Ok(Code::Worked)
+}
+
+/// `keevoro gallery take-down`
+pub fn gallery_taken_down(io: &mut Io<'_>, _: &ArgMatches, answer: &Value) -> Said_ {
+    for line in each(&answer["said"]).filter_map(Value::as_str) {
+        writeln!(io.out, "{line}")?;
     }
     Ok(Code::Worked)
 }
