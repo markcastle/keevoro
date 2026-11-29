@@ -3172,7 +3172,7 @@ dependencies = [
 
 [[package]]
 name = "keevoro-plugin"
-version = "0.60.2"
+version = "0.62.0"
 dependencies = [
  "blake3",
  "ed25519-dalek",
