@@ -34,7 +34,7 @@ test('each step of publishing and how it ended are said plainly', () => {
   )
   assert.equal(endWords({ ...step, finished: true, stopped: true, problem: 'Stopped, as you asked. Nothing more was changed.' }), 'Stopped, as you asked. The gallery was not published.')
   assert.equal(endWords({ ...step, finished: true, problem: 'Cloudflare couldn’t be reached.' }), 'Cloudflare couldn’t be reached.')
-  for (const said of [stepWords(step), endWords({ ...step, finished: true })]) assert.ok(!said.includes('—'))
+  for (const said of [stepWords(step), endWords({ ...step, finished: true })]) assert.ok(!said.includes('\u2014'))
 })
 
 test('a short password is said before it is sent', () => {
