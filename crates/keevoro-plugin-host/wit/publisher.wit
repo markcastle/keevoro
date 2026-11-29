@@ -235,7 +235,8 @@ interface site {
         /// Relative to `gallery.json`, as its `paths` give it, such as
         /// `previews/thumb/9f2c4be1a07d33e8.webp`.
         path: string,
-        /// The file in the backup behind it.
+        /// The file in the backup behind it. Its size is 0 when Keevoro
+        /// does not know it, as for previews today.
         stored: stored,
         /// True for an original, which carries where and when a picture
         /// was taken and should be handed over as a download. Only ever

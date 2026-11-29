@@ -21,7 +21,7 @@ blake3 = "ed39725d127d0e1b3b0b39f52c25633787d919ac5e89bf20daa10f8c320780a5"
 [[file]]
 path = "built.toml"
 size = 354
-blake3 = "352dd41c40c564603a36df19e99267f9ec3d31b8b7c474e4618aa7a5a3f32053"
+blake3 = "05f541bb263160fd8239fffe2a8799f5847f363f70b65c941b8281a42420383f"
 
 [[file]]
 path = "plugin.wasm"

@@ -110,13 +110,20 @@ A folder backup is fingerprinted as it is sent and read back afterwards. Cloud s
 
 ### 9. Plugins
 
-Agreed in [docs/plugins.md](docs/plugins.md), built in its order of work, one pull request and release for each step. Steps 1 to 3 change nothing a person can see.
+Agreed in [docs/plugins.md](docs/plugins.md), built in its order of work, one pull request and release for each step. Steps 1 to 4 change nothing a person can see.
 
 - [x] Foundations: the manifest, the package format with its hashes, author signing and checking, the catalogue check, the rules for which mark a plugin gets, and `keevoro plugin keygen`, `pack`, `sign` and `check` for developers
 - [x] The sandbox: Wasmtime, the publisher interface, and the host functions (network calls to declared hosts only, keys attached by Keevoro, a little storage, logging, limits on time and memory)
 - [x] Packs: the loader for data-only plugins, the template format, and the index format written down as a contract (the `template@1` contract in [docs/gallery-templates.md](docs/gallery-templates.md), and the first template, Plain)
-- [ ] The Cloudflare gallery: the publisher component, the Worker it deploys, and one template. Link first, then password, then named people
-- [ ] The screens: a Plugins page, the install and consent screens, and Publish a gallery with its choices and warnings
+- [x] The Cloudflare gallery: the publisher component, the Worker it deploys, and one template, for anyone with the link and behind a shared password ([docs/gallery-cloudflare.md](docs/gallery-cloudflare.md)). Checked against Cloudflare's documentation; trying it on a real account is the checklist at the end of that page
+- [ ] The screens: a Plugins page, the install and consent screens, and Publish a gallery with its choices and warnings. For the gallery, that means:
+  - [ ] Install the Cloudflare gallery plugin from the app's own folder and agree to it, with its token typed into Keevoro's own form (`save_plugin_key`)
+  - [ ] Choose collections and pictures, the look and its settings, who may see it (with a password typed twice and scrambled with `password::scramble`) and whether originals may be downloaded, with the warning about what originals carry
+  - [ ] Build the backup's index for the gallery, keep its link (`GalleryLinks`), and call `keevoro_api::gallery::publish`, `unpublish` and `status` as a job with progress and Stop
+  - [ ] The cost warning from plugins.md, once before the first publish, and "12 new pictures are not in your gallery yet" after a backup
+  - [ ] Add the operations to the register, the command line and the agents' tools (refused for agents unless a person allowed changes)
+- [ ] Try the Cloudflare gallery on a real account, as listed in docs/gallery-cloudflare.md, and fix what differs
+- [ ] The other shapes (a second public bucket, the backup made public) and named people with Cloudflare Access
 - [ ] Destinations as plugins, moving S3-compatible storage behind the same machinery
 - [ ] Native plugins and the developer kit
 

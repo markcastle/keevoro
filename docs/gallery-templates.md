@@ -4,7 +4,7 @@ A Keevoro gallery is a small website that shows pictures someone chose from thei
 
 You need to know some HTML, CSS and JavaScript. You do not need Rust, a build tool or anything from Keevoro's servers.
 
-Nothing here is in the app yet. Templates are step 3 of the plugin work in [plugins.md](plugins.md): the format, the rules and the checks are in, so templates can be made and tested now, and the app will offer them once the gallery publisher (step 4) and its screens (step 5) are built.
+Nothing here is in the app yet. Templates are step 3 of the plugin work in [plugins.md](plugins.md): the format, the rules and the checks are in, so templates can be made and tested now. The gallery publisher that serves them (step 4, [gallery-cloudflare.md](gallery-cloudflare.md)) is built too, and the app will offer them once its screens (step 5) are.
 
 ## What a template is
 
