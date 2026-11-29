@@ -242,6 +242,7 @@ npm run ui:dev
 | `keevoro-api` | Everything Keevoro can do, listed once, so the app, the command line and an AI agent can all do the same things. |
 | `keevoro-cli` | The `keevoro` command: every operation in the API, on the same named backups as the app. |
 | `keevoro-mcp` | `keevoro mcp`: a Model Context Protocol server, so an AI agent can do what the person allows, through the same API. |
+| `keevoro-plugin` | What a plugin is on disk and whether it may load: its manifest, its files, its author's signature and the reviewed catalogue. Nothing runs plugins yet. |
 | `src-tauri` and `ui` | The desktop app: a Tauri shell and its screens. |
 | `xtask` | The project's own tooling: the changelog and cutting a release. |
 
@@ -250,6 +251,7 @@ npm run ui:dev
 Changes are welcome. Start with these:
 
 - [docs/developing.md](docs/developing.md): building, testing, how the pieces fit, cutting a release.
+- [docs/plugins.md](docs/plugins.md): the agreed design for plugins, and where building it stands.
 - [docs/research/image-and-video-formats.md](docs/research/image-and-video-formats.md): a survey of photo, raw and video formats, used as leads for the endings Keevoro now knows. Its signatures are not checked against real files.
 - [PLANNING.md](PLANNING.md): the design and the reasons behind it.
 - [TASKS.md](TASKS.md): what is done and what is next.

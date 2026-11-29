@@ -1,0 +1,24 @@
+[package]
+name = "keevoro-plugin"
+description = "What a Keevoro plugin is on disk: its manifest, its list of files, its author's signature, the reviewed catalogue and the rules for what may load."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+blake3.workspace = true
+ed25519-dalek.workspace = true
+getrandom.workspace = true
+jiff.workspace = true
+semver.workspace = true
+thiserror.workspace = true
+toml.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

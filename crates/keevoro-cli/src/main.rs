@@ -13,13 +13,16 @@
 //! - `jobs.rs` runs and follows the long operations, with progress;
 //! - `keys.rs` takes storage keys, which are written down nowhere;
 //! - `keevoro mcp` hands the program over to `keevoro-mcp`, the server an
-//!   AI agent speaks to.
+//!   AI agent speaks to;
+//! - `plugin.rs` is `keevoro plugin`, tools for people who write plugins,
+//!   which work on a plugin's folder and never open Keevoro's own.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
 mod commands;
 mod jobs;
 mod keys;
+mod plugin;
 mod show;
 #[cfg(test)]
 mod tests;
@@ -169,6 +172,7 @@ pub fn run(args: Vec<OsString>, io: &mut Io<'_>, keevoro: Opener<'_>) -> Code {
             })?;
             Ok(Code::Worked)
         }
+        commands::Asked::Plugin(matches) => plugin::run(&matches, io),
     });
     match said {
         Ok(code) => code,
