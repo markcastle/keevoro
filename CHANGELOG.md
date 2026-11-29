@@ -10,6 +10,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 - **The first groundwork for plugins.** Keevoro now knows how a plugin will describe itself, what it may ask for, and how to tell that its files are exactly what its author signed and whether Keevoro's team has reviewed it. Nothing changes for you yet: Keevoro cannot load a plugin, and backups work just as before. For people who want to write one, `keevoro plugin keygen`, `pack`, `sign` and `check` make a signing key, list a plugin's files, sign them and check the result; see [the guide](docs/command-line.md#writing-plugins).
 
+## [0.62.0] - 2026-11-29
+
+### Added
+
+- **See every duplicate, a page at a time.** The Duplicates screen used to show only the first 200. It now shows them all, a page at a time, with Back and Next to move between pages and a line such as "Showing 201 to 400 of 1,234" to say which you are looking at. Choose 50, 100, 200 or 400 on each page; Keevoro remembers your choice on this computer, and changing it keeps you near where you were.
+
+### Changed
+
+- **A tile with no picture says what kind of file it is.** Where Keevoro cannot show a file, such as a .psd, its tile now says "PSD file" above "No preview", so you can see why without hovering over it.
+
+## [0.61.0] - 2026-11-29
+
+### Added
+
+- **Told before you connect that cloud storage costs money.** The form for Cloudflare R2, Amazon S3, Google Cloud Storage and other services now says, before you connect, that the provider charges you for what you store there and roughly how big this backup is. For Cloudflare it also says the first 10 GB is free and whether this backup fits in that. The choice stays yours.
+
 ## [0.60.2] - 2026-11-29
 
 ### Changed
@@ -1021,7 +1037,9 @@ Posters and conversion use ffmpeg, which needs to be installed on the computer. 
 - **An index of every backup.** Each backup ends by writing one file that lists every album and photo, under a long random name that cannot be guessed, plus a `gallery.json` for the existing gallery site.
 - **Install in one line, update in one command.** A one-line installer for Windows, macOS and Linux, and `keevoro update` to move to the newest version. Every download is checked against the release's checksum before it is installed. Keevoro only contacts the internet for this when you ask it to.
 
-[Unreleased]: https://github.com/markcastle/keevoro/compare/v0.60.2...HEAD
+[Unreleased]: https://github.com/markcastle/keevoro/compare/v0.62.0...HEAD
+[0.62.0]: https://github.com/markcastle/keevoro/compare/v0.61.0...v0.62.0
+[0.61.0]: https://github.com/markcastle/keevoro/compare/v0.60.2...v0.61.0
 [0.60.2]: https://github.com/markcastle/keevoro/compare/v0.60.1...v0.60.2
 [0.60.1]: https://github.com/markcastle/keevoro/compare/v0.60.0...v0.60.1
 [0.60.0]: https://github.com/markcastle/keevoro/compare/v0.59.1...v0.60.0
