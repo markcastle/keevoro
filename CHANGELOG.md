@@ -6,7 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
-Nothing yet.
+### Added
+
+- **Told before you connect that cloud storage costs money.** The form for Cloudflare R2, Amazon S3, Google Cloud Storage and other services now says, before you connect, that the provider charges you for what you store there and roughly how big this backup is. For Cloudflare it also says the first 10 GB is free and whether this backup fits in that. The choice stays yours.
 
 ## [0.60.2] - 2026-11-29
 

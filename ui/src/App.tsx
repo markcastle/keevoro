@@ -89,7 +89,7 @@ import { CheckLine, CheckStopped } from './checking'
 import { WindowAsks } from './tray'
 import { certain, mainButtonWords, needingAttention, outOfReachLine } from './thereWords'
 import { SyncedCard } from './synced'
-import { GoogleClassNote, StorageFields } from './storageForm'
+import { GoogleClassNote, StorageCostNote, StorageFields } from './storageForm'
 import { CompareSheet, CompareStorage } from './compare'
 import { AddBucketSource, CloudCost, CloudSourceIcon } from './bucketSource'
 import { Explained } from './explained'
@@ -2838,6 +2838,7 @@ function SendPanel(props: {
               <p className="quiet">
                 Use a key that can read and write this one bucket only. It is kept in your computer’s keychain.
               </p>
+              <StorageCostNote kind={form.kind} keptBytes={props.keptBytes} />
               <GoogleClassNote kind={form.kind} />
               {refused && (
                 <p className="refused" role="alert">

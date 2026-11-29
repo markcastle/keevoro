@@ -8,7 +8,10 @@
  * where it is: Keevoro fills that in, and says where in Google's console the
  * keys are made instead.
  */
+import { size } from './format'
 import { InfoTip, MoreAbout } from './infoTip'
+import { storageCostDetail, storageCostWords } from './storageCostWords'
+import type { CloudKind } from './storageCostWords'
 
 export type StorageAnswers = {
   kind: 'r2' | 's3' | 'gcs' | 'endpoint'
@@ -108,6 +111,22 @@ export function GoogleClassNote(props: { kind: string }) {
         Nearline, Coldline and Archive charge each time Keevoro reads a file back to check it, and charge for every file
         for at least 30 to 365 days.
       </InfoTip>
+    </p>
+  )
+}
+
+/**
+ * Said under the form when cloud storage is chosen to back up to: the
+ * provider charges for what is kept there, and roughly how much this
+ * backup is. It is the person's choice; they are told before they connect.
+ */
+export function StorageCostNote(props: { kind: string; keptBytes: number }) {
+  if (!['r2', 's3', 'gcs', 'endpoint'].includes(props.kind)) return null
+  const kind = props.kind as CloudKind
+  return (
+    <p className="quiet small storage-help storage-cost">
+      {storageCostWords(kind, props.keptBytes, size(props.keptBytes))}
+      <InfoTip about="what you pay for">{storageCostDetail(kind)}</InfoTip>
     </p>
   )
 }
