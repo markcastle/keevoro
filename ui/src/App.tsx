@@ -63,6 +63,7 @@ import type {
 } from './backend'
 import { about, count, files, heading, musicOnly, named, namedWithOthers, size, thousands, wholePlace } from './format'
 import { heldShare } from './held'
+import { PAGE_SIZES, type PageSize, choosePageSize, pageHolding, pageOf, pagesWords, savedPageSize } from './pages'
 import lockupDarkLargeUrl from './assets/keevoro-lockup-reversed-large.png'
 import lockupShadowUrl from './assets/keevoro-lockup-shadow.png'
 import lockupDarkUrl from './assets/keevoro-lockup-reversed.png'
@@ -3733,18 +3734,58 @@ function SurveyResult(props: {
   )
 }
 
-/** How many duplicates are drawn at once. More than this is only a wall of rows. */
-const DUPLICATES_SHOWN = 200
-
 /**
  * Every file found more than once: the copy being kept beside the copies
  * left out, so a person can see Keevoro got it right before anything is
  * backed up. Nothing can be changed here, because there is nothing to
  * lose: a copy is only left out when it is the same file, byte for byte.
+ *
+ * Every one comes from the backup at once, as the figures at the top are
+ * of them all, and they are drawn a page at a time: more than a few
+ * hundred rows is only a wall.
  */
 function DuplicatesScreen(props: { api: Backend; onBack: () => void; onProblem: (error: unknown) => void }) {
   const { api, onProblem } = props
   const [found, setFound] = useState<Duplicate[] | null>(null)
+  const [perPage, setPerPage] = useState<PageSize>(savedPageSize)
+  const [asked, setAsked] = useState(0)
+  const pagesTop = useRef<HTMLDivElement>(null)
+  const line = useRef<HTMLParagraphElement>(null)
+  const shown = pageOf(found?.length ?? 0, perPage, asked)
+  // Paging past what fits is pointless, so the controls wait until the
+  // smallest page would not hold every one.
+  const paged = (found?.length ?? 0) > PAGE_SIZES[0]
+  const turnTo = (page: number) => {
+    setAsked(page)
+    // Back to the top of the list, and the focus with it when the button
+    // pressed is now out of sight or cannot be pressed again.
+    requestAnimationFrame(() => {
+      pagesTop.current?.scrollIntoView({ block: 'start' })
+      const at = document.activeElement
+      if (!(at instanceof HTMLButtonElement) || at.disabled || !pagesTop.current?.contains(at)) line.current?.focus()
+    })
+  }
+  const choosePerPage = (size: PageSize) => {
+    // The first one shown stays on the page, so the person is still near where they were.
+    setAsked(pageHolding(shown.page, perPage, size))
+    setPerPage(size)
+    choosePageSize(size)
+  }
+  const pageButtons = (
+    <>
+      <button className="button" aria-label="Back a page" disabled={shown.page === 0} onClick={() => turnTo(shown.page - 1)}>
+        Back
+      </button>
+      <button
+        className="button"
+        aria-label="Next page"
+        disabled={shown.page >= shown.pages - 1}
+        onClick={() => turnTo(shown.page + 1)}
+      >
+        Next
+      </button>
+    </>
+  )
   useEffect(() => {
     let current = true
     api
@@ -3783,7 +3824,8 @@ function DuplicatesScreen(props: { api: Backend; onBack: () => void; onProblem: 
           </p>
           {unsure > 0 && (
             <p>
-              {count(unsure, 'file')} below {unsure === 1 ? 'is' : 'are'} marked <b>still being checked</b>. Those copies match so far
+              {count(unsure, 'file')} {unsure === 1 ? 'is' : 'are'} marked <b>still being checked</b>
+              {shown.pages > 1 && <>, on whichever page {unsure === 1 ? 'it is' : 'they are'}</>}. Those copies match so far
               but have not been read all the way through yet. Keevoro finishes reading them before it backs anything
               up, and if they turn out to differ, both are kept.
             </p>
@@ -3791,8 +3833,28 @@ function DuplicatesScreen(props: { api: Backend; onBack: () => void; onProblem: 
           <p className="quiet small">Nothing on your sources is changed or deleted. Left out only means not backed up twice.</p>
         </div>
       )}
+      {found && paged && (
+        <div className="pages" ref={pagesTop}>
+          <p className="pages-line" ref={line} tabIndex={-1} aria-live="polite">
+            {pagesWords(shown, found.length)}
+          </p>
+          <nav className="pages-turn" aria-label="Pages of duplicates">
+            {pageButtons}
+          </nav>
+          <label className="pages-size">
+            <span className="quiet small">On each page</span>
+            <select value={perPage} onChange={(e) => choosePerPage(Number(e.target.value) as PageSize)}>
+              {PAGE_SIZES.map((size) => (
+                <option key={size} value={size}>
+                  {size}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+      )}
       <ul className="groups">
-        {found?.slice(0, DUPLICATES_SHOWN).map((d) => (
+        {found?.slice(shown.first - 1, shown.last).map((d) => (
           <li key={d.id}>
             <FoundPicture key={d.id} api={api} photo={d} />
             <div>
@@ -3819,10 +3881,10 @@ function DuplicatesScreen(props: { api: Backend; onBack: () => void; onProblem: 
           </li>
         ))}
       </ul>
-      {found && found.length > DUPLICATES_SHOWN && (
-        <p className="quiet">
-          Showing the first {thousands(DUPLICATES_SHOWN)} of {thousands(found.length)}.
-        </p>
+      {found && shown.pages > 1 && (
+        <nav className="pages-turn below" aria-label="Pages of duplicates, below the list">
+          {pageButtons}
+        </nav>
       )}
     </section>
   )
