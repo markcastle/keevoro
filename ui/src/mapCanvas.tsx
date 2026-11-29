@@ -619,6 +619,8 @@ export function MapCanvas(props: {
   }
 
   // Click chooses a box; clicking a chosen folder again, or a double click, goes into it.
+  // When a click last went into a folder, so a double click does not go in twice.
+  const went = useRef(-Infinity)
   const click = (event: React.MouseEvent) => {
     const { path } = under(event)
     const deepest = path.length > 1 ? path[path.length - 1] : null
@@ -628,10 +630,16 @@ export function MapCanvas(props: {
       return
     }
     const key = keyOf(keys, deepest.item) || null
-    if (key && key === props.chosen && deepest.item.node === 'folder' && deepest.item.path) props.onGo(deepest.item.path)
-    else if (key) props.onChoose(key)
+    if (key && key === props.chosen && deepest.item.node === 'folder' && deepest.item.path) {
+      went.current = performance.now()
+      props.onGo(deepest.item.path)
+    } else if (key) props.onChoose(key)
   }
   const twice = (event: React.MouseEvent) => {
+    // A double click is also two clicks. When the first of them has just
+    // gone into the folder already chosen, the map under the pointer is now
+    // that folder's inside: going in again would jump a level too far.
+    if (performance.now() - went.current < 600) return
     const folder = under(event)
       .path.slice(1)
       .reverse()
