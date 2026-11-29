@@ -75,6 +75,11 @@ pub enum Error {
     /// The catalogue, or the keys that signed it, are not to be trusted.
     #[error("{0}")]
     Catalogue(String),
+
+    /// A pack holds something a pack of its kind may not, or is not a
+    /// pack at all.
+    #[error("{0}")]
+    Pack(String),
 }
 
 impl Error {
@@ -154,6 +159,7 @@ mod tests {
                 why: "it climbs out of the plugin's folder",
             },
             Error::CaseClash(shown("a"), shown("A")),
+            Error::Pack("A pack can't hold \"run.exe\".".into()),
             Error::TooBig {
                 what: "plugin.toml".into(),
                 limit: "64 KB".into(),

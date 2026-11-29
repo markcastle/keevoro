@@ -9,14 +9,15 @@
 //! - `keygen FILE` makes a signing key, in a new file only you can read;
 //! - `pack DIR` writes the list of every file with its size and hash;
 //! - `sign DIR --key FILE` signs that list and the manifest;
-//! - `check DIR` says whether it all holds, and who signed it.
+//! - `check DIR` says whether it all holds, and who signed it, and for a
+//!   gallery template, whether it keeps the rules it is served under.
 //!
 //! Everything they check is done by `keevoro-plugin`, the same code that
 //! Keevoro will use before it loads a plugin.
 
 use crate::{Code, Failure, Io};
 use clap::{Arg, ArgMatches, Command};
-use keevoro_plugin::{Error, Manifest, Needs, PluginKind};
+use keevoro_plugin::{Error, Finding, Manifest, Needs, PluginKind, TemplateCheck};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 
@@ -71,7 +72,8 @@ pub fn command() -> Command {
         .subcommand(
             Command::new("check")
                 .about(
-                    "Says whether a plugin's manifest is valid, whether its files match their list, and who signed it",
+                    "Says whether a plugin's manifest is valid, whether its files match their list, and who signed it. \
+                     For a gallery template, it also checks what the gallery's content security policy would block",
                 )
                 .arg(folder()),
         )
@@ -84,10 +86,10 @@ pub fn run(matches: &ArgMatches, io: &mut Io<'_>) -> Result<Code, Failure> {
         .ok_or_else(|| Failure::not_understood("Say which: keygen, pack, sign or check."))?;
     let json = m.get_flag("json");
     let path = |name: &str| m.get_one::<PathBuf>(name).cloned().unwrap_or_default();
-    let answer = match word {
-        "keygen" => keygen(&path("file"), json)?,
-        "pack" => pack(&path("folder"), json)?,
-        "sign" => sign(&path("folder"), &path("key"), json)?,
+    let (answer, code) = match word {
+        "keygen" => (keygen(&path("file"), json)?, Code::Worked),
+        "pack" => (pack(&path("folder"), json)?, Code::Worked),
+        "sign" => (sign(&path("folder"), &path("key"), json)?, Code::Worked),
         "check" => check(&path("folder"), json)?,
         _ => return Err(Failure::not_understood("Say which: keygen, pack, sign or check.")),
     };
@@ -99,7 +101,7 @@ pub fn run(matches: &ArgMatches, io: &mut Io<'_>) -> Result<Code, Failure> {
             }
         }
     }
-    Ok(Code::Worked)
+    Ok(code)
 }
 
 /// An answer: exactly one JSON object with `--json`, plain lines without.
@@ -193,12 +195,30 @@ fn sign(folder: &std::path::Path, key: &std::path::Path, json: bool) -> Result<S
     )]))
 }
 
-fn check(folder: &std::path::Path, json: bool) -> Result<Said, Failure> {
+fn check(folder: &std::path::Path, json: bool) -> Result<(Said, Code), Failure> {
     let package = keevoro_plugin::check_package(folder).map_err(|e| failure(e, "This plugin doesn't check: "))?;
+    // A pack is opened as Keevoro would open it, and a template is checked
+    // against the rules it will be served under.
+    let template = if package.manifest.kind == PluginKind::Pack {
+        let pack = keevoro_plugin::Pack::open(folder).map_err(|e| failure(e, "This pack doesn't check: "))?;
+        if package.manifest.interface.to_string() == keevoro_plugin::TEMPLATE_INTERFACE {
+            Some(keevoro_plugin::check_template(&pack).map_err(|e| failure(e, "This template doesn't check: "))?)
+        } else {
+            None
+        }
+    } else {
+        None
+    };
     let m = &package.manifest;
     let files = package.files.entries().len();
+    let passes = template.as_ref().is_none_or(TemplateCheck::passes);
+    let code = if passes { Code::Worked } else { Code::Refused };
     if json {
-        return Ok(Said::Json(json!({
+        let found = |all: &mut dyn Iterator<Item = &Finding>| {
+            all.map(|f| json!({ "path": f.path, "line": f.line, "words": f.words }))
+                .collect::<Vec<_>>()
+        };
+        let mut answer = json!({
             "id": m.id,
             "name": m.name,
             "version": m.version.to_string(),
@@ -214,7 +234,15 @@ fn check(folder: &std::path::Path, json: bool) -> Result<Said, Failure> {
                 "keys": m.needs.keys.iter().map(|k| json!({ "name": k.name, "label": k.label })).collect::<Vec<_>>(),
                 "fileContents": m.needs.file_contents,
             },
-        })));
+        });
+        if let Some(t) = &template {
+            answer["template"] = json!({
+                "passes": t.passes(),
+                "refused": found(&mut t.refused()),
+                "warnings": found(&mut t.warnings()),
+            });
+        }
+        return Ok((Said::Json(answer), code));
     }
     let mut said = vec![
         describe(m),
@@ -226,12 +254,60 @@ fn check(folder: &std::path::Path, json: bool) -> Result<Said, Failure> {
         },
     ];
     said.extend(needs_words(&m.needs));
+    if let Some(t) = &template {
+        said.extend(template_words(t));
+    }
     said.push(match package.signed_by {
         Some(key) => format!("Signed by its author, with the key {}.", key.fingerprint()),
         None => "Not signed yet. `keevoro plugin sign` signs it.".to_string(),
     });
     said.push(format!("Its package hash, for Keevoro's catalogue: {}", package.hash));
-    Ok(Said::Words(said))
+    if !passes {
+        // What must be put right goes where problems go, after the rest.
+        let mut lines = said;
+        lines.push(String::new());
+        return Err(Failure::new(Code::Refused, lines.join("\n")));
+    }
+    Ok((Said::Words(said), code))
+}
+
+/// What the template checks found, for people.
+fn template_words(t: &TemplateCheck) -> Vec<String> {
+    let refused: Vec<&Finding> = t.refused().collect();
+    let warnings: Vec<&Finding> = t.warnings().collect();
+    let mut said = Vec::new();
+    if refused.is_empty() && warnings.is_empty() {
+        said.push(format!(
+            "It is a gallery template, and it keeps every rule for {}: nothing in it would be blocked or would reach outside the gallery.",
+            keevoro_plugin::TEMPLATE_INTERFACE
+        ));
+        return said;
+    }
+    if refused.is_empty() {
+        said.push(format!(
+            "It is a gallery template, and it keeps the rules for {}. {} worth a look:",
+            keevoro_plugin::TEMPLATE_INTERFACE,
+            count(warnings.len(), "thing is", "things are")
+        ));
+    } else {
+        said.push(format!(
+            "It is a gallery template, but it can't be used until {} put right:",
+            count(refused.len(), "thing is", "things are")
+        ));
+        said.extend(refused.iter().map(|f| format!("  {f}")));
+        if !warnings.is_empty() {
+            said.push(format!(
+                "And {} worth a look:",
+                count(warnings.len(), "thing is", "things are")
+            ));
+        }
+    }
+    said.extend(warnings.iter().map(|f| format!("  {f}")));
+    said.push(
+        "These checks help you keep to the rules. What keeps visitors safe is the content security policy every gallery is served with."
+            .to_string(),
+    );
+    said
 }
 
 fn kind_word(kind: PluginKind) -> &'static str {
@@ -537,6 +613,113 @@ keys = [{ name = "token", label = "Example access token" }]
         );
         assert_eq!(checked["needs"]["fileContents"], false);
         assert_eq!(checked["package"].as_str().unwrap().len(), 64);
+    }
+
+    /// The Plain template that comes with Keevoro, copied so a test can
+    /// change it without touching the repository.
+    fn plain(dir: &Path) -> PathBuf {
+        let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/templates/plain");
+        let root = dir.join("plain");
+        std::fs::create_dir_all(&root).unwrap();
+        for entry in std::fs::read_dir(&from).unwrap() {
+            let entry = entry.unwrap();
+            std::fs::copy(entry.path(), root.join(entry.file_name())).unwrap();
+        }
+        root
+    }
+
+    #[test]
+    fn a_template_is_checked_against_the_rules_it_is_served_under() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = plain(dir.path());
+        let ran = keevoro(&["plugin", "check", &text(&root)]);
+        assert_eq!(ran.code, Code::Worked, "{}", ran.err);
+        assert!(
+            ran.out
+                .contains("Plain 1.0.0 (com.keevoro.template.plain), a pack for template@1, by Keevoro."),
+            "{}",
+            ran.out
+        );
+        assert!(
+            ran.out
+                .contains("It is a gallery template, and it keeps every rule for template@1"),
+            "{}",
+            ran.out
+        );
+        assert!(ran.out.contains("It needs nothing from Keevoro"), "{}", ran.out);
+
+        // A habit worth a look is said, and the check still passes.
+        let script = root.join("plain.js");
+        let good = std::fs::read_to_string(&script).unwrap();
+        std::fs::write(&script, format!("{good}\nlocalStorage.setItem('seen', '1')\n")).unwrap();
+        keevoro(&["plugin", "pack", &text(&root)]);
+        let ran = keevoro(&["plugin", "check", &text(&root)]);
+        assert_eq!(ran.code, Code::Worked, "{}", ran.err);
+        assert!(
+            ran.out
+                .contains("it keeps the rules for template@1. 1 thing is worth a look:"),
+            "{}",
+            ran.out
+        );
+        assert!(ran.out.contains("  plain.js, line "), "{}", ran.out);
+        assert!(
+            ran.out
+                .contains("What keeps visitors safe is the content security policy"),
+            "{}",
+            ran.out
+        );
+
+        // Something the policy would block stops it, with every problem said.
+        let page = root.join("index.html");
+        let html = std::fs::read_to_string(&page).unwrap();
+        let broken = html.replace(
+            "</body>",
+            "<script src=\"https://cdn.example.com/x.js\"></script>\n<p onclick=\"go()\">Hi</p>\n</body>",
+        );
+        std::fs::write(&page, broken).unwrap();
+        keevoro(&["plugin", "pack", &text(&root)]);
+        let ran = keevoro(&["plugin", "check", &text(&root)]);
+        assert_eq!(ran.code, Code::Refused);
+        assert!(
+            ran.err.contains("but it can't be used until 2 things are put right:"),
+            "{}",
+            ran.err
+        );
+        assert!(
+            ran.err.contains("<script> loads \"https://cdn.example.com/x.js\""),
+            "{}",
+            ran.err
+        );
+        assert!(ran.err.contains("onclick= runs script"), "{}", ran.err);
+        assert!(ran.err.contains("And 1 thing is worth a look:"), "{}", ran.err);
+
+        let checked: Value = serde_json::from_str(&keevoro(&["plugin", "check", &text(&root), "--json"]).out).unwrap();
+        assert_eq!(checked["kind"], "pack");
+        assert_eq!(checked["template"]["passes"], false);
+        assert_eq!(checked["template"]["refused"].as_array().unwrap().len(), 2);
+        assert_eq!(checked["template"]["refused"][0]["path"], "index.html");
+        assert!(checked["template"]["refused"][0]["line"].as_u64().is_some());
+        assert_eq!(checked["template"]["warnings"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            keevoro(&["plugin", "check", &text(&root), "--json"]).code,
+            Code::Refused
+        );
+    }
+
+    #[test]
+    fn a_pack_holding_what_a_template_may_not_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = plain(dir.path());
+        std::fs::write(root.join("setup.exe"), b"MZ").unwrap();
+        keevoro(&["plugin", "pack", &text(&root)]);
+        let ran = keevoro(&["plugin", "check", &text(&root)]);
+        assert_eq!(ran.code, Code::Refused);
+        assert!(
+            ran.err
+                .starts_with("This pack doesn't check: \"setup.exe\" can't be part of a template"),
+            "{}",
+            ran.err
+        );
     }
 
     #[test]

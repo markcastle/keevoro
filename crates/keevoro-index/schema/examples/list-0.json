@@ -1,0 +1,52 @@
+{
+  "contract": "template@1",
+  "part": 0,
+  "collections": [
+    {
+      "id": "holidays-spain-2009",
+      "title": "Spain 2009",
+      "within": ["Holidays"],
+      "photos": 2,
+      "videos": 1,
+      "from": "2009-07-12",
+      "to": "2009-07-19",
+      "cover": "9f2c4be1a07d33e8",
+      "part": 0
+    }
+  ],
+  "items": [
+    {
+      "id": "9f2c4be1a07d33e8",
+      "collection": "holidays-spain-2009",
+      "kind": "photo",
+      "name": "IMG_0048.jpg",
+      "w": 4032,
+      "h": 3024,
+      "taken": "2009-07-12T21:03:11",
+      "dateSource": "exif",
+      "blurhash": "LKO2?U%2Tw=w]~RBVZRi};RPxuwH",
+      "previews": ["thumb", "display"]
+    },
+    {
+      "id": "77aa000000000000",
+      "collection": "holidays-spain-2009",
+      "kind": "photo",
+      "name": "IMG_0049.jpg",
+      "taken": "2009-07",
+      "dateSource": "folder",
+      "previews": ["thumb", "display"]
+    },
+    {
+      "id": "41aa09cd7e5b2f10",
+      "collection": "holidays-spain-2009",
+      "kind": "video",
+      "name": "MVI_0050.MOV",
+      "w": 1920,
+      "h": 1080,
+      "taken": "2009-07-19T21:10:02",
+      "dateSource": "video",
+      "duration": 37.4,
+      "previews": ["poster", "video"]
+    }
+  ]
+}

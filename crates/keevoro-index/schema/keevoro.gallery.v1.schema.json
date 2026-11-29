@@ -1,0 +1,115 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Gallery",
+  "description": "`gallery.json`: what a template is told about the gallery it shows.",
+  "type": "object",
+  "properties": {
+    "contract": {
+      "description": "Always `template@1` for this version of the contract.",
+      "type": "string",
+      "const": "template@1"
+    },
+    "downloadOriginals": {
+      "description": "Whether visitors may download the original of each picture. When\nfalse, `paths.original` is not given and originals cannot be\nfetched.",
+      "type": "boolean"
+    },
+    "items": {
+      "description": "How many items the gallery shows, across every part.",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "parts": {
+      "description": "How many parts the list has. Always at least 1.",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "paths": {
+      "description": "Where everything is, relative to `gallery.json`.",
+      "$ref": "#/$defs/GalleryPaths"
+    },
+    "published": {
+      "description": "When it was published, UTC, such as `2026-11-29T10:00:00Z`.",
+      "type": "string"
+    },
+    "settings": {
+      "description": "Every setting the template's manifest declares, with the owner's\nchoice or the default: text and choices as text, switches as true\nor false.",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/SettingValue"
+      }
+    },
+    "title": {
+      "description": "The gallery's title, as its owner wrote it.",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "contract",
+    "title",
+    "settings",
+    "downloadOriginals",
+    "paths",
+    "parts",
+    "items",
+    "published"
+  ],
+  "$defs": {
+    "GalleryPaths": {
+      "description": "Where a template fetches each thing from. Each is relative to\n`gallery.json`, never a full web address, so everything comes from the\ngallery's own address. `{part}` is replaced by a part's number, `{id}`\nby an item's id, and `{name}` by its file name, percent-encoded.",
+      "type": "object",
+      "properties": {
+        "display": {
+          "description": "The picture for looking at, 2048 px on its long edge.",
+          "type": "string"
+        },
+        "list": {
+          "description": "Each part of the list, such as `list/{part}.json`.",
+          "type": "string"
+        },
+        "original": {
+          "description": "The original file, only when originals may be downloaded.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "poster": {
+          "description": "A still from a video, 2048 px on its long edge.",
+          "type": "string"
+        },
+        "thumb": {
+          "description": "The small picture for a grid, 400 px on its long edge.",
+          "type": "string"
+        },
+        "video": {
+          "description": "A video that plays in a browser: MP4, H.264 and AAC.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "list",
+        "thumb",
+        "display",
+        "poster",
+        "video"
+      ]
+    },
+    "SettingValue": {
+      "description": "A setting's value, as `gallery.json` gives it.",
+      "anyOf": [
+        {
+          "description": "A text setting, or the choice made from a list.",
+          "type": "string"
+        },
+        {
+          "description": "A switch.",
+          "type": "boolean"
+        }
+      ]
+    }
+  }
+}

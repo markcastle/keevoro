@@ -1,6 +1,6 @@
 [package]
 name = "keevoro-index"
-description = "Writes the index that describes a published library: the v2 format, its JSON Schema and the v1 gallery.json."
+description = "Writes the index that describes a published library: the v2 format, its JSON Schema, the v1 gallery.json, and the list a gallery template reads."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

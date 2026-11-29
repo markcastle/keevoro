@@ -323,6 +323,22 @@ fn the_checked_in_test_plugin_is_the_one_its_source_makes() {
     assert!(WASM.len() < 100_000, "the test plugin should stay small");
 }
 
+/// The Plain template that comes with Keevoro, opened as a pack and handed
+/// to a publisher as its template: what the gallery will do for real.
+#[test]
+fn a_publisher_reads_a_real_template_pack() {
+    let (_dir, plugin) = load(test_limits());
+    let plain = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/templates/plain");
+    let pack = Arc::new(keevoro_plugin::Pack::open(&plain).unwrap());
+    let world = World::new();
+    let mut services = world.services();
+    services.template = pack.clone();
+    plugin.publish(&job("publish"), &services).unwrap();
+    // The test plugin reads index.html and nothing else when it publishes.
+    let page = String::from_utf8(pack.read("index.html").unwrap()).unwrap();
+    assert!(page.starts_with("<!doctype html>"), "{page}");
+}
+
 #[test]
 fn a_plugin_publishes_with_two_requests_and_keevoro_attaches_the_key() {
     let (_dir, plugin) = load(test_limits());

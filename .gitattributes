@@ -1,0 +1,3 @@
+# A plugin's files are listed with their exact hashes (files.toml), so Git
+# must never change their line endings, on any computer.
+plugins/** -text

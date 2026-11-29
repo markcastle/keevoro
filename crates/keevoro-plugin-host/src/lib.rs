@@ -14,6 +14,8 @@
 //! - [`Services`] is what the app gives each call: the network, the
 //!   keychain, a little storage, the log, progress and a template, each a
 //!   trait, so this crate itself opens no connection and reads no key.
+//!   A [`keevoro_plugin::Pack`] is a [`Template`], so a checked template
+//!   pack can be handed to a publisher as it is.
 //!
 //! Nothing here is used by the app yet.
 
@@ -24,6 +26,7 @@ mod error;
 mod imports;
 mod job;
 mod limits;
+mod pack;
 mod sandbox;
 mod services;
 
