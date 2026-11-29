@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.67.0] - 2026-11-29
+
 ### Added
 
 - **Choose single pictures for a gallery.** On Share a gallery, a ticked collection now has **Choose pictures**, which opens its pictures with a tick on each, all ticked to start with: leave out the ones you'd rather not share, with Choose all, Choose none and a count as you go, then Done. The collection's row then says "18 of 20 pictures", and the Publish button and the summary follow. Pictures whose preview hasn't reached your bucket yet are shown, marked, and can't be ticked until a backup sends them. A collection chosen picture by picture doesn't gain a backup's new pictures by itself; tick every picture again to show all of it, new ones included. From the command line, `keevoro gallery pictures` lists a collection's pictures with their ids, and `keevoro gallery publish --pictures` takes them.
@@ -1086,7 +1090,8 @@ Posters and conversion use ffmpeg, which needs to be installed on the computer. 
 - **An index of every backup.** Each backup ends by writing one file that lists every album and photo, under a long random name that cannot be guessed, plus a `gallery.json` for the existing gallery site.
 - **Install in one line, update in one command.** A one-line installer for Windows, macOS and Linux, and `keevoro update` to move to the newest version. Every download is checked against the release's checksum before it is installed. Keevoro only contacts the internet for this when you ask it to.
 
-[Unreleased]: https://github.com/markcastle/keevoro/compare/v0.66.2...HEAD
+[Unreleased]: https://github.com/markcastle/keevoro/compare/v0.67.0...HEAD
+[0.67.0]: https://github.com/markcastle/keevoro/compare/v0.66.2...v0.67.0
 [0.66.2]: https://github.com/markcastle/keevoro/compare/v0.66.1...v0.66.2
 [0.66.1]: https://github.com/markcastle/keevoro/compare/v0.66.0...v0.66.1
 [0.66.0]: https://github.com/markcastle/keevoro/compare/v0.65.0...v0.66.0
