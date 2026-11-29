@@ -6,13 +6,34 @@
 // Nothing is asked until the person opens it. Then Keevoro itself (not
 // this window) fetches Stratus's prices for one size and one currency, and
 // they are shown here as a plain list, cheapest first, and kept nowhere.
-// Changing the size or the currency fetches them again. An option Keevoro
-// can back up to opens Keevoro's own form for it; prices stay Stratus's.
+// Changing the size, the currency, the kinds shown (everything,
+// subscriptions or object storage) or the big four alone fetches them
+// again. The last two are remembered on this computer (./compareView.ts),
+// and it opens on object storage, the kind Keevoro backs up to. An option
+// Keevoro can back up to opens Keevoro's own form for it; prices stay
+// Stratus's.
 
 import { useEffect, useRef, useState } from 'react'
 import type { Backend } from './backend'
-import { STRATUS_PAGE, currencyFor, fetchedSaid, gigabytesToAsk, kindLine, money, rowsOf, sizeSaid, sizeSteps } from './stratus'
-import type { Comparison, Currency, Row, SetUp } from './stratus'
+import { chooseBigFourOnly, chooseCompareKind, savedBigFourOnly, savedCompareKind } from './compareView'
+import { InfoTip } from './infoTip'
+import {
+  BIG_FOUR,
+  STORAGE_KINDS,
+  STRATUS_PAGE,
+  currencyFor,
+  fetchedSaid,
+  gigabytesToAsk,
+  kindLine,
+  money,
+  noneUsableSaid,
+  nothingSaid,
+  rowsOf,
+  sizeSaid,
+  sizeSteps,
+} from './stratus'
+import type { Comparison, Currency, Row, SetUp, StorageKind } from './stratus'
+import { Toggle } from './toggle'
 
 /** How long the prices may take before the sheet says it is fetching them. */
 const A_MOMENT_MS = 400
@@ -57,7 +78,9 @@ export function CompareStorage(props: {
   )
 }
 
-type Fetched = { state: 'waiting' } | { state: 'ready'; comparison: Comparison } | { state: 'failed'; why: string }
+/** An answer, with the kinds it was asked for, so what is said of it matches it. */
+type Answered = { comparison: Comparison; kind: StorageKind; bigFourOnly: boolean }
+type Fetched = { state: 'waiting' } | ({ state: 'ready' } & Answered) | { state: 'failed'; why: string }
 
 /**
  * The sheet itself. Without `onSetUp` (no backup has been started yet), an
@@ -75,10 +98,12 @@ export function CompareSheet(props: {
   const backup = keptBytes > 0 ? gigabytesToAsk(keptBytes) : null
   const [gigabytes, setGigabytes] = useState(backup ?? 1000)
   const [currency, setCurrency] = useState<Currency>(() => currencyFor(navigator.language))
+  const [kind, setKind] = useState<StorageKind>(savedCompareKind)
+  const [bigFourOnly, setBigFourOnly] = useState(savedBigFourOnly)
   const [attempt, setAttempt] = useState(0)
   const [fetched, setFetched] = useState<Fetched>({ state: 'waiting' })
   // The last prices shown, kept on screen, faded, while new ones come.
-  const [shown, setShown] = useState<Comparison | null>(null)
+  const [shown, setShown] = useState<Answered | null>(null)
   const [slow, setSlow] = useState(false)
   const sheet = useRef<HTMLDivElement>(null)
 
@@ -89,15 +114,32 @@ export function CompareSheet(props: {
     setSlow(false)
     change()
   }
+  const showKind = (chosen: StorageKind) => {
+    if (chosen === kind) return
+    chooseCompareKind(chosen)
+    askAgain(() => setKind(chosen))
+  }
+  const showBigFourOnly = (on: boolean) => {
+    chooseBigFourOnly(on)
+    askAgain(() => setBigFourOnly(on))
+  }
+  const showEverything = () => {
+    chooseCompareKind('everything')
+    chooseBigFourOnly(false)
+    askAgain(() => {
+      setKind('everything')
+      setBigFourOnly(false)
+    })
+  }
   useEffect(() => {
     let current = true
     const moment = window.setTimeout(() => current && setSlow(true), A_MOMENT_MS)
     api
-      .compareStorage(gigabytes, currency)
+      .compareStorage(gigabytes, currency, kind, bigFourOnly)
       .then((comparison) => {
         if (!current) return
-        setFetched({ state: 'ready', comparison })
-        setShown(comparison)
+        setFetched({ state: 'ready', comparison, kind, bigFourOnly })
+        setShown({ comparison, kind, bigFourOnly })
       })
       .catch((error) => current && setFetched({ state: 'failed', why: error instanceof Error ? error.message : String(error) }))
       .finally(() => window.clearTimeout(moment))
@@ -105,7 +147,7 @@ export function CompareSheet(props: {
       current = false
       window.clearTimeout(moment)
     }
-  }, [api, gigabytes, currency, attempt])
+  }, [api, gigabytes, currency, kind, bigFourOnly, attempt])
 
   // The latest way to close, so the sheet takes the focus once, as it
   // opens, and gives it back to what opened it as it closes.
@@ -130,8 +172,10 @@ export function CompareSheet(props: {
   }, [])
 
   const openInBrowser = (page: string) => api.openWebPage(page).catch(onProblem)
-  const comparison = fetched.state === 'ready' ? fetched.comparison : fetched.state === 'waiting' ? shown : null
+  const answered = fetched.state === 'ready' ? fetched : fetched.state === 'waiting' ? shown : null
+  const comparison = answered?.comparison ?? null
   const rows = comparison ? rowsOf(comparison) : []
+  const noneUsable = answered ? noneUsableSaid(rows, answered.kind) : null
   const forWhat = gigabytes === backup ? `For about ${sizeSaid(gigabytes)}, the size of this backup.` : `For ${sizeSaid(gigabytes)} of storage.`
   return (
     <div className="compare-sheet">
@@ -175,6 +219,20 @@ export function CompareSheet(props: {
                 ))}
               </select>
             </label>
+            <span className="compare-show">
+              <span id="compare-show">Show</span>
+              <span className="segmented" role="radiogroup" aria-labelledby="compare-show">
+                {STORAGE_KINDS.map((k) => (
+                  <button key={k.kind} type="button" role="radio" aria-checked={kind === k.kind} onClick={() => showKind(k.kind)}>
+                    {k.said}
+                  </button>
+                ))}
+              </span>
+            </span>
+            <span className="compare-big-four">
+              <Toggle on={bigFourOnly} label="Big four only" onChange={showBigFourOnly} />
+              <InfoTip about="the big four">Only {BIG_FOUR}, as Stratus counts the big four.</InfoTip>
+            </span>
           </div>
         </div>
         {!props.onSetUp && (
@@ -199,8 +257,18 @@ export function CompareSheet(props: {
               </div>
             </div>
           )}
-          {comparison && rows.length === 0 && fetched.state === 'ready' && (
-            <p className="quiet">Stratus has nothing that fits {sizeSaid(comparison.gigabytes)} just now.</p>
+          {fetched.state === 'ready' && rows.length === 0 && (
+            <div className="compare-empty">
+              <p>{nothingSaid(fetched.kind, fetched.bigFourOnly, fetched.comparison.gigabytes)}</p>
+              {(fetched.kind !== 'everything' || fetched.bigFourOnly) && (
+                <button className="button" onClick={showEverything}>
+                  Show everything
+                </button>
+              )}
+            </div>
+          )}
+          {noneUsable && (
+            <p className={fetched.state === 'waiting' ? 'compare-none-usable stale' : 'compare-none-usable'}>{noneUsable}</p>
           )}
           {comparison && rows.length > 0 && (
             <table className={fetched.state === 'waiting' ? 'compare-table stale' : 'compare-table'}>
@@ -224,7 +292,14 @@ export function CompareSheet(props: {
               </thead>
               <tbody>
                 {rows.map((row) => (
-                  <OptionRow key={row.option.id} row={row} currency={comparison.currency} onSetUp={props.onSetUp} onOpen={openInBrowser} />
+                  <OptionRow
+                    key={row.option.id}
+                    row={row}
+                    currency={comparison.currency}
+                    saidAbove={noneUsable !== null}
+                    onSetUp={props.onSetUp}
+                    onOpen={openInBrowser}
+                  />
                 ))}
               </tbody>
             </table>
@@ -247,8 +322,18 @@ export function CompareSheet(props: {
   )
 }
 
-/** One option: who and what, how much, and what Keevoro can do with it. */
-function OptionRow(props: { row: Row; currency: Currency; onSetUp?: (setUp: SetUp) => void; onOpen: (page: string) => void }) {
+/**
+ * One option: who and what, how much, and what Keevoro can do with it.
+ * `saidAbove` is true when the list already says, once, that Keevoro can
+ * back up to none of it, so the row does not say it again.
+ */
+function OptionRow(props: {
+  row: Row
+  currency: Currency
+  saidAbove: boolean
+  onSetUp?: (setUp: SetUp) => void
+  onOpen: (page: string) => void
+}) {
   const { row, currency, onSetUp, onOpen } = props
   const { option, setUp } = row
   return (
@@ -278,7 +363,7 @@ function OptionRow(props: { row: Row; currency: Currency; onSetUp?: (setUp: SetU
           <span className="quiet small">Keevoro can back up to this</span>
         ) : (
           <>
-            <span className="quiet small">Keevoro can’t back up to this</span>
+            {!props.saidAbove && <span className="quiet small">Keevoro can’t back up to this</span>}
             {option.url && (
               <button
                 className="link small"

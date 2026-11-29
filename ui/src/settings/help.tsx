@@ -139,7 +139,7 @@ export function CompareSection(props: {
         prices, cheapest first, for {size ? 'the size of this backup' : 'the size you choose'}.
       </Intro>
       <Group
-        footnote={`Keevoro fetches the prices from Stratus each time, and tells it only the size${size ? `, ${size},` : ''} and your currency. The prices are Stratus’, not Keevoro’s.`}
+        footnote={`Keevoro fetches the prices from Stratus each time, and tells it only three things: the size${size ? ` (${size})` : ''}, your currency, and which kinds of storage to show. The prices are Stratus’, not Keevoro’s.`}
       >
         <Row
           id="compare"

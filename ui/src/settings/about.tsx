@@ -60,7 +60,7 @@ export const LEAVES: { id: string; said: string }[] = [
   { id: 'updates', said: 'The only thing Keevoro contacts by itself is GitHub, to see whether there is a newer version.' },
   {
     id: 'prices',
-    said: 'If you choose to compare cloud storage providers, in Help or on the backup screen, it fetches prices from Stratus, a comparison of cloud storage prices on the internet, and tells it only the size and your currency.',
+    said: 'If you choose to compare cloud storage providers, in Help or on the backup screen, it fetches prices from Stratus, a comparison of cloud storage prices on the internet, and tells it only three things: the size, your currency, and which kinds of storage to show.',
   },
   {
     id: 'reports',

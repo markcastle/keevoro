@@ -3,9 +3,11 @@
 //!
 //! Stratus, made by Adam Sparshott, compares what cloud storage costs. When
 //! the person opens the comparison, Keevoro asks it for the options that
-//! fit a size, cheapest first (`GET /quote?need=240GB&currency=GBP`), and
-//! the window shows them. It is told the size and the currency and nothing
-//! else, with Keevoro's key in a header (see [`key`]). Prices are fetched
+//! fit a size, cheapest first (`GET /quote?need=240GB&currency=GBP`, with
+//! `kind=consumer` or `kind=object` and `providers=big4` when the person
+//! narrows it), and the window shows them. It is told the size, the
+//! currency and which kinds to show, and nothing else, with Keevoro's key
+//! in a header (see [`key`]). Prices are fetched
 //! afresh each time and kept only in memory: never in a file or the log,
 //! as a copied price goes stale and a wrong price is worse than none.
 //!
@@ -15,8 +17,13 @@
 //! What comes back is checked field by field: anything odd is left out.
 //!
 //! The address is Stratus's own, or the one in `KEEVORO_STRATUS_URL` when
-//! that is set, for tests, which never reach the real one. Only Stratus's
-//! own address is ever given the real key.
+//! that is set, for tests, which never reach the real one. Stratus moved
+//! to an address of its own in November 2026: while the move settles, when
+//! its new address cannot be reached at all (no connection, or no answer
+//! in time), its old one is asked once, and the person is told nothing
+//! different. An answer from the new address, even a refusal, is the
+//! answer. Only those two addresses are ever given the real key, and an
+//! address set for tests is asked alone, with a stand-in key.
 
 mod key;
 
@@ -27,7 +34,10 @@ use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
 /// Stratus's own address.
-const USUAL_ADDRESS: &str = "https://stratus-api.adam-sparshott.workers.dev/api/v1";
+const USUAL_ADDRESS: &str = "https://stratus-api.thesparkyworld.com/api/v1";
+/// Where Stratus was before it moved: asked only when [`USUAL_ADDRESS`]
+/// cannot be reached at all.
+const OLD_ADDRESS: &str = "https://stratus-api.adam-sparshott.workers.dev/api/v1";
 /// Set, the address asked instead: for tests.
 pub const ADDRESS_VARIABLE: &str = "KEEVORO_STRATUS_URL";
 /// What any other address is given in place of the key.
@@ -68,6 +78,31 @@ impl Currency {
     }
 }
 
+/// Which kinds of storage to compare.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum StorageKind {
+    /// Subscriptions and object storage alike.
+    #[default]
+    Everything,
+    /// Plans of a fixed size, paid for each month or year, such as iCloud+.
+    Subscriptions,
+    /// Storage rented by the amount kept, such as Backblaze B2, which is
+    /// what Keevoro backs up to.
+    ObjectStorage,
+}
+
+impl StorageKind {
+    /// Stratus's own word for it, or nothing for everything.
+    fn asked(self) -> Option<&'static str> {
+        match self {
+            Self::Everything => None,
+            Self::Subscriptions => Some("consumer"),
+            Self::ObjectStorage => Some("object"),
+        }
+    }
+}
+
 /// `storage.compare`
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -77,6 +112,14 @@ pub struct CompareRequest {
     pub gigabytes: u64,
     /// The currency to show prices in: GBP, USD or EUR.
     pub currency: Currency,
+    /// Which kinds of storage: `everything` (the usual), `subscriptions`
+    /// or `objectStorage`.
+    #[serde(default)]
+    pub kind: StorageKind,
+    /// True for only Apple, Google, Amazon and Microsoft, as Stratus counts
+    /// the big four.
+    #[serde(default)]
+    pub big_four_only: bool,
 }
 
 /// The options that fit, cheapest first, as Stratus gave them.
@@ -242,10 +285,12 @@ fn read_answer(text: &str, request: &CompareRequest) -> Option<Comparison> {
     })
 }
 
-/// The key to send to `base`: Keevoro's own only to Stratus itself, and a
-/// stand-in to anywhere else, such as a test's.
+/// The key to send to `base`: Keevoro's own only to Stratus itself, at
+/// its address or its old one, and a stand-in to anywhere else, such as a
+/// test's.
 fn key_for(base: &str) -> String {
-    if base.trim().trim_end_matches('/') == USUAL_ADDRESS {
+    let base = base.trim().trim_end_matches('/');
+    if base == USUAL_ADDRESS || base == OLD_ADDRESS {
         key::stratus_key()
     } else {
         STAND_IN_KEY.to_string()
@@ -293,10 +338,18 @@ fn fetch(base: &str, request: &CompareRequest, wait: Duration) -> std::result::R
         .tls_config(tls)
         .build()
         .into();
-    let response = agent
+    let mut asking = agent
         .get(format!("{base}/quote"))
         .query("need", format!("{}GB", request.gigabytes))
-        .query("currency", request.currency.code())
+        .query("currency", request.currency.code());
+    // Only Stratus's own fixed words are ever sent for these.
+    if let Some(kind) = request.kind.asked() {
+        asking = asking.query("kind", kind);
+    }
+    if request.big_four_only {
+        asking = asking.query("providers", "big4");
+    }
+    let response = asking
         .header("X-API-Key", key_for(base))
         .header("Accept", "application/json")
         .header("User-Agent", concat!("Keevoro/", env!("CARGO_PKG_VERSION")))
@@ -343,23 +396,51 @@ fn fetch(base: &str, request: &CompareRequest, wait: Duration) -> std::result::R
     )
 }
 
+/// Asks Stratus at each of `bases` in turn, moving on to the next only
+/// when one could not be reached at all. Any answer, even a refusal, is
+/// the answer. Gives back the comparison and which address gave it.
+fn fetch_first_reached(
+    bases: &[String],
+    request: &CompareRequest,
+    wait: Duration,
+) -> std::result::Result<(Comparison, usize), (Error, String)> {
+    let mut last = (
+        Error::unreachable(COULD_NOT.to_string()),
+        "no address to ask".to_string(),
+    );
+    for (at, base) in bases.iter().enumerate() {
+        match fetch(base, request, wait) {
+            Ok(comparison) => return Ok((comparison, at)),
+            Err((error, logged)) if error.kind == crate::error::Kind::Unreachable => last = (error, logged),
+            Err(problem) => return Err(problem),
+        }
+    }
+    Err(last)
+}
+
 impl Keevoro {
-    /// Where Stratus is: the address set for tests, or its own.
-    fn stratus_address(&self) -> String {
-        self.environment_variable(ADDRESS_VARIABLE)
+    /// Where Stratus is, in the order to ask: the address set for tests
+    /// alone, or its own and then its old one.
+    fn stratus_addresses(&self) -> Vec<String> {
+        match self
+            .environment_variable(ADDRESS_VARIABLE)
             .map(|a| a.trim().to_string())
             .filter(|a| !a.is_empty())
-            .unwrap_or_else(|| USUAL_ADDRESS.to_string())
+        {
+            Some(test) => vec![test],
+            None => vec![USUAL_ADDRESS.to_string(), OLD_ADDRESS.to_string()],
+        }
     }
 
     /// `storage.compare`: the options that fit a size, cheapest first, as
     /// Stratus prices them now. Nothing is kept.
     pub fn compare_storage(&self, request: &CompareRequest) -> Result<Comparison> {
         let asked = format!("{} GB in {}", request.gigabytes, request.currency.code());
-        match fetch(&self.stratus_address(), request, WAIT) {
-            Ok(comparison) => {
+        match fetch_first_reached(&self.stratus_addresses(), request, WAIT) {
+            Ok((comparison, at)) => {
+                let old = if at > 0 { ", at its old address" } else { "" };
                 self.log()
-                    .say(&format!("Fetched cloud storage prices from Stratus for {asked}"));
+                    .say(&format!("Fetched cloud storage prices from Stratus for {asked}{old}"));
                 Ok(comparison)
             }
             Err((error, logged)) => {

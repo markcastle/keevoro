@@ -1,5 +1,5 @@
 use super::*;
-use crate::error::Kind;
+use crate::error::Kind as ErrorKind;
 use crate::{call, Op};
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};
@@ -74,7 +74,12 @@ fn nowhere() -> String {
 }
 
 fn asked(gigabytes: u64, currency: Currency) -> CompareRequest {
-    CompareRequest { gigabytes, currency }
+    CompareRequest {
+        gigabytes,
+        currency,
+        kind: StorageKind::Everything,
+        big_four_only: false,
+    }
 }
 
 fn keevoro_asking(dir: &Path, address: &str) -> Keevoro {
@@ -117,13 +122,111 @@ fn it_asks_only_for_the_size_and_the_currency_with_the_key_in_its_header() {
 }
 
 #[test]
+fn the_kind_and_the_big_four_are_asked_only_as_stratus_words_them() {
+    for (kind, big_four_only, query) in [
+        (StorageKind::Everything, false, "need=240GB&currency=GBP"),
+        (
+            StorageKind::Subscriptions,
+            false,
+            "need=240GB&currency=GBP&kind=consumer",
+        ),
+        (StorageKind::ObjectStorage, false, "need=240GB&currency=GBP&kind=object"),
+        (StorageKind::Everything, true, "need=240GB&currency=GBP&providers=big4"),
+        (
+            StorageKind::ObjectStorage,
+            true,
+            "need=240GB&currency=GBP&kind=object&providers=big4",
+        ),
+    ] {
+        let (address, heard) = stand_in(vec![(200, Some(ANSWER.to_string()))]);
+        let request = CompareRequest {
+            kind,
+            big_four_only,
+            ..asked(240, Currency::Gbp)
+        };
+        fetch(&address, &request, WAIT).unwrap();
+        assert_eq!(
+            heard.lock().unwrap()[0].0,
+            format!("GET /api/v1/quote?{query} HTTP/1.1")
+        );
+    }
+}
+
+#[test]
+fn the_new_address_is_asked_and_the_old_one_only_when_it_cannot_be_reached() {
+    let dir = tempfile::tempdir().unwrap();
+    let usual = crate::keevoro::tests::keevoro(dir.path());
+    assert_eq!(usual.stratus_addresses(), [USUAL_ADDRESS, OLD_ADDRESS]);
+    assert!(USUAL_ADDRESS.starts_with("https://stratus-api.thesparkyworld.com/"));
+    // An address set for tests is asked alone: never Stratus's own after it.
+    let test = keevoro_asking(dir.path(), " http://127.0.0.1:9/api/v1 ");
+    assert_eq!(test.stratus_addresses(), ["http://127.0.0.1:9/api/v1"]);
+}
+
+#[test]
+fn an_address_that_cannot_be_reached_at_all_is_followed_by_the_next() {
+    let request = asked(240, Currency::Gbp);
+    // No connection at all: the next is asked, and its answer is the answer.
+    let (next, heard) = stand_in(vec![(200, Some(ANSWER.to_string()))]);
+    let (got, used) = fetch_first_reached(&[nowhere(), next], &request, WAIT).unwrap();
+    assert_eq!((got.options.len(), used), (8, 1));
+    assert_eq!(heard.lock().unwrap().len(), 1);
+    // No answer in time: the same.
+    let (slow, _) = stand_in(vec![(200, None)]);
+    let (next, heard) = stand_in(vec![(200, Some(ANSWER.to_string()))]);
+    let (_, used) = fetch_first_reached(&[slow, next], &request, Duration::from_millis(300)).unwrap();
+    assert_eq!(used, 1);
+    assert_eq!(heard.lock().unwrap().len(), 1);
+    // The first that answers is used, and the next is never asked.
+    let (first, _) = stand_in(vec![(200, Some(ANSWER.to_string()))]);
+    let (next, heard) = stand_in(vec![(200, Some(ANSWER.to_string()))]);
+    let (_, used) = fetch_first_reached(&[first, next], &request, WAIT).unwrap();
+    assert_eq!(used, 0);
+    assert!(heard.lock().unwrap().is_empty(), "the next was asked");
+    // Neither reached: said as not reaching Stratus.
+    let (error, _) = fetch_first_reached(&[nowhere(), nowhere()], &request, WAIT).unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Unreachable);
+    assert!(error.message.starts_with(COULD_NOT), "{}", error.message);
+}
+
+#[test]
+fn an_answer_even_a_refusal_is_never_followed_by_asking_elsewhere() {
+    let request = asked(240, Currency::Gbp);
+    for (status, body, says) in [
+        (401, "{}".to_string(), "Stratus turned Keevoro's request away"),
+        (403, "{}".to_string(), "Stratus turned Keevoro's request away"),
+        (404, "{}".to_string(), "didn't understand what Keevoro asked"),
+        (429, "{}".to_string(), "Stratus is busy"),
+        (503, "<html>Down</html>".to_string(), "Stratus had a problem of its own"),
+        (200, "<html>Not JSON</html>".to_string(), "didn't understand its answer"),
+    ] {
+        let (first, _) = stand_in(vec![(status, Some(body))]);
+        let (next, heard) = stand_in(vec![(200, Some(ANSWER.to_string()))]);
+        let (error, _) = fetch_first_reached(&[first, next], &request, WAIT).unwrap_err();
+        assert!(error.message.contains(says), "{status}: {}", error.message);
+        assert!(heard.lock().unwrap().is_empty(), "{status}: the next was asked");
+    }
+    // Nor is a size that is refused before anything is asked.
+    let (next, heard) = stand_in(vec![(200, Some(ANSWER.to_string()))]);
+    let (error, _) = fetch_first_reached(&[nowhere(), next], &asked(0, Currency::Gbp), WAIT).unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Refused);
+    assert!(heard.lock().unwrap().is_empty());
+}
+
+#[test]
 fn the_real_key_goes_only_to_stratus_itself() {
     let key = key::stratus_key();
     // Shaped like Stratus's keys, without saying it.
     assert!(key.len() >= 32 && key.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'));
     assert_eq!(key_for(USUAL_ADDRESS), key);
     assert_eq!(key_for(&format!("{USUAL_ADDRESS}/")), key);
+    // And to its old address, while the move settles.
+    assert_eq!(key_for(OLD_ADDRESS), key);
     for elsewhere in [
+        "http://stratus-api.thesparkyworld.com/api/v1",
+        "https://stratus-api.thesparkyworld.com.example.com/api/v1",
+        "https://stratus-api.thesparkyworld.com:8443/api/v1",
+        "https://thesparkyworld.com/api/v1",
         "http://127.0.0.1:9/api/v1",
         "http://stratus-api.adam-sparshott.workers.dev/api/v1",
         "https://stratus-api.adam-sparshott.workers.dev.example.com/api/v1",
@@ -272,7 +375,7 @@ fn not_reaching_stratus_or_a_poor_answer_is_said_in_plain_words() {
     };
     // Nothing there at all.
     let (error, _) = fetch(&nowhere(), &asked(240, Currency::Gbp), WAIT).unwrap_err();
-    assert_eq!(error.kind, Kind::Unreachable);
+    assert_eq!(error.kind, ErrorKind::Unreachable);
     plain(&error);
     assert!(
         error
@@ -286,7 +389,7 @@ fn not_reaching_stratus_or_a_poor_answer_is_said_in_plain_words() {
     let started = std::time::Instant::now();
     let (error, logged) = fetch(&address, &asked(240, Currency::Gbp), Duration::from_millis(300)).unwrap_err();
     assert!(started.elapsed() < Duration::from_secs(4));
-    assert_eq!(error.kind, Kind::Unreachable);
+    assert_eq!(error.kind, ErrorKind::Unreachable);
     plain(&error);
     assert!(
         error.message.contains("Stratus took too long to answer"),
@@ -310,7 +413,7 @@ fn not_reaching_stratus_or_a_poor_answer_is_said_in_plain_words() {
         let (error, _) = fetch(&address, &asked(240, Currency::Gbp), WAIT).unwrap_err();
         plain(&error);
         assert!(error.message.contains(says), "{status}: {}", error.message);
-        assert_ne!(error.kind, Kind::NotUnderstood, "{status}");
+        assert_ne!(error.kind, ErrorKind::NotUnderstood, "{status}");
     }
 }
 
@@ -351,7 +454,7 @@ fn prices_are_never_written_down_and_the_key_is_never_logged_or_printed() {
 #[test]
 fn the_operation_is_reached_by_name_and_checks_what_it_is_asked() {
     let dir = tempfile::tempdir().unwrap();
-    let (address, heard) = stand_in(vec![(200, Some(ANSWER.to_string()))]);
+    let (address, heard) = stand_in(vec![(200, Some(ANSWER.to_string())), (200, Some(ANSWER.to_string()))]);
     let keevoro = keevoro_asking(dir.path(), &address);
     let got = call(
         &keevoro,
@@ -360,20 +463,37 @@ fn the_operation_is_reached_by_name_and_checks_what_it_is_asked() {
         json!({ "gigabytes": 2000, "currency": "EUR" }),
     )
     .unwrap();
+    // Left out, the kind is everything and the big four are not asked for.
     assert_eq!(got["options"][0]["provider"], "aws-s3");
     assert_eq!(got["gigabytes"], 2000);
     assert_eq!(
         heard.lock().unwrap()[0].0,
         "GET /api/v1/quote?need=2000GB&currency=EUR HTTP/1.1"
     );
+    call(
+        &keevoro,
+        Op::StorageCompare,
+        None,
+        json!({ "gigabytes": 240, "currency": "GBP", "kind": "subscriptions", "bigFourOnly": true }),
+    )
+    .unwrap();
+    assert_eq!(
+        heard.lock().unwrap()[1].0,
+        "GET /api/v1/quote?need=240GB&currency=GBP&kind=consumer&providers=big4 HTTP/1.1"
+    );
     for wrong in [
         json!({ "gigabytes": 240, "currency": "JPY" }),
         json!({ "gigabytes": 240 }),
         json!({ "gigabytes": -1, "currency": "GBP" }),
         json!({ "gigabytes": 240, "currency": "GBP", "email": "you@example.com" }),
+        json!({ "gigabytes": 240, "currency": "GBP", "kind": "consumer" }),
+        json!({ "gigabytes": 240, "currency": "GBP", "kind": "cheap" }),
+        json!({ "gigabytes": 240, "currency": "GBP", "kind": "object&providers=all" }),
+        json!({ "gigabytes": 240, "currency": "GBP", "bigFourOnly": "yes" }),
+        json!({ "gigabytes": 240, "currency": "GBP", "providers": "big4" }),
     ] {
         let e = call(&keevoro, Op::StorageCompare, None, wrong.clone()).unwrap_err();
-        assert_eq!(e.kind, Kind::NotUnderstood, "{wrong}");
+        assert_eq!(e.kind, ErrorKind::NotUnderstood, "{wrong}");
     }
     for size in [0, 2_000_000] {
         let e = call(
@@ -383,12 +503,12 @@ fn the_operation_is_reached_by_name_and_checks_what_it_is_asked() {
             json!({ "gigabytes": size, "currency": "GBP" }),
         )
         .unwrap_err();
-        assert_eq!(e.kind, Kind::Refused, "{size}");
+        assert_eq!(e.kind, ErrorKind::Refused, "{size}");
         assert_eq!(e.message, "Choose a size from 1 GB to 1,000,000 GB to compare.");
     }
     assert_eq!(
         heard.lock().unwrap().len(),
-        1,
+        2,
         "nothing is asked for a request that is refused"
     );
 }
@@ -398,11 +518,13 @@ fn the_operation_is_reached_by_name_and_checks_what_it_is_asked() {
 #[test]
 #[ignore = "reaches the real Stratus over the internet"]
 fn the_real_stratus_answers_with_prices() {
-    let got = fetch(USUAL_ADDRESS, &asked(240, Currency::Gbp), WAIT)
-        .map_err(|(e, logged)| format!("{e}: {logged}"))
-        .unwrap();
-    assert!(got.options.len() > 5);
-    assert!(got.options.windows(2).all(|w| w[0].monthly <= w[1].monthly));
-    assert!(got.options.iter().any(|o| o.provider == "cloudflare-r2"));
-    assert!(got.fetched_at.is_some());
+    for base in [USUAL_ADDRESS, OLD_ADDRESS] {
+        let got = fetch(base, &asked(240, Currency::Gbp), WAIT)
+            .map_err(|(e, logged)| format!("{base}: {e}: {logged}"))
+            .unwrap();
+        assert!(got.options.len() > 5, "{base}");
+        assert!(got.options.windows(2).all(|w| w[0].monthly <= w[1].monthly));
+        assert!(got.options.iter().any(|o| o.provider == "cloudflare-r2"), "{base}");
+        assert!(got.fetched_at.is_some(), "{base}");
+    }
 }

@@ -1593,6 +1593,18 @@ mod tests {
         let config = include_str!("../tauri.conf.json");
         assert!(!config.contains("frame-src"), "the window shows no page from elsewhere");
         assert!(!config.contains("stratus"), "the window never asks Stratus anything");
+        // Nor at its address, or its old one, by any name.
+        for host in ["thesparkyworld", "stratus-api"] {
+            assert!(!config.contains(host), "the window's rules allow {host}");
+            for (name, source) in [
+                ("backend.ts", include_str!("../../ui/src/backend.ts")),
+                ("demo.ts", include_str!("../../ui/src/demo.ts")),
+                ("compare.tsx", include_str!("../../ui/src/compare.tsx")),
+                ("stratus.ts", include_str!("../../ui/src/stratus.ts")),
+            ] {
+                assert!(!source.contains(host), "{name} names Stratus's address");
+            }
+        }
     }
 
     #[test]

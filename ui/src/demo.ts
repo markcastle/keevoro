@@ -2123,18 +2123,18 @@ export function demoBackend(): Backend {
     // Made-up prices, after a moment. A test sees what was asked, and can
     // have Stratus unreachable (`keevoroStratusOffline`) or slow
     // (`keevoroStratusSlow`, in milliseconds).
-    compareStorage: async (gigabytes, currency) => {
+    compareStorage: async (gigabytes, currency, kind, bigFourOnly) => {
       const stratus = window as unknown as {
-        keevoroStratusAsked?: { gigabytes: number; currency: string }[]
+        keevoroStratusAsked?: { gigabytes: number; currency: string; kind: string; bigFourOnly: boolean }[]
         keevoroStratusOffline?: boolean
         keevoroStratusSlow?: number
       }
-      stratus.keevoroStratusAsked = [...(stratus.keevoroStratusAsked ?? []), { gigabytes, currency }]
+      stratus.keevoroStratusAsked = [...(stratus.keevoroStratusAsked ?? []), { gigabytes, currency, kind, bigFourOnly }]
       await later(stratus.keevoroStratusSlow ?? 120 * pace)
       if (stratus.keevoroStratusOffline) {
         throw new Error("Couldn't fetch the prices from Stratus just now. This computer's network would not let Keevoro connect to Stratus.")
       }
-      return demoComparison(gigabytes, currency)
+      return demoComparison(gigabytes, currency, new Date(), kind, bigFourOnly)
     },
     async keepCollection(key, keep) {
       otherRowsIn(key).forEach((row) => (row.kept = keep))
