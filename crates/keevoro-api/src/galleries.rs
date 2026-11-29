@@ -1214,6 +1214,48 @@ mod tests {
     }
 
     #[test]
+    fn a_token_cloudflare_refuses_is_said_to_be_about_the_token() {
+        let _turn = one_at_a_time();
+        let dir = tempfile::tempdir().unwrap();
+        let (keevoro, named, cloud) = backed_up_to_r2(dir.path());
+        keevoro
+            .save_gallery_key(&SaveGalleryKeyRequest {
+                token: Some(MADE_UP_TOKEN.into()),
+                forget: None,
+            })
+            .unwrap();
+        let body = json!({ "success": false, "errors": [{ "code": 10000, "message": "Authentication error" }] });
+        cloud.cloud().forced = Some(("/workers/subdomain".into(), 403, body));
+        let look = keevoro.gallery_look(&named).unwrap();
+        let job = keevoro
+            .publish_gallery(
+                &named,
+                PublishGalleryRequest {
+                    chosen: Some(vec![ChosenCollection {
+                        collection: look.collections[0].id.clone(),
+                        pictures: None,
+                    }]),
+                    ..PublishGalleryRequest::default()
+                },
+                None,
+            )
+            .unwrap();
+        let last = last_word(&keevoro, job.id);
+        assert_eq!(last.problem_kind.as_deref(), Some("refused"), "{last:?}");
+        assert_eq!(
+            last.problem_about.as_deref(),
+            Some("token"),
+            "so the screen opens the token's box"
+        );
+        assert_eq!(
+            serde_json::to_value(&last).unwrap()["problemAbout"],
+            json!("token"),
+            "as the window reads it"
+        );
+        assert!(last.problem.unwrap().contains("refused your API token"));
+    }
+
+    #[test]
     fn what_cloudflare_refuses_ends_the_job_plainly_and_keeps_the_choices() {
         let _turn = one_at_a_time();
         let dir = tempfile::tempdir().unwrap();
@@ -1242,6 +1284,7 @@ mod tests {
         let last = last_word(&keevoro, job.id);
         assert!(last.finished && last.address.is_none());
         assert_eq!(last.problem_kind.as_deref(), Some("unreachable"), "{last:?}");
+        assert_eq!(last.problem_about, None, "nothing for the person to give again");
         assert!(last.problem.unwrap().contains("Cloudflare couldn't be reached"));
         let kept = keevoro.gallery_look(&named).unwrap().published.unwrap();
         assert!(!kept.live);

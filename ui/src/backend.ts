@@ -737,6 +737,8 @@ export type GalleryEvent = {
   problem?: string
   /** With `problem`: `refused`, `unreachable` or `failed`. */
   problemKind?: string
+  /** With `problem`: `token` when Cloudflare refused the API token itself, so its box opens. */
+  problemAbout?: string
 }
 
 /** `gallery.status` */

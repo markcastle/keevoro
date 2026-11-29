@@ -93,9 +93,11 @@ impl Keevoro {
         steps.say(0, 7, "Getting the Cloudflare gallery ready");
         spawn(&self.context(), &job, move |ctx, job, ending| {
             let mut record = prepared.record;
-            let outcome = crate::plugins::cloudflare_gallery(&data, Some(&ctx.log)).and_then(|plugin| {
-                crate::gallery::publish(&plugin, prepared.template.clone(), &prepared.gallery, &world)
-            });
+            let outcome = crate::plugins::cloudflare_gallery(&data, Some(&ctx.log))
+                .map_err(crate::gallery::NotPublished::from)
+                .and_then(|plugin| {
+                    crate::gallery::publish_or_why(&plugin, prepared.template.clone(), &prepared.gallery, &world)
+                });
             let stopped = job.stopped();
             let shown = prepared.gallery.site.shown();
             let last = match outcome {
@@ -119,7 +121,7 @@ impl Keevoro {
                         ..GalleryEvent::default()
                     }
                 }
-                Err(e) => {
+                Err(crate::gallery::NotPublished { error: e, about }) => {
                     ctx.log.say(&format!(
                         "Didn't publish the gallery of \"{}\": {}",
                         backup.name, e.message
@@ -135,6 +137,7 @@ impl Keevoro {
                         problem_kind: serde_json::to_value(e.kind)
                             .ok()
                             .and_then(|v| v.as_str().map(str::to_string)),
+                        problem_about: about.map(str::to_string),
                         ..GalleryEvent::default()
                     }
                 }

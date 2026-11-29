@@ -197,11 +197,53 @@ fn failed(e: keevoro_plugin_host::Error) -> crate::Error {
     }
 }
 
-/// Publishes the gallery, or updates it, and gives its address.
-pub fn publish(plugin: &Plugin, template: Arc<Pack>, gallery: &Gallery, world: &World) -> crate::Result<String> {
+/// What the plugin's failure was about, when it says: `"token"` when the
+/// service refused the person's key itself, so a screen can open the place
+/// to give another rather than only saying so.
+fn about(e: &keevoro_plugin_host::Error) -> Option<&'static str> {
+    use keevoro_plugin_host::{Error as E, FailureKind as F};
+    matches!(
+        e,
+        E::Failed {
+            kind: F::KeyRefused,
+            ..
+        }
+    )
+    .then_some("token")
+}
+
+/// Why a publish did not work, and what it was about when that is known.
+#[derive(Debug)]
+pub struct NotPublished {
+    pub error: crate::Error,
+    /// `"token"`: the service refused the key the person gave.
+    pub about: Option<&'static str>,
+}
+
+impl From<crate::Error> for NotPublished {
+    fn from(error: crate::Error) -> Self {
+        Self { error, about: None }
+    }
+}
+
+/// Publishes the gallery, or updates it, and gives its address, or why not.
+pub fn publish_or_why(
+    plugin: &Plugin,
+    template: Arc<Pack>,
+    gallery: &Gallery,
+    world: &World,
+) -> std::result::Result<String, NotPublished> {
     plugin
         .publish(&gallery.job, &world.services(template, gallery))
-        .map_err(failed)
+        .map_err(|e| NotPublished {
+            about: about(&e),
+            error: failed(e),
+        })
+}
+
+/// Publishes the gallery, or updates it, and gives its address.
+pub fn publish(plugin: &Plugin, template: Arc<Pack>, gallery: &Gallery, world: &World) -> crate::Result<String> {
+    publish_or_why(plugin, template, gallery, world).map_err(|n| n.error)
 }
 
 /// Takes the gallery down. The backup is never touched.
