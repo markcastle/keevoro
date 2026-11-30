@@ -1322,6 +1322,8 @@ export type MapView = {
   refresh?: 'byItself' | 'askFirst'
   /** A source in it has been looked through since it was mapped. */
   searchedSince?: boolean
+  /** For a cloud source, what listing it again costs, in one sentence, said before Map again. */
+  listingCost?: string
 }
 
 /** How closing, minimising and starting with the computer are set (Settings, Backing up by itself). */
@@ -1567,9 +1569,11 @@ export interface Backend {
   lookAgain(source?: number, differentDrive?: OtherDrive): Promise<void>
   /**
    * Finds which folders in a drive hold photos and videos, by reading
-   * folder listings only. Quick, and no file is opened.
+   * folder listings only. Quick, and no file is opened. A cloud source is
+   * listed instead, for its map and look inside, and only with
+   * `costAgreed`: the person has agreed to the requests it costs.
    */
-  surveyPlace(path: string): Promise<Survey>
+  surveyPlace(path: string, costAgreed?: boolean): Promise<Survey>
   /** Asks a running survey to stop; it answers with what it has so far. */
   stopSurvey(): Promise<void>
   onSurvey(listener: (event: SurveyProgress) => void): () => void
@@ -1835,7 +1839,7 @@ async function tauriBackend(): Promise<Backend> {
     away: () => invoke('away'),
     setSourceOnArrival: (source, on) => invoke('source_on_arrival', { source, on }),
     awaySeen: () => invoke('away_seen'),
-    surveyPlace: (path) => invoke('survey_place', { path }),
+    surveyPlace: (path, costAgreed) => invoke('survey_place', { path, costAgreed: costAgreed ?? false }),
     stopSurvey: () => invoke('stop_survey'),
     onSurvey: (listener) => subscribe('survey', listener),
     logTail: () => invoke('log_tail'),

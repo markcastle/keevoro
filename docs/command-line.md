@@ -324,6 +324,25 @@ The exit code says what happened, without reading the words:
 
 When more than one thing happened, the most serious decides: 2, then 5, then 1, then 6, then 7.
 
+**Where the space goes, and looking inside it.** A cloud source has no folders on this computer to walk, so its map and its look inside come from a list of what is in it: each object's name, size and date, with `/` in a name making folders, as any bucket browser shows them, and the folder you chose when you added it at the top. Nothing is downloaded. Making the list takes about one request for every 1,000 files, which the storage may charge for, so Keevoro says how many first and lists it only when you add `--yes`:
+
+```sh
+keevoro survey "s3://old-family-backup/Photos" --backup "Family photos"
+```
+
+```text
+Listing it takes about 49 requests to Amazon S3 for at least 48,210 files, one for each 1,000, and Amazon S3 may charge for them. Add --yes to go ahead.
+```
+
+```sh
+keevoro survey "s3://old-family-backup/Photos" --backup "Family photos" --yes
+keevoro map "s3://old-family-backup/Photos" --backup "Family photos"
+keevoro folders "s3://old-family-backup/Photos" --backup "Family photos"
+keevoro files "s3://old-family-backup/Photos/2019" --backup "Family photos"
+```
+
+The list is remembered as a map is, so `map`, `folders` and `files` answer from it without asking the storage again; survey again with `--yes` for a fresh one. A listing that is stopped or fails part-way keeps nothing, and a list made before stays as it was, so part of a bucket is never shown as if it were all of it. `files` gives no video lengths, and `picture --file` cannot show a file in cloud storage: both would mean downloading it. `keevoro forget-maps` forgets these lists too.
+
 ### For a system scheduler
 
 `keevoro run --unattended` backs up the way a schedule does, for those who would rather use their computer's own scheduler (Task Scheduler on Windows, launchd on a Mac, a systemd timer or cron on Linux). Keevoro itself never writes anything into the system's scheduler. Each time it:
@@ -386,7 +405,7 @@ The words each command shows in `keevoro --help` come from the same list the app
 | Command | What it does |
 | --- | --- |
 | `keevoro places` | The drives plugged into this computer, and the folders OneDrive, Dropbox, Google Drive and iCloud Drive keep on it. |
-| `keevoro survey PLACE` | Finds the folders in a drive or folder that hold photos and videos, reading listings only. |
+| `keevoro survey PLACE [--yes]` | Finds the folders in a drive or folder that hold photos and videos, reading listings only. Given a cloud source, lists it for `map`, `folders` and `files` instead, only with `--yes`, as listing costs requests. |
 | `keevoro folders PLACE` | The folders inside a surveyed place that hold photos or videos, with how many each holds. |
 | `keevoro files FOLDER [--from N] [--count N] [--sort name\|newest\|oldest] [--photos\|--videos\|--others]` | The photos and videos (and other files carried along) directly in one folder, a page at a time, by name or by the file's date, with each video's length. Nothing is added. |
 | `keevoro map PLACE [--folder FOLDER] [--depth N] [--kinds]` | Where the space goes in a surveyed place: every folder and the biggest files, photos or not, by size, or with `--kinds` by ending. Nothing is opened or changed. |

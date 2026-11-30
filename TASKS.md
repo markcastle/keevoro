@@ -604,7 +604,7 @@ Cloud drives as sources
 - [ ] Prove on real computers which synced folders are found: OneDrive personal and work, Dropbox personal and business, Google Drive streamed (its own drive) and mirrored, iCloud for Windows; on a Mac, each service under ~/Library/CloudStorage and iCloud Drive
 - [x] A bucket as a source: read from Amazon S3, Cloudflare R2 and compatible storage, so a backup can be moved to a cheaper cloud or two merged, with what reading it out costs said first
 - [ ] Previews of a bucket's photos and videos, made from the copy at a folder destination after the originals pass, and dates read from the start of each photo by ranged reads, with their cost said (C2.4)
-- [ ] The map of where the space goes for a bucket, from its listing (C2.5)
+- [x] The map of where the space goes for a bucket, and a look inside it as a list, from its listing, with what listing costs said first and the list remembered (C2.5)
 - [ ] Let a person name a bucket an AI agent may read, so an agent can look through a bucket source and back up from it (C2.5)
 - [ ] Copy from one bucket to another within one provider without bringing the files through this computer, only where both report the same full-object checksum: the owner decides, as it relaxes "every copy is proved with BLAKE3" (C2.5)
 - [ ] Restore files from Amazon's archive storage before backing them up, with the cost and the wait said first

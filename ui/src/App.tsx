@@ -1236,9 +1236,10 @@ function FindScreen(props: {
   // A folder being looked inside: one the survey suggested, a source, or
   // one picked to look inside first. The survey stays as it was
   // underneath, to come back to. `again` when it is a source already.
-  const [inside, setInside] = useState<{ place: string; name?: string; again?: boolean } | null>(null)
+  // `cost` is what listing a cloud source costs, said before it is listed.
+  const [inside, setInside] = useState<{ place: string; name?: string; again?: boolean; cost?: string } | null>(null)
   // Where the space goes in a place, under a look inside opened from it.
-  const [space, setSpace] = useState<{ place: string; name?: string; at?: string } | null>(null)
+  const [space, setSpace] = useState<{ place: string; name?: string; at?: string; cost?: string } | null>(null)
   const { homeAsked } = props
   useEffect(() => {
     if (homeAsked === 0) return
@@ -1342,15 +1343,15 @@ function FindScreen(props: {
       .catch(onProblem)
   }
   // Opens the look inside a folder, noting where the page was to come back to.
-  const lookInside = (place: string, source?: { name: string }) => {
+  const lookInside = (place: string, source?: { name: string; cost?: string }) => {
     surveyScroll.current = scroller()?.scrollTop ?? 0
-    setInside({ place, name: source?.name, again: Boolean(source) })
+    setInside({ place, name: source?.name, again: Boolean(source), cost: source?.cost })
     requestAnimationFrame(() => scroller()?.scrollTo(0, 0))
   }
   // Opens where the space goes in a place, noting where the page was.
-  const seeSpace = (place: string, name?: string) => {
+  const seeSpace = (place: string, name?: string, cost?: string) => {
     surveyScroll.current = scroller()?.scrollTop ?? 0
-    setSpace({ place, name })
+    setSpace({ place, name, cost })
     requestAnimationFrame(() => scroller()?.scrollTo(0, 0))
   }
   // Asks for any folder, then looks inside it first.
@@ -1379,6 +1380,7 @@ function FindScreen(props: {
         api={api}
         place={inside.place}
         name={inside.name}
+        cost={inside.cost}
         lookThrough={inside.again ? 'Look through it again' : undefined}
         onChanged={props.onChanged}
         onProblem={onProblem}
@@ -1403,6 +1405,7 @@ function FindScreen(props: {
         api={api}
         place={space.place}
         name={space.name}
+        cost={space.cost}
         at={space.at}
         onAt={(at) => setSpace((s) => s && { ...s, at })}
         onChanged={props.onChanged}
@@ -1743,21 +1746,29 @@ function FindScreen(props: {
                   </span>
                 ) : (
                   <span className="row-actions">
-                    {!s.bucket && !s.setAsideFrom && !s.waitingFrom && (
+                    {!s.setAsideFrom && !s.waitingFrom && (
                     <>
                     <button
                       className="button small"
-                      onClick={() => lookInside(s.root, { name: sourceTitle(s, places) })}
+                      onClick={() => lookInside(s.root, { name: sourceTitle(s, places), cost: s.listingCost })}
                       aria-label={`Look inside ${s.name}`}
-                      title={`See its ${named(holds)}, folder by folder. Nothing is changed.`}
+                      title={
+                        s.bucket
+                          ? 'See its files as a list, folder by folder. Nothing is downloaded or changed.'
+                          : `See its ${named(holds)}, folder by folder. Nothing is changed.`
+                      }
                     >
                       Look inside
                     </button>
                     <button
                       className="button small"
-                      onClick={() => seeSpace(s.root, sourceTitle(s, places))}
+                      onClick={() => seeSpace(s.root, sourceTitle(s, places), s.listingCost)}
                       aria-label={`Where the space goes on ${s.name}`}
-                      title="See what takes the room on it, photos or not. Nothing is changed."
+                      title={
+                        s.bucket
+                          ? 'See what takes the room in it, photos or not. Nothing is downloaded or changed.'
+                          : 'See what takes the room on it, photos or not. Nothing is changed.'
+                      }
                     >
                       Where the space goes
                     </button>

@@ -8,6 +8,12 @@
 // and nothing is added or changed, except by the buttons that say so:
 // leaving a folder out of the backup, or looking through it.
 //
+// A cloud source is mapped from a list of what is in it, which costs
+// requests: it is listed only when the person says so, after being told
+// the cost, and never mapped again by itself. What makes no sense for
+// cloud storage (showing a folder in the file manager, leaving one out,
+// looking through a folder inside it) is not offered.
+//
 // The list is the whole of it for a keyboard or a screen reader: every
 // folder and file the map shows, with its size and what it holds, and the
 // trail above goes back up.
@@ -22,7 +28,8 @@ import { MapCanvas, MapKey, mapReading } from './mapCanvas'
 import { called, FILE_MANAGER, find, gatheredWords, holds, keyOf as keyFor, keysOf, notesOn } from './mapWords'
 import type { Picked } from './mapWords'
 import { KindsList } from './mapKinds'
-import { SurveyingPanel, useAfterSurvey } from './surveyFirst'
+import { inCloud, listingCostAnyway } from './cloudWords'
+import { ListFirst, ListingEnded, ListingPanel, SurveyingPanel, useAfterSurvey } from './surveyFirst'
 import { SummaryRing } from './summaryRing'
 import { scrollerOf } from './scroller'
 import { chooseSpaceList, chooseSpaceView, savedSpaceList, savedSpaceView } from './spaceView'
@@ -40,6 +47,8 @@ export function SpaceScreen(props: {
   place: string
   /** What to call it, when it has a name of its own (a source's or a drive's). */
   name?: string
+  /** For a cloud source, what listing it costs, in one sentence, said before it is first listed. */
+  cost?: string
   /** The folder inside it to show first, to come back to where the person was. */
   at?: string
   /** Hears each folder gone into, for coming back to it. */
@@ -88,7 +97,17 @@ export function SpaceScreen(props: {
     }
     return view
   }, [api, place, folder])
-  const { answer: view, surveying, stop, mapAgain } = useAfterSurvey(api, place, ask, `${folder} ${version}`, onProblem)
+  const cloud = inCloud(place)
+  const { answer: view, surveying, stop, mapAgain, ended } = useAfterSurvey(
+    api,
+    place,
+    ask,
+    `${folder} ${version}`,
+    onProblem,
+    cloud,
+  )
+  // Map again, for cloud storage: asked first, with what it costs.
+  const [askAgain, setAskAgain] = useState(false)
   // What is shown: the folder, or the small folders gathered from it, opened.
   const shownTop = useMemo<MapNode | null>(
     () =>
@@ -105,6 +124,7 @@ export function SpaceScreen(props: {
   const again = useCallback(() => {
     refreshed.current = true
     setAnswered(true)
+    setAskAgain(false)
     answers.current.clear()
     mapAgain()
   }, [mapAgain])
@@ -145,8 +165,15 @@ export function SpaceScreen(props: {
           </button>
           <h1>Where the space goes on {name}</h1>
         </header>
-        {surveying && <SurveyingPanel name={name} surveying={surveying} onStop={stop} />}
-        {view === null && !surveying && <div className="empty quiet">Keevoro couldn’t map this folder.</div>}
+        {surveying && cloud && <ListingPanel name={name} surveying={surveying} onStop={stop} />}
+        {surveying && !cloud && <SurveyingPanel name={name} surveying={surveying} onStop={stop} />}
+        {view === null && !surveying && cloud && (
+          <>
+            <ListingEnded ended={ended} kept={false} />
+            <ListFirst name={name} cost={props.cost ?? listingCostAnyway(place)} onList={again} onNotNow={props.onBack} />
+          </>
+        )}
+        {view === null && !surveying && !cloud && <div className="empty quiet">Keevoro couldn’t map this folder.</div>}
       </section>
     )
   }
@@ -189,10 +216,7 @@ export function SpaceScreen(props: {
             changed.
           </InfoTip>{' '}
           Mapped {ago(view.surveyedAt)}.{' '}
-          <button
-            className="link"
-            onClick={again}
-          >
+          <button className="link" onClick={cloud ? () => setAskAgain(true) : again} aria-expanded={cloud ? askAgain : undefined}>
             Map again
           </button>
         </p>
@@ -207,7 +231,18 @@ export function SpaceScreen(props: {
           </p>
         )}
       </header>
-      {surveying && <SurveyingPanel name={name} surveying={surveying} onStop={stop} />}
+      {surveying && cloud && <ListingPanel name={name} surveying={surveying} onStop={stop} />}
+      {surveying && !cloud && <SurveyingPanel name={name} surveying={surveying} onStop={stop} />}
+      {cloud && !surveying && <ListingEnded ended={ended} kept />}
+      {cloud && askAgain && !surveying && (
+        <ListFirst
+          name={name}
+          cost={view.listingCost ?? listingCostAnyway(place)}
+          again
+          onList={again}
+          onNotNow={() => setAskAgain(false)}
+        />
+      )}
       {asking && (
         <div className="panel asking map-again" role="region" aria-label="Map it again?">
           <p>
@@ -266,6 +301,7 @@ export function SpaceScreen(props: {
               picked={byKind ? picked : null}
               onOpenGathered={openGathered}
               onShare={setMapShare}
+              cloud={cloud}
             />
             <MapKey carried={(top.carried ?? 0) > 0} music={(top.music ?? 0) > 0} />
           </div>
@@ -310,6 +346,7 @@ export function SpaceScreen(props: {
                 onPoint={setListPoint}
                 onGo={go}
                 onUp={opened ? () => setOpened(null) : up ? () => go(up) : undefined}
+                cloud={cloud}
               />
             )}
           </div>
@@ -319,6 +356,7 @@ export function SpaceScreen(props: {
       <Chosen
         api={api}
         node={selected}
+        cloud={cloud}
         onLookInside={props.onLookInside}
         onLookThrough={props.onLookThrough}
         onChanged={changed}
@@ -376,6 +414,8 @@ export function Trail(props: { view: MapView; onGo: (folder: string) => void; ga
 function Chosen(props: {
   api: Backend
   node: MapNode | null
+  /** In cloud storage: only looking inside is offered, as nothing there can be shown, left out or looked through on its own. */
+  cloud: boolean
   onLookInside: (folder: string) => void
   onLookThrough: (folder: string) => void
   onChanged: (done: LeftOutFolder) => void
@@ -392,31 +432,33 @@ function Chosen(props: {
         <b>{called(node)}</b> <span className="quiet">{size(node.bytes)}</span>
         {node.node !== 'files' && <span className="quiet small"> · {holds(node)}</span>}
       </p>
-      {notesOn(node).map((note) => (
+      {notesOn(node, props.cloud).map((note) => (
         <p key={note} className="quiet small">
           {note}
         </p>
       ))}
-      {node.node === 'folder' && path && (
+      {node.node === 'folder' && path && !(props.cloud && node.skipped) && (
         <p className="choices within">
           {!node.skipped && (
             <button className="button small" onClick={() => props.onLookInside(path)} aria-label={`Look inside ${node.name}`}>
               Look inside
             </button>
           )}
-          {!node.skipped && !node.leftOutFolder && (
+          {!props.cloud && !node.skipped && !node.leftOutFolder && (
             <button className="button small" onClick={() => props.onLookThrough(path)} aria-label={`Look through ${node.name}`}>
               Look through it
             </button>
           )}
-          <button
-            className="button small"
-            onClick={() => props.api.openPlace(path).catch(props.onProblem)}
-            aria-label={`Show ${node.name} in ${FILE_MANAGER}`}
-          >
-            Show in {FILE_MANAGER}
-          </button>
-          {!node.skipped && (
+          {!props.cloud && (
+            <button
+              className="button small"
+              onClick={() => props.api.openPlace(path).catch(props.onProblem)}
+              aria-label={`Show ${node.name} in ${FILE_MANAGER}`}
+            >
+              Show in {FILE_MANAGER}
+            </button>
+          )}
+          {!props.cloud && !node.skipped && (
             <LeaveOutButton
               api={props.api}
               folder={node.leftOutFolder ?? path}
@@ -448,6 +490,8 @@ export function SpaceList(props: {
   /** The row pointed at on the map, lit and scrolled to. */
   lit?: string | null
   onPoint?: (key: string | null) => void
+  /** A map of cloud storage, whose notes say so. */
+  cloud?: boolean
 }) {
   const { top } = props
   const body = useRef<HTMLTableSectionElement>(null)
@@ -509,7 +553,7 @@ export function SpaceList(props: {
         <tbody ref={body}>
           {rows.map(({ node, within }, i) => {
             const key = keyOf(node)
-            const notes = node.gathered ? [gatheredWords(node).replace(' Click to open them.', '')] : notesOn(node)
+            const notes = node.gathered ? [gatheredWords(node).replace(' Click to open them.', '')] : notesOn(node, props.cloud)
             const muted = node.photos + node.videos === 0 || Boolean(node.skipped)
             return (
               <tr
