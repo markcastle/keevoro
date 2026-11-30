@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.70.0] - 2026-11-30
+
 ### Added
 
 - **Look inside and Where the space goes for cloud storage.** A bucket added as a source now has **Look inside** and **Where the space goes**, as a folder does, both made from a list of what is in it: names, sizes and dates, with nothing downloaded. Making that list takes about one request for every 1,000 files, which the storage may charge for, so Keevoro says how many before it lists and lets you choose, shows how far it has got with **Stop**, and remembers the list, so opening either again costs nothing; **Map again** asks first. A listing that is stopped or fails part-way keeps nothing, so part of a bucket is never shown as if it were all of it. Look inside shows a cloud source as a list, not pictures, for now. From the command line, `keevoro survey` lists a cloud source when given `--yes`, and `keevoro map`, `keevoro folders` and `keevoro files` answer from that list. Thanks to Adam Sparshott for the idea.
@@ -1109,7 +1113,8 @@ Posters and conversion use ffmpeg, which needs to be installed on the computer. 
 - **An index of every backup.** Each backup ends by writing one file that lists every album and photo, under a long random name that cannot be guessed, plus a `gallery.json` for the existing gallery site.
 - **Install in one line, update in one command.** A one-line installer for Windows, macOS and Linux, and `keevoro update` to move to the newest version. Every download is checked against the release's checksum before it is installed. Keevoro only contacts the internet for this when you ask it to.
 
-[Unreleased]: https://github.com/markcastle/keevoro/compare/v0.69.0...HEAD
+[Unreleased]: https://github.com/markcastle/keevoro/compare/v0.70.0...HEAD
+[0.70.0]: https://github.com/markcastle/keevoro/compare/v0.69.0...v0.70.0
 [0.69.0]: https://github.com/markcastle/keevoro/compare/v0.68.0...v0.69.0
 [0.68.0]: https://github.com/markcastle/keevoro/compare/v0.67.0...v0.68.0
 [0.67.0]: https://github.com/markcastle/keevoro/compare/v0.66.2...v0.67.0
