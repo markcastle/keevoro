@@ -9,11 +9,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ### Added
 
 - **A drive given another letter or name is still the same source.** Keevoro now remembers what each source's disk says of itself: what was written on it when it was formatted (its serial number on Windows, its UUID on a Mac and on Linux), with its kind and size. That stays the same whatever letter or name the disk is given and whichever reader or socket it is in. So if "Dad's photos" was looked through at `I:` and the drive comes back as `J:`, or on a Mac it was at `/Volumes/DADS PHOTOS` and comes back as `/Volumes/DADS PHOTOS 1`, Look again and Back up now follow it there by themselves and say so: "Dad's photos is at J:\ now, not I:\, so it was looked through there. What was found on it before is kept." Choosing the new place on "Where are your photos?" is taken as the same source too, never added a second time. A folder on a drive, such as `I:\Photos\Dad`, is followed to the same folder on that drive. Its name, what it is for, how it is arranged and whether it is backed up when plugged in all go with it. Each source's disk is remembered the next time it is looked through; until then it is known as before. A drive across a network is not followed yet.
-- **Look inside and Where the space goes for cloud storage.** A bucket added as a source now has **Look inside** and **Where the space goes**, as a folder does, both made from a list of what is in it: names, sizes and dates, with nothing downloaded. Making that list takes about one request for every 1,000 files, which the storage may charge for, so Keevoro says how many before it lists and lets you choose, shows how far it has got with **Stop**, and remembers the list, so opening either again costs nothing; **Map again** asks first. A listing that is stopped or fails part-way keeps nothing, so part of a bucket is never shown as if it were all of it. Look inside shows a cloud source as a list, not pictures, for now. From the command line, `keevoro survey` lists a cloud source when given `--yes`, and `keevoro map`, `keevoro folders` and `keevoro files` answer from that list. Thanks to Adam Sparshott for the idea.
 
 ### Fixed
 
 - **A different disk at a source's place is never taken for it, whatever is on it.** Where Keevoro knows the disk a source was looked through on (from the next look), another disk at the same letter is another disk, even if some of the same files are on it, as on a copy of a card. Keevoro asks what to do, as it does now, and does not look through it as the source by itself. If the source's own disk is plugged in somewhere else at the time, Keevoro follows it there instead of asking.
+
+## [0.70.0] - 2026-11-30
+
+### Added
+
+- **Look inside and Where the space goes for cloud storage.** A bucket added as a source now has **Look inside** and **Where the space goes**, as a folder does, both made from a list of what is in it: names, sizes and dates, with nothing downloaded. Making that list takes about one request for every 1,000 files, which the storage may charge for, so Keevoro says how many before it lists and lets you choose, shows how far it has got with **Stop**, and remembers the list, so opening either again costs nothing; **Map again** asks first. A listing that is stopped or fails part-way keeps nothing, so part of a bucket is never shown as if it were all of it. Look inside shows a cloud source as a list, not pictures, for now. From the command line, `keevoro survey` lists a cloud source when given `--yes`, and `keevoro map`, `keevoro folders` and `keevoro files` answer from that list. Thanks to Adam Sparshott for the idea.
 
 ## [0.69.0] - 2026-11-30
 
@@ -1114,7 +1119,8 @@ Posters and conversion use ffmpeg, which needs to be installed on the computer. 
 - **An index of every backup.** Each backup ends by writing one file that lists every album and photo, under a long random name that cannot be guessed, plus a `gallery.json` for the existing gallery site.
 - **Install in one line, update in one command.** A one-line installer for Windows, macOS and Linux, and `keevoro update` to move to the newest version. Every download is checked against the release's checksum before it is installed. Keevoro only contacts the internet for this when you ask it to.
 
-[Unreleased]: https://github.com/markcastle/keevoro/compare/v0.69.0...HEAD
+[Unreleased]: https://github.com/markcastle/keevoro/compare/v0.70.0...HEAD
+[0.70.0]: https://github.com/markcastle/keevoro/compare/v0.69.0...v0.70.0
 [0.69.0]: https://github.com/markcastle/keevoro/compare/v0.68.0...v0.69.0
 [0.68.0]: https://github.com/markcastle/keevoro/compare/v0.67.0...v0.68.0
 [0.67.0]: https://github.com/markcastle/keevoro/compare/v0.66.2...v0.67.0
