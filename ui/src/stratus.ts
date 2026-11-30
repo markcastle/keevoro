@@ -248,3 +248,37 @@ export function noneUsableSaid(rows: Row[], kind: StorageKind): string | null {
   const none = 'Keevoro can’t back up to any of these.'
   return kind === 'subscriptions' ? `${none} Subscriptions are for your phone and computer; Keevoro backs up to object storage.` : none
 }
+
+/**
+ * The rows to show: every one, or with `usableOnly`, only those Keevoro
+ * can back up to. Decided here, in the window, from what it already knows
+ * of each row; Stratus is asked the same either way.
+ */
+export function rowsShown(rows: Row[], usableOnly: boolean): Row[] {
+  return usableOnly ? rows.filter((r) => r.setUp !== null) : rows
+}
+
+/** Why a list shows nothing once only what Keevoro can use is shown, and the one press that shows something. */
+export type NothingUsable = {
+  said: string
+  /** Shows object storage, or every row again. */
+  way: 'objectStorage' | 'all'
+  button: string
+}
+
+/**
+ * Said when Stratus has `hidden` options but Keevoro can back up to none
+ * of them. Subscriptions never will be, so the way out is object storage;
+ * otherwise it is to show them anyway.
+ */
+export function nothingUsableSaid(kind: StorageKind, hidden: number, gigabytes: number): NothingUsable {
+  if (kind === 'subscriptions') {
+    return { said: 'Keevoro can’t back up to a subscription; it backs up to object storage.', way: 'objectStorage', button: 'Show object storage' }
+  }
+  const one = hidden === 1
+  return {
+    said: `Stratus has ${one ? 'one option' : `${hidden} options`} for ${sizeSaid(gigabytes)} just now, and Keevoro can’t back up to ${one ? 'it' : 'any of them'}.`,
+    way: 'all',
+    button: one ? 'Show it anyway' : 'Show them anyway',
+  }
+}

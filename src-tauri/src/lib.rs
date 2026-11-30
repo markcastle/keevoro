@@ -395,6 +395,7 @@ fn app<R: Runtime>(
             keep_running::set_keep_running,
             keep_running::window_ask,
             keep_running::hide_to_tray,
+            keep_running::keep_window_open,
             keep_running::quit_keevoro,
         ])
 }

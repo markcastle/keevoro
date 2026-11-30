@@ -6,7 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
-Nothing yet.
+### Added
+
+- **Show only what Keevoro can use, when comparing cloud storage.** Beside **Big four only**, Compare cloud storage now has an **Only what Keevoro can use** switch, which hides plans for phones and computers, archive storage that must be restored before it can be read, and storage of a kind Keevoro doesn't speak. It starts off and is remembered on this computer. If it leaves nothing to show, it says why, with **Show object storage** or **Show them anyway** to see something again. Thanks to Adam Sparshott for the idea.
+- **Cancel on "Keevoro keeps running".** The explanation shown the first time you close the window now has **Cancel** beside **Quit Keevoro instead** and **OK**, for when you didn't mean to close it: the window stays open just as it was, nothing changes, and the explanation shows again the next time you close the window. Escape does the same, and on the question asked before quitting cuts work short, Escape now means **Keep it running**. Thanks to Adam Sparshott for the idea.
 
 ## [0.68.0] - 2026-11-30
 

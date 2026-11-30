@@ -15,6 +15,8 @@ import {
   sizeSteps,
   nothingSaid,
   noneUsableSaid,
+  nothingUsableSaid,
+  rowsShown,
 } from './stratus.ts'
 import type { Comparison, StorageOption } from './stratus.ts'
 
@@ -180,4 +182,36 @@ test('a list with nothing Keevoro can back up to says so once, and a list with s
   assert.equal(noneUsableSaid(rowsOf(archive), 'objectStorage'), 'Keevoro can’t back up to any of these.')
   assert.equal(noneUsableSaid(rowsOf(comparison), 'everything'), null)
   assert.equal(noneUsableSaid([], 'subscriptions'), null, 'an empty list says why it is empty instead')
+})
+
+test('only what Keevoro can use leaves out plans, archive storage needing a restore, and storage Keevoro does not speak', () => {
+  const azure = option({ id: 'azure-hot', provider: 'azure', providerName: 'Azure Blob Storage', name: 'Azure Blob Hot (LRS)', monthly: 4.8 })
+  const rows = rowsOf({ ...comparison, options: [...comparison.options, azure] })
+  assert.deepEqual(rowsShown(rows, false), rows, 'off, every row is shown')
+  const usable = rowsShown(rows, true)
+  assert.deepEqual(usable.map((r) => r.option.id), ['gcs-archive', 'b2'])
+  assert.deepEqual(usable.map((r) => r.cheapest), [true, false], 'the cheapest Keevoro can use is still marked')
+  assert.equal(noneUsableSaid(usable, 'everything'), null, 'never said of a list of only what Keevoro can use')
+  assert.equal(noneUsableSaid(rowsShown(rowsOf({ ...comparison, options: [comparison.options[3]] }), true), 'subscriptions'), null)
+})
+
+test('when only what Keevoro can use leaves nothing, it says why in one sentence, with one way out', () => {
+  assert.deepEqual(nothingUsableSaid('subscriptions', 3, 1000), {
+    said: 'Keevoro can’t back up to a subscription; it backs up to object storage.',
+    way: 'objectStorage',
+    button: 'Show object storage',
+  })
+  assert.deepEqual(nothingUsableSaid('objectStorage', 2, 240), {
+    said: 'Stratus has 2 options for 240 GB just now, and Keevoro can’t back up to any of them.',
+    way: 'all',
+    button: 'Show them anyway',
+  })
+  assert.deepEqual(nothingUsableSaid('everything', 1, 2500), {
+    said: 'Stratus has one option for 2.5 TB just now, and Keevoro can’t back up to it.',
+    way: 'all',
+    button: 'Show it anyway',
+  })
+  for (const kind of ['everything', 'subscriptions', 'objectStorage'] as const) {
+    assert.doesNotMatch(nothingUsableSaid(kind, 2, 240).said, /—|–/)
+  }
 })

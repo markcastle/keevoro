@@ -200,6 +200,8 @@ const WINDOW_ONLY: &[&str] = &[
     "window_ask",
     // The first-close explanation's OK: hide the window to the icon.
     "hide_to_tray",
+    // The first-close explanation's Cancel: the window stays as it was.
+    "keep_window_open",
     // Quitting the app, asking first with work in hand.
     "quit_keevoro",
 ];

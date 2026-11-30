@@ -9,13 +9,15 @@
 // Changing the size, the currency, the kinds shown (everything,
 // subscriptions or object storage) or the big four alone fetches them
 // again. The last two are remembered on this computer (./compareView.ts),
-// and it opens on object storage, the kind Keevoro backs up to. An option
-// Keevoro can back up to opens Keevoro's own form for it; prices stay
-// Stratus's.
+// and it opens on object storage, the kind Keevoro backs up to. A second
+// switch, also remembered, hides every option Keevoro cannot back up to;
+// that is decided here, from what the window already knows of each row,
+// so Stratus is asked nothing different. An option Keevoro can back up to
+// opens Keevoro's own form for it; prices stay Stratus's.
 
 import { useEffect, useRef, useState } from 'react'
 import type { Backend } from './backend'
-import { chooseBigFourOnly, chooseCompareKind, savedBigFourOnly, savedCompareKind } from './compareView'
+import { chooseBigFourOnly, chooseCompareKind, chooseUsableOnly, savedBigFourOnly, savedCompareKind, savedUsableOnly } from './compareView'
 import { InfoTip } from './infoTip'
 import {
   BIG_FOUR,
@@ -28,7 +30,9 @@ import {
   money,
   noneUsableSaid,
   nothingSaid,
+  nothingUsableSaid,
   rowsOf,
+  rowsShown,
   sizeSaid,
   sizeSteps,
 } from './stratus'
@@ -100,6 +104,8 @@ export function CompareSheet(props: {
   const [currency, setCurrency] = useState<Currency>(() => currencyFor(navigator.language))
   const [kind, setKind] = useState<StorageKind>(savedCompareKind)
   const [bigFourOnly, setBigFourOnly] = useState(savedBigFourOnly)
+  // Only narrows what is shown, so nothing is asked again.
+  const [usableOnly, setUsableOnly] = useState(savedUsableOnly)
   const [attempt, setAttempt] = useState(0)
   const [fetched, setFetched] = useState<Fetched>({ state: 'waiting' })
   // The last prices shown, kept on screen, faded, while new ones come.
@@ -123,9 +129,17 @@ export function CompareSheet(props: {
     chooseBigFourOnly(on)
     askAgain(() => setBigFourOnly(on))
   }
+  const showUsableOnly = (on: boolean) => {
+    chooseUsableOnly(on)
+    setUsableOnly(on)
+  }
+  // The switch or the kind that changed takes the focus, so the keyboard is
+  // not left nowhere when the button pressed goes.
+  const focusOn = (selector: string) => window.setTimeout(() => sheet.current?.querySelector<HTMLElement>(selector)?.focus())
   const showEverything = () => {
     chooseCompareKind('everything')
     chooseBigFourOnly(false)
+    showUsableOnly(false)
     askAgain(() => {
       setKind('everything')
       setBigFourOnly(false)
@@ -174,7 +188,11 @@ export function CompareSheet(props: {
   const openInBrowser = (page: string) => api.openWebPage(page).catch(onProblem)
   const answered = fetched.state === 'ready' ? fetched : fetched.state === 'waiting' ? shown : null
   const comparison = answered?.comparison ?? null
-  const rows = comparison ? rowsOf(comparison) : []
+  const everyRow = comparison ? rowsOf(comparison) : []
+  const rows = rowsShown(everyRow, usableOnly)
+  // Shown only when it leaves nothing of what Stratus has.
+  const nothingUsable =
+    fetched.state === 'ready' && everyRow.length > 0 && rows.length === 0 ? nothingUsableSaid(fetched.kind, everyRow.length, fetched.comparison.gigabytes) : null
   const noneUsable = answered ? noneUsableSaid(rows, answered.kind) : null
   const forWhat = gigabytes === backup ? `For about ${sizeSaid(gigabytes)}, the size of this backup.` : `For ${sizeSaid(gigabytes)} of storage.`
   return (
@@ -219,6 +237,9 @@ export function CompareSheet(props: {
                 ))}
               </select>
             </label>
+          </div>
+          {/* What to show of it: the kinds, and the two switches, level on a row of their own. */}
+          <div className="compare-choose compare-filter">
             <span className="compare-show">
               <span id="compare-show">Show</span>
               <span className="segmented" role="radiogroup" aria-labelledby="compare-show">
@@ -229,9 +250,18 @@ export function CompareSheet(props: {
                 ))}
               </span>
             </span>
-            <span className="compare-big-four">
-              <Toggle on={bigFourOnly} label="Big four only" onChange={showBigFourOnly} />
-              <InfoTip about="the big four">Only {BIG_FOUR}, as Stratus counts the big four.</InfoTip>
+            <span className="compare-switches">
+              <span className="compare-big-four">
+                <Toggle on={bigFourOnly} label="Big four only" onChange={showBigFourOnly} />
+                <InfoTip about="the big four">Only {BIG_FOUR}, as Stratus counts the big four.</InfoTip>
+              </span>
+              <span className="compare-usable">
+                <Toggle on={usableOnly} label="Only what Keevoro can use" onChange={showUsableOnly} />
+                <InfoTip about="what Keevoro can use">
+                  Hides plans for phones and computers, archive storage that must be restored before it can be read, and storage of a kind Keevoro
+                  doesn’t speak, as Keevoro can’t back up to any of them.
+                </InfoTip>
+              </span>
             </span>
           </div>
         </div>
@@ -257,7 +287,7 @@ export function CompareSheet(props: {
               </div>
             </div>
           )}
-          {fetched.state === 'ready' && rows.length === 0 && (
+          {fetched.state === 'ready' && everyRow.length === 0 && (
             <div className="compare-empty">
               <p>{nothingSaid(fetched.kind, fetched.bigFourOnly, fetched.comparison.gigabytes)}</p>
               {(fetched.kind !== 'everything' || fetched.bigFourOnly) && (
@@ -265,6 +295,25 @@ export function CompareSheet(props: {
                   Show everything
                 </button>
               )}
+            </div>
+          )}
+          {nothingUsable && (
+            <div className="compare-empty">
+              <p>{nothingUsable.said}</p>
+              <button
+                className="button"
+                onClick={() => {
+                  if (nothingUsable.way === 'objectStorage') {
+                    showKind('objectStorage')
+                    focusOn('.compare-show [aria-checked="true"]')
+                  } else {
+                    showUsableOnly(false)
+                    focusOn('.compare-usable [role="switch"]')
+                  }
+                }}
+              >
+                {nothingUsable.button}
+              </button>
             </div>
           )}
           {noneUsable && (

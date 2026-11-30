@@ -5402,12 +5402,27 @@ tr[aria-selected='true'] .share-bar .carried {
 .window-ask .panel {
   max-width: 560px;
   box-shadow: var(--shadow-md);
+  outline: none;
 }
 
 .window-ask .ask-tick {
   display: flex;
   gap: var(--space-2);
   align-items: center;
+}
+
+/* In a narrow window its choices draw a little closer, so a row of three
+   stays one row. */
+@media (max-width: 480px) {
+  .window-ask .choices {
+    gap: var(--space-3);
+  }
+}
+
+/* Where the letters are too wide for one row they go onto a second, but a
+   button never breaks its own words. */
+.window-ask .choices button {
+  white-space: nowrap;
 }
 
 /* Keeping a collection or not: one button, what it is now and the way to
@@ -6504,9 +6519,11 @@ h3.kv-group-title {
   margin: 0;
 }
 
-/* What it compares for, with what can be changed on one row beneath it:
-   the size, the currency, the kinds shown and the big four, level with
-   each other, wrapping a whole control at a time in a narrow window. */
+/* What it compares for, with what can be changed beneath it on two rows:
+   the size and the currency, then what to show of it (the kinds, the big
+   four and only what Keevoro can use), each row level, wrapping a whole
+   control at a time in a narrow window. The two switches keep together,
+   so they stay level with each other when they wrap. */
 .compare-asked {
   display: grid;
   gap: var(--space-3);
@@ -6536,7 +6553,15 @@ h3.kv-group-title {
   white-space: nowrap;
 }
 
-.compare-big-four {
+.compare-switches {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-5);
+}
+
+.compare-big-four,
+.compare-usable {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
