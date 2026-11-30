@@ -3608,7 +3608,8 @@ try {
   const bucketSource = page.locator('.kept li.source').filter({ hasText: 'old-family-backup' })
   await bucketSource.waitFor()
   assert.match(await bucketSource.innerText(), /In the folder Photos in the Amazon S3 bucket old-family-backup/)
-  assert.equal(await bucketSource.getByRole('button', { name: /^Look inside/ }).count(), 0, 'nothing is downloaded to look inside it')
+  // Looked inside as a list, from a listing: nothing is downloaded (K-1036, below).
+  assert.match(await bucketSource.getByRole('button', { name: /^Look inside/ }).getAttribute('title'), /Nothing is downloaded or changed\.$/)
   await bucketSource.scrollIntoViewIfNeeded()
   await shot('2f-cloud-storage-looked-through')
   await page.locator('.steps button').nth(2).click()
@@ -5386,6 +5387,166 @@ try {
   // --- end of choosing single pictures
 
   // ======================================================================
+  // ======================================================================
+  // --- K-1036: Look inside and Where the space goes for a cloud source.
+  // A bucket added as a source has both buttons, level with the others.
+  // Both come from a list of what is in it, which costs requests: asked
+  // first with the size of the job, listed with progress and Stop (which
+  // keeps nothing), remembered so opening again costs nothing, and Map
+  // again asks again. Look inside is a list with one sentence on why there
+  // are no pictures, and nothing that shows a folder or writes is offered.
+  // ======================================================================
+  await page.goto(`${base}/?cloud&slow`)
+  await page.locator('.steps button').nth(0).click()
+  const cloudRow = page.locator('.kept li.source').filter({ hasText: 'In the folder Photos in the Amazon S3 bucket family-photos' })
+  await cloudRow.waitFor()
+  assert.deepEqual(await cloudRow.locator('.row-actions button').allInnerTexts(), ['Look inside', 'Where the space goes', 'File types', 'Remove…'])
+  const rowLevel = (row) =>
+    row.locator('.row-actions button').evaluateAll((all) => {
+      const middles = all.map((b) => b.getBoundingClientRect()).map((r) => r.top + r.height / 2)
+      return Math.max(...middles) - Math.min(...middles)
+    })
+  assert.ok((await rowLevel(cloudRow)) < 1, 'the cloud source’s buttons sit on one line')
+  const driveRow = page.locator('.kept li.source').filter({ hasText: 'Family hard drive' })
+  const buttonHeight = async (row) => (await row.getByRole('button', { name: /^Look inside/ }).boundingBox()).height
+  assert.equal(await buttonHeight(cloudRow), await buttonHeight(driveRow), 'the same buttons as a folder source’s, the same size')
+  await cloudRow.scrollIntoViewIfNeeded()
+  await shot('k1036a-cloud-source-row')
+  await narrowShots('k1036a-cloud-source-row', cloudRow)
+
+  // Asked first, with the size of the job; Not now goes back and lists nothing.
+  await page.getByRole('button', { name: 'Where the space goes on Photos' }).click()
+  await page.getByRole('heading', { name: 'Where the space goes on Photos', level: 1 }).waitFor()
+  const listFirst = page.getByRole('region', { name: 'List it first?' })
+  await listFirst.waitFor()
+  assert.equal(
+    await listFirst.locator('p').first().innerText(),
+    'Listing it takes about 37 requests to Amazon S3 for at least 36,770 files, one for each 1,000, and Amazon S3 may charge for them.',
+  )
+  assert.match(await listFirst.innerText(), /^Keevoro needs a list of what is in Photos\n/)
+  assert.match(await listFirst.innerText(), /nothing is downloaded or changed\. Keevoro remembers the list, so opening this again costs nothing\./)
+  assert.deepEqual(await listFirst.getByRole('button').allInnerTexts(), ['List it', 'Not now'])
+  await shot('k1036b-cloud-list-first')
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await shot('k1036b-cloud-list-first-dark')
+  await page.emulateMedia({ colorScheme: 'light' })
+  await fitsNarrow('The question before listing a cloud source')
+  await listFirst.getByRole('button', { name: 'Not now' }).click()
+  await cloudRow.waitFor()
+
+  // Going ahead, by keyboard: how far it has got, and Stop keeps nothing.
+  await page.getByRole('button', { name: 'Where the space goes on Photos' }).click()
+  await listFirst.getByRole('button', { name: 'List it', exact: true }).focus()
+  await page.keyboard.press('Enter')
+  await page.getByRole('heading', { name: 'Listing Photos…' }).waitFor()
+  await page.getByRole('status').filter({ hasText: /files listed so far$/ }).waitFor()
+  assert.match(await text('.searching'), /Only names, sizes and dates are listed, about a thousand at a time\. Nothing is downloaded or changed\./)
+  assert.match(await text('.searching'), /Stopping keeps nothing from this listing/)
+  await shot('k1036c-cloud-listing')
+  await fitsNarrow('Listing a cloud source')
+  await page.locator('.searching').getByRole('button', { name: 'Stop' }).click()
+  await page.getByText('Stopped. Nothing from that listing was kept. Nothing is shown until it is listed in full.').waitFor()
+  assert.equal(await page.getByRole('grid').count(), 0, 'no part of it shown as if it were all of it')
+  await listFirst.waitFor()
+  await shot('k1036d-cloud-listing-stopped')
+
+  // Listed in full: the map and the list, as for a folder.
+  await listFirst.getByRole('button', { name: 'List it', exact: true }).click()
+  await page.getByRole('grid', { name: 'What is in Photos, the biggest first' }).waitFor({ timeout: 20000 })
+  assert.match(await text('.space header .status'), /^[\d.]+ GB in Photos: photos [\d.]+ GB, videos [\d.]+ GB, everything else [\d.]+ GB\./)
+  assert.match(await text('.space header'), /Mapped just now\. Map again/)
+  const cloudRows = page.locator('.space-list tbody tr')
+  const yearRow = cloudRows.filter({ hasText: /^2020/ })
+  assert.match(await yearRow.innerText(), /in archive storage, which can’t be read until restored/)
+  assert.match(await cloudRows.filter({ hasText: 'Keevoro backup 2021' }).innerText(), /A Keevoro backup: Keevoro never looks through it/)
+  await page.locator('.space-map canvas').first().waitFor()
+  await shot('k1036e-cloud-map')
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await shot('k1036e-cloud-map-dark')
+  await page.emulateMedia({ colorScheme: 'light' })
+  // Choosing a folder offers only Look inside: nothing in cloud storage is
+  // shown in the file manager, left out or looked through on its own.
+  await cloudRows.filter({ hasText: /^2019/ }).click()
+  const cloudChosen = page.locator('.chosen')
+  assert.deepEqual(await cloudChosen.getByRole('button').allInnerTexts(), ['Look inside'])
+  assert.equal(await page.getByRole('button', { name: /^Show .* in / }).count(), 0, 'no Show in the file manager')
+  await shot('k1036f-cloud-map-chosen')
+  // The list alone, then by kind of file, each remembered as for a folder.
+  await page.locator('.view-switch').getByRole('button', { name: 'List' }).click()
+  assert.equal(await page.locator('.space-map').count(), 0)
+  await page.getByRole('tab', { name: 'By kind of file' }).click()
+  // Every file in the bucket, photos or not: 26,188 + 374 + 21,648 = 48,210.
+  assert.match(await text('#space-list-panel'), /Photos\t26,188\t[\d.]+ GB\n.*Videos\t374\t[\d.]+ GB\n.*Everything else\t21,648\t/)
+  await page.getByRole('tab', { name: 'By folder' }).click()
+  await page.locator('.view-switch').getByRole('button', { name: 'Map' }).click()
+  // Into a folder by keyboard, with the trail back.
+  await cloudRows.filter({ hasText: /^2019/ }).focus()
+  await page.keyboard.press('Enter')
+  await page.getByRole('navigation', { name: 'Where you are' }).getByText('2019').waitFor()
+  assert.deepEqual(await page.getByRole('navigation', { name: 'Where you are' }).locator('li').allInnerTexts(), ['Photos', '2019'])
+  await cloudRows.first().focus()
+  await page.keyboard.press('Backspace')
+  await page.getByRole('grid', { name: 'What is in Photos, the biggest first' }).waitFor()
+  await fitsNarrow('Where the space goes on a cloud source')
+  await narrowShots('k1036e-cloud-map', page.locator('.space-list'))
+
+  // Map again asks again, with what listing it again costs.
+  await page.getByRole('button', { name: 'Map again' }).click()
+  const listAgain = page.getByRole('region', { name: 'List it again?' })
+  await listAgain.waitFor()
+  assert.equal(
+    await listAgain.locator('p').first().innerText(),
+    'Listing it takes about 49 requests to Amazon S3 for 48,210 files, one for each 1,000, and Amazon S3 may charge for them.',
+  )
+  assert.deepEqual(await listAgain.getByRole('button').allInnerTexts(), ['List it again', 'Not now'])
+  await shot('k1036g-cloud-map-again')
+  await listAgain.getByRole('button', { name: 'Not now' }).click()
+  assert.equal(await listAgain.count(), 0)
+  assert.ok(await page.getByRole('grid', { name: 'What is in Photos, the biggest first' }).isVisible(), 'the map stays as it was')
+
+  // Look inside: from the same list, so nothing is asked; a list, never pictures.
+  await page.locator('.space header button.back').click()
+  await page.getByRole('button', { name: 'Look inside Photos' }).click()
+  await page.getByRole('heading', { name: 'Inside Photos', level: 1 }).waitFor()
+  assert.equal(await page.getByRole('region', { name: 'List it first?' }).count(), 0, 'remembered: nothing asked again')
+  assert.equal(
+    await text('.inside .pictures-note'),
+    'Pictures aren’t shown for cloud storage yet, because each one would have to be downloaded, which Amazon S3 charges for.',
+  )
+  assert.equal(await page.getByRole('radio', { name: 'Pictures' }).count(), 0, 'no Pictures view')
+  assert.equal(await page.locator('.inside').getByRole('button', { name: 'Leave out' }).count(), 0, 'nothing that writes')
+  assert.ok(await page.getByRole('button', { name: 'Look through it again' }).isVisible())
+  const fileRow = page.locator('.inside .file-row.still').first()
+  await fileRow.waitFor()
+  assert.match(await fileRow.innerText(), /IMG_0048\.jpg/)
+  assert.notEqual(await fileRow.evaluate((r) => getComputedStyle(r).userSelect), 'none', 'the names can be selected')
+  assert.equal(await page.locator('.inside .file-row').getByRole('button').count(), 0, 'rows are words, not buttons')
+  assert.match(await text('.inside header'), /files here are in archive storage, which can’t be read until restored, so Keevoro can’t back them up\. To include them, restore them in Amazon S3 first\./)
+  assert.equal(await page.getByRole('button', { name: /^Show .* in / }).count(), 0, 'no Show in the file manager')
+  await shot('k1036h-cloud-look-inside')
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await shot('k1036h-cloud-look-inside-dark')
+  await page.emulateMedia({ colorScheme: 'light' })
+  await fitsNarrow('Looking inside a cloud source')
+  await narrowShots('k1036h-cloud-look-inside', page.locator('.inside .pictures-note'))
+
+  // A listing that fails part-way keeps nothing and says so; trying again lists it.
+  await page.goto(`${base}/?cloud=fail`)
+  await page.locator('.steps button').nth(0).click()
+  await page.getByRole('button', { name: 'Look inside Photos' }).click()
+  await page.getByRole('region', { name: 'List it first?' }).getByRole('button', { name: 'List it', exact: true }).click()
+  const cloudFailed = page.getByRole('alert').filter({ hasText: 'couldn’t reach' })
+  await cloudFailed.waitFor({ timeout: 15000 })
+  assert.equal(
+    await cloudFailed.innerText(),
+    'Keevoro couldn’t reach the folder Photos in the Amazon S3 bucket family-photos. Check the internet connection and try again. Nothing from this listing was kept. Nothing is shown until it is listed in full.',
+  )
+  assert.equal(await page.locator('.inside .file-row').count(), 0, 'nothing shown as if it were the whole bucket')
+  await shot('k1036i-cloud-listing-failed')
+  await page.getByRole('region', { name: 'List it first?' }).getByRole('button', { name: 'List it', exact: true }).click()
+  await page.locator('.inside .file-row.still').first().waitFor({ timeout: 15000 })
+  assert.equal(await cloudFailed.count(), 0, 'said no more once listed')
+
   // --- Reset with a gallery still up (ui/src/settings/reset.tsx), against
   // demoGallery.ts: said by name before anything else, offered to be taken
   // down first, and nothing reset if that fails.

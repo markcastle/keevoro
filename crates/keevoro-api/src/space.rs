@@ -19,7 +19,7 @@
 
 use crate::backups::Named;
 use crate::error::{Error, Result};
-use crate::inside::existing_folder;
+use crate::inside::{existing_folder, existing_place};
 use crate::keevoro::Keevoro;
 use keevoro_core::{FileFacts, LeftOutBy, SkipReason};
 use keevoro_engine::friendly_path;
@@ -272,6 +272,11 @@ pub struct MapView {
     /// A source in it has been looked through since it was mapped.
     #[serde(skip_serializing_if = "not")]
     pub searched_since: bool,
+    /// For a cloud source, what listing it again costs, in one sentence, to
+    /// say before Map again: it is never mapped again by itself. Absent for
+    /// a place on a disk or a network.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub listing_cost: Option<String>,
 }
 
 /// How an out of date map is mapped again when it is opened.
@@ -303,9 +308,9 @@ impl Keevoro {
     /// As [`Keevoro::space_map`], but `None` when no remembered survey
     /// covers the place, so the app can survey it first.
     pub fn space_map_if_surveyed(&self, ask: &MapRequest, backup: Option<&Named>) -> Result<Option<MapView>> {
-        let place = existing_folder(Path::new(&ask.place))?;
+        let place = existing_place(Path::new(&ask.place))?;
         let folder = match &ask.folder {
-            Some(folder) => existing_folder(Path::new(folder))?,
+            Some(folder) => existing_place(Path::new(folder))?,
             None => place.clone(),
         };
         if !keevoro_core::places::within(&folder, &place) {
@@ -386,16 +391,24 @@ impl Keevoro {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(0));
+        let cloud = keevoro_core::bucket::provider_of(&place);
         let refresh = match keevoro_engine::surveys::freshness(
             loaded.survey.surveyed_at,
             now,
             searched_since,
             keevoro_engine::reach::is_across_a_network(&place),
         ) {
+            // Listing cloud storage again costs requests: only when the
+            // person chooses Map again, and is told the cost first.
+            _ if cloud.is_some() => None,
             keevoro_engine::surveys::Freshness::Fresh => None,
             keevoro_engine::surveys::Freshness::Again => Some(Refresh::ByItself),
             keevoro_engine::surveys::Freshness::AskFirst => Some(Refresh::AskFirst),
         };
+        let listing_cost = cloud.map(|provider| {
+            let files = loaded.totals.first().map_or(0, |t| map::all_of(&t.kinds).files);
+            keevoro_engine::summary::listing_cost(provider, Some(files), false)
+        });
         Ok(Some(MapView {
             place: friendly_path(&place),
             folder: friendly_path(&folder),
@@ -410,6 +423,7 @@ impl Keevoro {
             backup: backup.map(|b| b.name.clone()),
             refresh,
             searched_since,
+            listing_cost,
         }))
     }
 }
@@ -422,6 +436,11 @@ impl Keevoro {
     /// Anything else is refused, so a screen can never be made to open any
     /// place it likes. It only decides; the window does the showing.
     pub fn folder_to_show(&self, folder: &Path, backup: Option<&Named>) -> Result<std::path::PathBuf> {
+        if keevoro_core::bucket::is_bucket_path(folder) {
+            return Err(Error::refused(
+                "That folder is in cloud storage, not on this computer, so there is nothing to show.",
+            ));
+        }
         let real = existing_folder(folder)?;
         let mapped = keevoro_engine::surveys::covering(&self.cache_folder(), &real)
             .is_some_and(|loaded| loaded.survey.map.find(&real).is_some());

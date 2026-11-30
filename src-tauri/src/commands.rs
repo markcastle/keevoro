@@ -709,11 +709,18 @@ pub fn stop_scanning(shared: State<'_, Shared>) {
 /// folder listings only. No file is opened and nothing is remembered: the
 /// answer is a list of suggestions for the person to choose from.
 #[tauri::command]
-pub async fn survey_place<R: Runtime>(app: AppHandle<R>, shared: State<'_, Shared>, path: String) -> Said<SurveyView> {
+pub async fn survey_place<R: Runtime>(
+    app: AppHandle<R>,
+    shared: State<'_, Shared>,
+    path: String,
+    cost_agreed: Option<bool>,
+) -> Said<SurveyView> {
     let open = shared.keevoro.backups().current();
+    // A cloud source is listed only once the person has agreed to what
+    // the requests may cost, which the screen asks first.
     let job = shared
         .keevoro
-        .survey(Path::new(&path), open.as_ref(), None)
+        .survey_agreed(Path::new(&path), open.as_ref(), cost_agreed.unwrap_or(false), None)
         .map_err(say)?;
     // The survey runs on its own thread; waiting for it is kept off the
     // thread that draws the window.

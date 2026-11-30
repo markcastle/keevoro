@@ -92,6 +92,12 @@ export function HowToSection(props: { api: Backend; onGo: (going: Going) => void
       going: { step: 'find' },
     },
     {
+      id: 'howCloudInside',
+      said: `On ${findStep}, choose Look inside or Where the space goes on cloud storage added as a source. Keevoro says how many requests listing it takes, which the storage may charge for, and lists it only if you choose; nothing is downloaded, and the list is remembered.`,
+      button: findStep,
+      going: { step: 'find' },
+    },
+    {
       id: 'howKinds',
       said: 'Choose photos, videos or other files in Settings, This backup, What it backs up. A source can have its own choice under File types beside it.',
       button: 'What it backs up',
