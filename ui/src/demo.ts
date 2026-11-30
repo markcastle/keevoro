@@ -10,11 +10,15 @@
 // ?demo=scans for a new backup with a folder of family scans in it, as our
 // first outside tester had, not yet asked how to arrange it. Add
 // ?page=settings (or a place in it, such as settings/byItself) to open
-// there, as the icon by the clock does.
+// there, as the icon by the clock does. Add ?cloud for a backup with the
+// folder Photos of a made-up Amazon S3 bucket as a source, already looked
+// through but never listed for its map, or ?cloud=fail for one whose first
+// listing loses the connection part-way.
 
 import { demoGallery } from './demoGallery'
 import builtInKindList from './builtInKinds.json'
-import { demoMap } from './demoMap'
+import { CLOUD_ROOT, cloudFiles, cloudFilesIn, cloudFoldersInside, demoMap } from './demoMap'
+import { inCloud, providerOf } from './cloudWords'
 import { demoComparison } from './demoPrices'
 import type {
   KeepRunningView,
@@ -338,6 +342,7 @@ export function demoBackend(): Backend {
     items: number
     bytes: number
     bucket?: string
+    listingCost?: string
     setAsideFrom?: string
     setAsideSaid?: string
     waitingFrom?: string
@@ -449,6 +454,33 @@ export function demoBackend(): Backend {
   const old = new URLSearchParams(window.location.search).get('old')
   if (old) surveyed.add('E:')
   const mappedAgain = new Set<string>()
+  // Cloud sources listed for their maps, and when; whether Stop was asked;
+  // and, for `?cloud=fail`, whether the first listing has failed yet.
+  const cloudListed = new Map<string, number>()
+  let cloudStop = false
+  let cloudFailed = new URLSearchParams(window.location.search).get('cloud') !== 'fail'
+  // What listing a cloud source costs, as the real one says it.
+  const listingCost = (root: string, files: number | null, atLeast: boolean) => {
+    const provider = providerOf(root)
+    return files === null
+      ? `Listing it takes one request to ${provider} for each 1,000 files in it, and ${provider} may charge for them.`
+      : `Listing it takes about ${count(Math.max(1, Math.ceil(files / 1000)), 'request')} to ${provider} for ${atLeast ? 'at least ' : ''}${count(files, 'file')}, one for each 1,000, and ${provider} may charge for them.`
+  }
+  // `?cloud`: the folder Photos of a made-up Amazon S3 bucket, looked
+  // through already (so its files are counted) but never listed for its map.
+  if (new URLSearchParams(window.location.search).has('cloud') && collections.length > 0) {
+    const place = 'the folder Photos in the Amazon S3 bucket family-photos'
+    bucketPlaces.set(CLOUD_ROOT, { place, kind: 's3' })
+    sources.push({
+      id: 7,
+      name: 'Photos',
+      root: CLOUD_ROOT,
+      items: 15_162,
+      bytes: 53.6 * 1024 ** 3,
+      bucket: place,
+      listingCost: listingCost(CLOUD_ROOT, cloudFiles().counted, true),
+    })
+  }
   // Folders left out of the backup, and whether a path is in one (case
   // ignored, as on Windows; never fooled by "Photos 2" beside "Photos").
   const leftOutFolders = new Set<string>()
@@ -1349,7 +1381,7 @@ export function demoBackend(): Backend {
           inCloud?.kind === 'gcs'
             ? { colderSaid: '96 files, 1.4 GB, are in Google’s Nearline, Coldline or Archive storage, which costs more to read out. Keevoro backs them up all the same.' }
             : {}
-        const cloud = inCloud ? { bucket: inCloud.place, ...colder } : {}
+        const cloud = inCloud ? { bucket: inCloud.place, ...colder, listingCost: listingCost(root, photos + videos + music, true) } : {}
         const entry = { id: known >= 0 ? sources[known].id : Date.now(), name: known >= 0 ? sources[known].name : inCloud ? root.split('/').pop() ?? name : name, root, items: photos + videos + music, bytes: (photos * 3.2 + videos * 48 + music * 20) * 1024 * 1024, ...online, ...cloud }
         if (known >= 0) sources[known] = entry
         else sources.push(entry)
@@ -1847,7 +1879,36 @@ export function demoBackend(): Backend {
     },
     onDrives: () => () => {},
     // A made-up survey of a big disk: three real places and one of icons.
-    async surveyPlace(path) {
+    async surveyPlace(path, costAgreed) {
+      // A cloud source is listed, a thousand at a time, once the cost is agreed.
+      if (inCloud(path)) {
+        const root = path.replace(/\/+$/, '')
+        const source = sources.find((s) => s.root === root)
+        if (!costAgreed) throw new Error(`${source?.listingCost ?? listingCost(root, null, false)} Agree to it, then ask again.`)
+        const total = root === CLOUD_ROOT ? cloudFiles().all : 2_400
+        const slow = new URLSearchParams(window.location.search).has('slow')
+        cloudStop = false
+        for (let listed = 0; listed < total; listed = Math.min(total, listed + 4_000)) {
+          await new Promise((r) => setTimeout(r, slow ? 500 : 60))
+          if (cloudStop) return { hints: [], folders: 0, files: listed, unreadable: 0, seconds: 1.2, stopped: true }
+          if (!cloudFailed && listed >= 20_000) {
+            cloudFailed = true
+            return {
+              hints: [],
+              folders: 0,
+              files: listed,
+              unreadable: 0,
+              seconds: 1.4,
+              stopped: false,
+              failed: `Keevoro couldn’t reach ${source?.bucket ?? 'the storage'}. Check the internet connection and try again. Nothing from this listing was kept.`,
+            }
+          }
+          surveyListeners.forEach((tell) => tell({ folders: Math.round(listed / 900), files: listed, photos: Math.round(listed * 0.3), videos: Math.round(listed / 120) }))
+        }
+        surveyListeners.forEach((tell) => tell({ folders: 14, files: total, photos: 14_788, videos: 374 }))
+        cloudListed.set(root, Math.floor(Date.now() / 1000))
+        return { hints: [], folders: 14, files: total, unreadable: 0, seconds: 2.1, stopped: false }
+      }
       const drive = path.replace(/[\\/]+$/, '')
       surveyed.add(drive)
       mappedAgain.add(drive)
@@ -1922,7 +1983,9 @@ export function demoBackend(): Backend {
         ],
       }
     },
-    stopSurvey: async () => {},
+    stopSurvey: async () => {
+      cloudStop = true
+    },
     onSurvey: (listener) => {
       surveyListeners.add(listener)
       return () => surveyListeners.delete(listener)
@@ -2326,6 +2389,22 @@ export function demoBackend(): Backend {
     // Looking inside a folder: a Pictures folder like the owner's, or any
     // other with a few photos in it.
     foldersInside: async (place) => {
+      if (inCloud(place)) {
+        const root = [...cloudListed.keys()].find((r) => place === r || place.startsWith(`${r}/`))
+        if (!root) return null
+        await later(40 * pace)
+        const folders = cloudFoldersInside(place) ?? []
+        return {
+          place,
+          surveyedAt: cloudListed.get(root) ?? 0,
+          complete: true,
+          folders,
+          photos: folders.reduce((n, f) => n + f.photos, 0),
+          videos: folders.reduce((n, f) => n + f.videos, 0),
+          bytes: folders.reduce((n, f) => n + f.bytes, 0),
+          onlineOnly: folders.reduce((n, f) => n + f.onlineOnly, 0),
+        }
+      }
       if (![...surveyed].some((root) => place === root || place.startsWith(`${root}\\`))) return null
       // The Music folder, by artist and album: tracks, never pictures.
       if (/\\Music$/.test(place)) {
@@ -2376,6 +2455,14 @@ export function demoBackend(): Backend {
     // Where the space goes: the owner's own disk, or any other place.
     spaceMap: async (request) => {
       const { place } = request
+      if (inCloud(place)) {
+        const root = [...cloudListed.keys()].find((r) => place === r || place.startsWith(`${r}/`))
+        if (!root) return null
+        await later(40 * pace)
+        const map = demoMap(request, () => undefined, cloudListed.get(root) ?? 0)
+        const files = root === CLOUD_ROOT ? cloudFiles().all : 2_400
+        return map && { ...map, listingCost: listingCost(root, files, false) }
+      }
       if (![...surveyed].some((root) => place === root || place.startsWith(`${root}\\`))) return null
       await later(40 * pace)
       const root = [...surveyed].find((r) => place === r || place.startsWith(`${r}\\`)) ?? place
@@ -2385,12 +2472,29 @@ export function demoBackend(): Backend {
       return map && stale ? { ...map, refresh: old === 'network' ? 'askFirst' : 'byItself' } : map
     },
     forgetMaps: async () => {
-      const forgotten = surveyed.size
+      const forgotten = surveyed.size + cloudListed.size
       surveyed.clear()
+      cloudListed.clear()
       return { forgotten }
     },
     folderFiles: async ({ place, from, count, sort, only }) => {
       await later(80 * pace)
+      if (inCloud(place)) {
+        const files = cloudFilesIn(place)
+        const shown = files
+          .filter((f) => only === 'all' || f.isVideo === (only === 'videos'))
+          .sort((a, b) =>
+            sort === 'name' ? a.name.localeCompare(b.name) : (sort === 'newest' ? b.modified - a.modified : a.modified - b.modified) || a.name.localeCompare(b.name),
+          )
+        return {
+          folder: place,
+          total: shown.length,
+          photos: files.filter((f) => !f.isVideo).length,
+          videos: files.filter((f) => f.isVideo).length,
+          onlineOnly: files.filter((f) => f.onlineOnly).length,
+          files: shown.slice(from, from + Math.min(count, 500)),
+        }
+      }
       const album = MUSIC_ALBUMS.find((a) => place.endsWith(`\\${a.folder.join('\\')}`))
       if (album) {
         const tracks: FileView[] = album.files.map(([name, bytes], i) => ({

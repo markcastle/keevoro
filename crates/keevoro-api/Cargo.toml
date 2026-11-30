@@ -24,6 +24,7 @@ keevoro-media.workspace = true
 keevoro-plugin.workspace = true
 keevoro-plugin-host.workspace = true
 keevoro-scan.workspace = true
+keevoro-storage.workspace = true
 keevoro-update.workspace = true
 serde.workspace = true
 schemars.workspace = true
@@ -34,6 +35,7 @@ ureq.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
+async-trait.workspace = true
 flate2.workspace = true
 image.workspace = true
 rusqlite.workspace = true

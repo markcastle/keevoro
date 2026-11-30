@@ -169,6 +169,15 @@ pub fn add(
     Ok((id, from))
 }
 
+/// What listing a bucket source for its map costs, in one sentence (see
+/// [`crate::summary::listing_cost`]), with how many files its last look
+/// through saw: at least that many, since what is in folders a look passes
+/// by is never counted.
+pub fn listing_cost(catalog: &Catalog, source: &keevoro_catalog::Source, place: &BucketPlace) -> String {
+    let seen = source.items + source.online_only + catalog.other_files(source.id).unwrap_or(0);
+    crate::summary::listing_cost(place.provider(), (seen > 0).then_some(seen), true)
+}
+
 /// Where a bucket source is, from what the catalog keeps of it.
 pub fn place_of(kept: Option<&str>) -> Option<BucketPlace> {
     serde_json::from_str(kept?).ok()
@@ -194,39 +203,21 @@ pub fn look_through(
     let _busy = keevoro_core::doing::doing(keevoro_core::doing::Work::LookingThroughASource);
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
     let prefix = place.listing_prefix();
-    let mut listed: Vec<keevoro_scan::bucket::Listed> = Vec::new();
     let mut progress = ScanProgress {
         folder: PathBuf::from(place.root()),
         ..ScanProgress::default()
     };
-    let mut next = None;
-    loop {
-        keevoro_core::pause::wait_while_paused();
-        if stopped() {
-            return Ok(ScanReport {
-                root: PathBuf::from(place.root()),
-                stopped: true,
-                ..ScanReport::default()
-            });
-        }
-        let page = runtime
-            .block_on(store.list_page(&prefix, next))
-            .map_err(|e| anyhow::anyhow!(reaching_said(place, &e)))?;
-        progress.files_seen += page.objects.len() as u64;
-        listed.extend(page.objects.into_iter().map(|o| keevoro_scan::bucket::Listed {
-            key: o.key.to_string(),
-            bytes: o.bytes,
-            modified: o.modified,
-            etag: o.etag,
-            class: o.class,
-            label: None,
-        }));
+    let Some(mut listed) = list_everything(&runtime, store, place, stopped, &mut |so_far| {
+        progress.files_seen = so_far.len() as u64;
         on_progress(&progress);
-        match page.next {
-            Some(more) => next = Some(more),
-            None => break,
-        }
-    }
+    })?
+    else {
+        return Ok(ScanReport {
+            root: PathBuf::from(place.root()),
+            stopped: true,
+            ..ScanReport::default()
+        });
+    };
     // Inside a Keevoro backup's originals each object carries the whole
     // fingerprint Keevoro gave it, so copies are known without a download.
     if inside_originals(&prefix) {
@@ -257,6 +248,58 @@ pub fn look_through(
     let (colder, colder_bytes) = in_colder_classes(place, &report, &listed);
     catalog.set_setting(&colder_key(&place.root()), &format!("{colder} {colder_bytes}"))?;
     Ok(report)
+}
+
+/// Lists everything in a bucket source, a page of up to a thousand objects
+/// at a time (one request each), downloading nothing. `stopped` is asked
+/// between pages, and a listing that is stopped gives `None`; one that fails
+/// part-way gives the error. Either way nothing shorter than the whole
+/// listing is ever given back, so part of a bucket is never taken for all
+/// of it. `on_page` hears everything listed so far after each page.
+pub fn list_everything(
+    runtime: &tokio::runtime::Runtime,
+    store: &ReadOnly,
+    place: &BucketPlace,
+    stopped: &dyn Fn() -> bool,
+    on_page: &mut dyn FnMut(&[keevoro_scan::bucket::Listed]),
+) -> Result<Option<Vec<keevoro_scan::bucket::Listed>>> {
+    let prefix = place.listing_prefix();
+    let mut listed: Vec<keevoro_scan::bucket::Listed> = Vec::new();
+    let mut next = None;
+    loop {
+        keevoro_core::pause::wait_while_paused();
+        if stopped() {
+            return Ok(None);
+        }
+        let page = runtime
+            .block_on(store.list_page(&prefix, next))
+            .map_err(|e| anyhow::anyhow!(reaching_said(place, &e)))?;
+        listed.extend(page.objects.into_iter().map(|o| keevoro_scan::bucket::Listed {
+            key: o.key.to_string(),
+            bytes: o.bytes,
+            modified: o.modified,
+            etag: o.etag,
+            class: o.class,
+            label: None,
+        }));
+        on_page(&listed);
+        match page.next {
+            Some(more) => next = Some(more),
+            None => return Ok(Some(listed)),
+        }
+    }
+}
+
+/// Lists a bucket source for the map of where the space goes and the look
+/// inside it, as [`list_everything`] does, on a runtime of its own.
+pub fn list_for_map(
+    store: &ReadOnly,
+    place: &BucketPlace,
+    stopped: &dyn Fn() -> bool,
+    on_page: &mut dyn FnMut(&[keevoro_scan::bucket::Listed]),
+) -> Result<Option<Vec<keevoro_scan::bucket::Listed>>> {
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
+    list_everything(&runtime, store, place, stopped, on_page)
 }
 
 /// The setting that says how many of a bucket source's files, and how many

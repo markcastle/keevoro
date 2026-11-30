@@ -267,7 +267,7 @@ impl Keevoro {
     /// As [`Keevoro::folders_inside`], but `None` when no remembered survey
     /// covers the place, so the app can survey it first and then look.
     pub fn folders_inside_if_surveyed(&self, place: &Path, backup: Option<&Named>) -> Result<Option<FoldersView>> {
-        let real = existing_folder(place)?;
+        let real = existing_place(place)?;
         let Some(loaded) = keevoro_engine::surveys::covering(&self.cache_folder(), &real) else {
             return Ok(None);
         };
@@ -323,14 +323,21 @@ impl Keevoro {
     /// for the videos in the page, their movie headers.
     pub fn files_in(&self, ask: &FilesRequest, backup: Option<&Named>) -> Result<FilesView> {
         let place = Path::new(&ask.place);
-        let real = existing_folder(place)?;
-        if let Some(said) = self.made_by_keevoro(&real) {
-            return Err(Error::refused(said));
+        let real = existing_place(place)?;
+        let cloud = keevoro_core::bucket::is_bucket_path(&real);
+        if !cloud {
+            if let Some(said) = self.made_by_keevoro(&real) {
+                return Err(Error::refused(said));
+            }
         }
         let kinds = self.kinds_for(backup);
         let kinds_listed_other = kinds.lists_other();
         let choices = Self::choices_for(backup);
-        let files = self.listing(&real, &kinds)?;
+        let files = if cloud {
+            self.cloud_listing(&real, &kinds)?
+        } else {
+            self.listing(&real, &kinds)?
+        };
         let shown = arranged(&files, ask.sort, ask.only);
         let page = shown
             .iter()
@@ -345,7 +352,8 @@ impl Keevoro {
                 bytes: f.bytes,
                 modified: f.modified,
                 online_only: f.online_only,
-                seconds: f.length(),
+                // A video in cloud storage is never opened to learn it.
+                seconds: if cloud { None } else { f.length() },
                 // A folder Keevoro made was refused above, so only the
                 // person's choices can leave a file here out.
                 left_out: choices
@@ -384,6 +392,61 @@ impl Keevoro {
             .map(|left| left.said)
     }
 
+    /// The files of a kind on the list directly in a folder of a cloud
+    /// source, by name, from the objects remembered beside its map: the
+    /// bucket is not listed again, and nothing in it is opened.
+    fn cloud_listing(
+        &self,
+        folder: &Path,
+        kinds: &keevoro_core::Kinds,
+    ) -> Result<std::sync::Arc<Vec<keevoro_engine::look::FileEntry>>> {
+        let not_listed = || {
+            Error::not_found(format!(
+                "Keevoro hasn't listed {} yet. See where the space goes in it first (keevoro survey, then keevoro map), \
+                 then look inside.",
+                friendly_path(folder)
+            ))
+        };
+        let loaded = keevoro_engine::surveys::covering(&self.cache_folder(), folder).ok_or_else(not_listed)?;
+        let root = &loaded.survey.map.root;
+        let by_folder = keevoro_engine::surveys::objects(&self.cache_folder(), root).ok_or_else(not_listed)?;
+        let inside = folder
+            .strip_prefix(root)
+            .map(|r| {
+                r.components()
+                    .map(|c| c.as_os_str().to_string_lossy().into_owned())
+                    .collect::<Vec<_>>()
+                    .join("/")
+            })
+            .map_err(|_| not_listed())?;
+        let rules = keevoro_core::SkipRules::default();
+        let mut files: Vec<keevoro_engine::look::FileEntry> = by_folder
+            .get(&inside)
+            .into_iter()
+            .flatten()
+            .filter(|o| rules.skip_file(o.name()).is_none())
+            .filter_map(|o| {
+                let (kind, looked_for) = o.name().rsplit_once('.').and_then(|(_, ending)| kinds.listed(ending))?;
+                Some(keevoro_engine::look::FileEntry {
+                    path: PathBuf::from(format!("{}/{}", friendly_path(folder), o.name())),
+                    name: o.name().to_string(),
+                    kind,
+                    bytes: o.bytes(),
+                    modified: o.modified(),
+                    online_only: o.archived(),
+                    looked_for,
+                })
+            })
+            .collect();
+        files.sort_by(|a, b| {
+            a.name
+                .to_lowercase()
+                .cmp(&b.name.to_lowercase())
+                .then(a.name.cmp(&b.name))
+        });
+        Ok(std::sync::Arc::new(files))
+    }
+
     fn listing(
         &self,
         folder: &Path,
@@ -416,6 +479,17 @@ impl Keevoro {
         kept.truncate(LISTINGS_KEPT);
         Ok(files)
     }
+}
+
+/// A place to answer about: a folder in its full form, as
+/// [`existing_folder`] gives it, or a place in cloud storage as it is
+/// written, which is never looked for on this computer.
+pub(crate) fn existing_place(place: &Path) -> Result<PathBuf> {
+    if keevoro_core::bucket::is_bucket_path(place) {
+        let written = crate::jobs::surveying::cloud_said(place);
+        return Ok(PathBuf::from(written.trim_end_matches('/')));
+    }
+    existing_folder(place)
 }
 
 /// The folder in its full form, or a plain sentence if it is not there.

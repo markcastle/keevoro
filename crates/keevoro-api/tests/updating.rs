@@ -1594,3 +1594,83 @@ fn galleries_kept_before_records_and_records_kept_now_read_back_and_leave_the_re
         false
     );
 }
+
+/// A cloud source's map (0.70) is remembered in Keevoro's cache as any map
+/// is, with its objects in a file of its own beside it, never in a catalog
+/// or `settings.json`. A Keevoro 0.37.1 left has no such map: a cloud
+/// source added after updating says it has not been listed and what
+/// listing it would cost, asking writes nothing of the person's, and a
+/// folder's map remembered as before still opens beside it.
+#[test]
+fn keevoro_0_37_1_left_has_no_cloud_maps_and_asking_for_one_writes_nothing_of_the_persons() {
+    let dir = tempfile::tempdir().unwrap();
+    let (keevoro, places) = as_0_37_1_left_it(dir.path());
+    let settings = places.folders.config.join("settings.json");
+    let before = std::fs::read(&settings).unwrap();
+    let catalog_file = places
+        .folders
+        .data
+        .join("backups/backup-1")
+        .join(keevoro_catalog::CATALOG_PATH);
+    ask(&keevoro, Op::FoundSummary, Some("Family photos"), Value::Null);
+    let place = keevoro_core::bucket::BucketPlace::new("s3", "eu-west-2", "family-photos", "Photos").unwrap();
+    keevoro_catalog::Catalog::open_in_library(&places.folders.data.join("backups/backup-1"))
+        .unwrap()
+        .add_bucket_source("Photos", &place.root(), &serde_json::to_string(&place).unwrap(), 1)
+        .unwrap();
+    let catalog_before = std::fs::read(&catalog_file).unwrap();
+    std::fs::create_dir_all(places.card.join("DCIM")).unwrap();
+    std::fs::write(places.card.join("DCIM").join("IMG_0048.jpg"), b"jpeg").unwrap();
+    let job = ask(
+        &keevoro,
+        Op::PlacesSurvey,
+        Some("Family photos"),
+        json!({ "place": places.card.display().to_string() }),
+    );
+    keevoro.wait(serde_json::from_value(job["id"].clone()).unwrap());
+
+    let sources = ask(&keevoro, Op::SourcesList, Some("Family photos"), Value::Null);
+    let cloud = sources
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["root"] == place.root())
+        .unwrap();
+    assert_eq!(
+        cloud["listingCost"],
+        "Listing it takes one request to Amazon S3 for each 1,000 files in it, and Amazon S3 may charge for them."
+    );
+    let e = call(
+        &keevoro,
+        Op::PlacesMap,
+        Some("Family photos"),
+        json!({ "place": place.root() }),
+    )
+    .unwrap_err();
+    assert_eq!(e.kind, keevoro_api::Kind::NotFound, "never listed: {e}");
+    let e = call(
+        &keevoro,
+        Op::PlacesSurvey,
+        Some("Family photos"),
+        json!({ "place": place.root() }),
+    )
+    .unwrap_err();
+    assert_eq!(
+        e.kind,
+        keevoro_api::Kind::Refused,
+        "not listed until the cost is agreed"
+    );
+    // The folder's map, remembered as maps always have been, still opens.
+    let card = ask(
+        &keevoro,
+        Op::PlacesMap,
+        Some("Family photos"),
+        json!({ "place": places.card.display().to_string() }),
+    );
+    assert!(card["top"]["bytes"].as_u64().unwrap() > 0);
+
+    assert_eq!(std::fs::read(&settings).unwrap(), before);
+    assert_eq!(std::fs::read(&catalog_file).unwrap(), catalog_before);
+    assert_eq!(ask(&keevoro, Op::PlacesForgetMaps, None, json!({}))["forgotten"], 1);
+    keevoro.wait_for_jobs();
+}

@@ -637,3 +637,165 @@ fn looking_through_a_bucket_source_again_keeps_the_name_the_person_gave_it() {
     let names: Vec<String> = bench.catalog.sources().unwrap().into_iter().map(|s| s.name).collect();
     assert_eq!(names, ["Holiday videos"]);
 }
+
+/// A bucket that gives its listing a few objects a page, writes down every
+/// call made to it, refuses every write, and can lose the connection on
+/// one page.
+struct Paged {
+    objects: Vec<ObjectInfo>,
+    per_page: usize,
+    /// The page (from 0) that fails, if any.
+    fails_at: Option<usize>,
+    calls: std::sync::Mutex<Vec<String>>,
+    capabilities: Capabilities,
+}
+
+impl Paged {
+    fn holding(keys: &[&str], per_page: usize) -> Arc<Self> {
+        Arc::new(Self {
+            objects: keys
+                .iter()
+                .map(|key| ObjectInfo {
+                    key: ObjectKey::new((*key).to_string()).unwrap(),
+                    bytes: 10,
+                    metadata: std::collections::BTreeMap::new(),
+                    modified: Some(1_560_000_000),
+                    etag: None,
+                    class: None,
+                })
+                .collect(),
+            per_page,
+            fails_at: None,
+            calls: std::sync::Mutex::new(Vec::new()),
+            capabilities: Capabilities {
+                multipart: None,
+                conditional_create: false,
+                server_checksums: false,
+                custom_metadata: false,
+                whole_files_preferred: false,
+                counts_its_own_bytes: false,
+            },
+        })
+    }
+
+    fn calls(&self) -> Vec<String> {
+        self.calls.lock().unwrap().clone()
+    }
+
+    fn called(&self, what: &str) {
+        self.calls.lock().unwrap().push(what.to_string());
+    }
+}
+
+#[async_trait::async_trait]
+impl ObjectStore for Paged {
+    fn capabilities(&self) -> &Capabilities {
+        &self.capabilities
+    }
+    async fn check_connection(&self) -> std::result::Result<ConnectionReport, StorageError> {
+        self.called("check");
+        Err(StorageError::AccessDenied("only ever read".into()))
+    }
+    async fn head(&self, _: &ObjectKey) -> std::result::Result<Option<ObjectInfo>, StorageError> {
+        self.called("head");
+        Ok(None)
+    }
+    async fn get(&self, _: &ObjectKey) -> std::result::Result<Vec<u8>, StorageError> {
+        self.called("get");
+        Err(StorageError::AccessDenied("not downloaded".into()))
+    }
+    async fn put(&self, _: &ObjectKey, _: ByteSource, _: &PutOptions) -> std::result::Result<PutReceipt, StorageError> {
+        self.called("put");
+        Err(StorageError::AccessDenied("only ever read".into()))
+    }
+    async fn list_page(&self, prefix: &str, next: Option<String>) -> std::result::Result<ListPage, StorageError> {
+        self.called("list");
+        let page: usize = next.as_deref().map_or(0, |n| n.parse().unwrap());
+        if self.fails_at == Some(page) {
+            return Err(StorageError::Network("connection reset".into()));
+        }
+        let matching: Vec<ObjectInfo> = self
+            .objects
+            .iter()
+            .filter(|o| o.key.as_str().starts_with(prefix))
+            .cloned()
+            .collect();
+        let objects: Vec<ObjectInfo> = matching
+            .iter()
+            .skip(page * self.per_page)
+            .take(self.per_page)
+            .cloned()
+            .collect();
+        let more = (page + 1) * self.per_page < matching.len();
+        Ok(ListPage {
+            objects,
+            next: more.then(|| (page + 1).to_string()),
+        })
+    }
+    async fn delete(&self, _: &ObjectKey) -> std::result::Result<(), StorageError> {
+        self.called("delete");
+        Err(StorageError::AccessDenied("only ever read".into()))
+    }
+    async fn download_to(&self, _: &ObjectKey, _: &Path) -> std::result::Result<Downloaded, StorageError> {
+        self.called("download");
+        Err(StorageError::AccessDenied("not downloaded".into()))
+    }
+}
+
+fn twelve_files() -> Vec<String> {
+    (0..12)
+        .map(|n| format!("Photos/{}/IMG_{n:04}.jpg", if n < 5 { "2019" } else { "2020" }))
+        .collect()
+}
+
+#[test]
+fn a_bucket_is_listed_for_its_map_a_page_at_a_time_and_nothing_else_is_asked() {
+    let keys = twelve_files();
+    let mut with_others: Vec<&str> = keys.iter().map(String::as_str).collect();
+    with_others.push("Elsewhere/IMG_0048.jpg");
+    let store = Paged::holding(&with_others, 5);
+    let place = BucketPlace::new("s3", "eu-west-2", "family", "Photos").unwrap();
+    let mut heard = Vec::new();
+    let listed = list_for_map(&ReadOnly::new(store.clone()), &place, &|| false, &mut |so_far| {
+        heard.push(so_far.len());
+    })
+    .unwrap()
+    .unwrap();
+    assert_eq!(listed.len(), 12, "only inside the folder chosen");
+    assert_eq!(heard, [5, 10, 12], "how many so far, after each page");
+    assert_eq!(
+        store.calls(),
+        ["list", "list", "list"],
+        "only listed: nothing read or written"
+    );
+}
+
+#[test]
+fn a_listing_that_fails_part_way_gives_nothing_shorter_than_the_whole() {
+    let keys = twelve_files();
+    let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
+    let mut store = Paged::holding(&keys, 5);
+    Arc::get_mut(&mut store).unwrap().fails_at = Some(1);
+    let place = BucketPlace::new("s3", "eu-west-2", "family", "").unwrap();
+    let e = list_for_map(&ReadOnly::new(store.clone()), &place, &|| false, &mut |_| {}).unwrap_err();
+    assert_eq!(
+        e.to_string(),
+        "Keevoro couldn't reach the Amazon S3 bucket family. Check the internet connection and try again."
+    );
+    assert_eq!(store.calls(), ["list", "list"]);
+}
+
+#[test]
+fn a_listing_that_is_stopped_gives_nothing() {
+    let keys = twelve_files();
+    let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
+    let store = Paged::holding(&keys, 5);
+    let place = BucketPlace::new("s3", "eu-west-2", "family", "").unwrap();
+    let pages = std::cell::Cell::new(0);
+    let listed = list_for_map(&ReadOnly::new(store.clone()), &place, &|| pages.get() >= 2, &mut |_| {
+        pages.set(pages.get() + 1);
+    })
+    .unwrap();
+    assert!(listed.is_none(), "stopped after two pages: none of it is given");
+    assert_eq!(store.calls(), ["list", "list"], "and nothing more is asked");
+}

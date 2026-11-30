@@ -369,6 +369,35 @@ fn online_only_in(n: usize, bytes: Option<u64>, service: &str) -> Option<String>
     })
 }
 
+/// How many files cloud storage lists in one request.
+pub const LISTED_PER_REQUEST: u64 = 1_000;
+
+/// What listing a cloud source costs, in one sentence, said before it is
+/// listed for the map of where the space goes and the look inside: about
+/// one request for each 1,000 files, with the size of the job when it is
+/// known (`at_least` when some of it was never counted, such as what is in
+/// folders Keevoro never looks through). No price is said: Keevoro's table
+/// of prices (`keevoro_core::egress`) holds none for requests.
+pub fn listing_cost(provider: &str, files: Option<u64>, at_least: bool) -> String {
+    match files {
+        Some(files) => format!(
+            "Listing it takes about {} to {provider} for {}{}, one for each {}, and {provider} may charge for them.",
+            count(
+                usize::try_from(files.div_ceil(LISTED_PER_REQUEST).max(1)).unwrap_or(usize::MAX),
+                "request"
+            ),
+            if at_least { "at least " } else { "" },
+            count(usize::try_from(files).unwrap_or(usize::MAX), "file"),
+            thousands(usize::try_from(LISTED_PER_REQUEST).unwrap_or(1_000)),
+        ),
+        None => format!(
+            "Listing it takes one request to {provider} for each {} files in it, and {provider} may charge for \
+             them.",
+            thousands(usize::try_from(LISTED_PER_REQUEST).unwrap_or(1_000))
+        ),
+    }
+}
+
 /// What is said of files in a bucket source that are in archive storage
 /// (Amazon's Glacier Flexible Retrieval or Deep Archive), which cannot be
 /// read until they are restored, so are not backed up.
@@ -752,6 +781,25 @@ mod tests {
             check_advised_words("the folder F:\\Family Backup", false),
             "The folder F:\\Family Backup went away during this backup. To be certain, \"Check they all arrived\" \
              looks at each one again."
+        );
+    }
+
+    #[test]
+    fn listing_a_cloud_source_is_said_by_its_requests_with_the_size_of_the_job_when_known() {
+        assert_eq!(
+            listing_cost("Amazon S3", Some(48_210), false),
+            "Listing it takes about 49 requests to Amazon S3 for 48,210 files, one for each 1,000, and Amazon S3 \
+             may charge for them."
+        );
+        assert_eq!(
+            listing_cost("Cloudflare R2", Some(12), true),
+            "Listing it takes about 1 request to Cloudflare R2 for at least 12 files, one for each 1,000, and \
+             Cloudflare R2 may charge for them."
+        );
+        assert_eq!(
+            listing_cost("Google Cloud Storage", None, false),
+            "Listing it takes one request to Google Cloud Storage for each 1,000 files in it, and Google Cloud \
+             Storage may charge for them."
         );
     }
 }

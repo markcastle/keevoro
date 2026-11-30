@@ -109,6 +109,7 @@ export const ROWS: RowInfo[] = [
   { id: 'howCheck', section: 'howTo', title: 'Check a backup is all there', words: 'check arrived prove every copy verify safe missing damaged' },
   { id: 'howWindowClosed', section: 'howTo', title: 'Bring Keevoro back when its window is closed', words: 'closed window icon clock tray menu bar open again where gone' },
   { id: 'howLeaveOut', section: 'howTo', title: 'Leave a folder out', words: 'skip exclude ignore folder not back up' },
+  { id: 'howCloudInside', section: 'howTo', title: 'See what is in cloud storage', words: 'bucket cloud s3 r2 google map space look inside list requests cost' },
   { id: 'howKinds', section: 'howTo', title: 'Change which kinds of file are backed up', words: 'photos videos other files types documents music' },
   { id: 'howNewComputer', section: 'howTo', title: 'Move to a new computer', words: 'another computer move moving replace laptop' },
 

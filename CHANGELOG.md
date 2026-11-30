@@ -6,7 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
-Nothing yet.
+### Added
+
+- **Look inside and Where the space goes for cloud storage.** A bucket added as a source now has **Look inside** and **Where the space goes**, as a folder does, both made from a list of what is in it: names, sizes and dates, with nothing downloaded. Making that list takes about one request for every 1,000 files, which the storage may charge for, so Keevoro says how many before it lists and lets you choose, shows how far it has got with **Stop**, and remembers the list, so opening either again costs nothing; **Map again** asks first. A listing that is stopped or fails part-way keeps nothing, so part of a bucket is never shown as if it were all of it. Look inside shows a cloud source as a list, not pictures, for now. From the command line, `keevoro survey` lists a cloud source when given `--yes`, and `keevoro map`, `keevoro folders` and `keevoro files` answer from that list. Thanks to Adam Sparshott for the idea.
 
 ## [0.69.0] - 2026-11-30
 

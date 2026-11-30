@@ -381,6 +381,28 @@ pub struct SurveyView {
     pub online_only: usize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub online_only_said: Option<String>,
+    /// For a cloud source, why its listing did not finish, in words: it
+    /// failed part-way, and nothing from it was kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failed: Option<String>,
+}
+
+impl SurveyView {
+    /// A survey that found nothing: what a listing stopped or failed says.
+    pub(crate) fn nothing() -> Self {
+        Self {
+            hints: Vec::new(),
+            folders: 0,
+            files: 0,
+            unreadable: 0,
+            seconds: 0.0,
+            stopped: false,
+            left_out: Vec::new(),
+            online_only: 0,
+            online_only_said: None,
+            failed: None,
+        }
+    }
 }
 
 /// One thing a job said. It is written out as the shape inside it, with
@@ -540,6 +562,7 @@ mod tests {
                 left_out: Vec::new(),
                 online_only: 2,
                 online_only_said: keevoro_engine::summary::online_only(2, None, std::path::Path::new("/media/card")),
+                failed: None,
             }),
             Said::Send(SendEvent::progress("Getting ready")),
             Said::Send(SendEvent::finished(b"Done.\n", Some("x".into()), Outcome::Unreachable)),
