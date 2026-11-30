@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="referrer" content="no-referrer">
+<title>Gallery</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="plain.css">
+<script src="plain.js" defer></script>
+</head>
+<body>
+<header class="masthead">
+  <h1 id="title" class="title">Gallery</h1>
+  <p id="summary" class="summary"></p>
+</header>
+
+<main id="pictures" class="pictures" aria-busy="true">
+  <p id="loading" class="loading">Opening the gallery&hellip;</p>
+</main>
+
+<section id="problem" class="state" hidden aria-labelledby="problem-title">
+  <h2 id="problem-title">This gallery couldn&rsquo;t be opened</h2>
+  <p>Check that you&rsquo;re connected to the internet, then try again.</p>
+  <button type="button" id="again" class="button">Try again</button>
+</section>
+
+<section id="empty" class="state" hidden aria-labelledby="empty-title">
+  <h2 id="empty-title">Nothing here yet</h2>
+  <p>When pictures are added to this gallery, you&rsquo;ll see them here.</p>
+</section>
+
+<div id="more" class="more" hidden>
+  <p>Couldn&rsquo;t show the rest of the pictures.</p>
+  <button type="button" id="more-again" class="button quiet">Try again</button>
+</div>
+<div id="end" class="end" aria-hidden="true"></div>
+
+<dialog id="viewer" class="viewer" aria-labelledby="viewer-name">
+  <div class="viewer-bar">
+    <p class="viewer-caption">
+      <span id="viewer-name" class="viewer-name"></span>
+      <span id="viewer-date" class="viewer-date"></span>
+    </p>
+    <a id="viewer-download" class="button" download hidden>Download original</a>
+    <button type="button" id="viewer-close" class="round" aria-label="Close">
+      <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" focusable="false"><path d="M5 5l10 10M15 5L5 15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+    </button>
+  </div>
+  <div id="viewer-stage" class="viewer-stage">
+    <img id="viewer-image" class="viewer-image" alt="">
+    <video id="viewer-video" class="viewer-video" controls playsinline preload="metadata" hidden></video>
+  </div>
+  <p id="viewer-note" class="viewer-note" hidden>This video can&rsquo;t be played here, so it is shown as a still.</p>
+  <button type="button" id="viewer-previous" class="round side previous" aria-label="Previous picture">
+    <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" focusable="false"><path d="M12.5 4l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  </button>
+  <button type="button" id="viewer-next" class="round side next" aria-label="Next picture">
+    <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" focusable="false"><path d="M7.5 4l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  </button>
+  <p id="viewer-count" class="viewer-count" aria-live="polite"></p>
+</dialog>
+
+<template id="tile">
+  <li class="cell">
+    <button type="button" class="tile">
+      <img class="thumb" alt="" loading="lazy" decoding="async" width="400" height="400">
+      <span class="badge" hidden>
+        <svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true" focusable="false"><path d="M3 1.8v8.4L10 6z" fill="currentColor"/></svg>
+        <span class="badge-time"></span>
+      </span>
+    </button>
+    <span class="cell-name"></span>
+  </li>
+</template>
+</body>
+</html>

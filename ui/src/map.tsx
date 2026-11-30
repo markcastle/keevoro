@@ -15,6 +15,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Backend, LeftOutFolder, MapNode, MapView } from './backend'
 import { ago, files, share, size } from './format'
+import { InfoTip } from './infoTip'
 import { nameOf } from './inside'
 import { LeaveOutButton, LeftOutSaid } from './leaveOut'
 import { MapCanvas, MapKey, mapReading } from './mapCanvas'
@@ -23,7 +24,8 @@ import type { Picked } from './mapWords'
 import { KindsList } from './mapKinds'
 import { SurveyingPanel, useAfterSurvey } from './surveyFirst'
 import { SummaryRing } from './summaryRing'
-import { chooseSpaceView, savedSpaceView } from './spaceView'
+import { scrollerOf } from './scroller'
+import { chooseSpaceList, chooseSpaceView, savedSpaceList, savedSpaceView } from './spaceView'
 import type { SpaceView } from './spaceView'
 import { gathered, GATHER_LEAST } from './treemap'
 
@@ -61,7 +63,11 @@ export function SpaceScreen(props: {
   const narrow = useNarrow()
   const [wholeMap, setWholeMap] = useState(false)
   // The list by folder, or by kind of file with what was picked there.
-  const [byKind, setByKind] = useState(false)
+  const [byKind, setByKindNow] = useState(() => savedSpaceList() === 'kind')
+  const setByKind = (kind: boolean) => {
+    setByKindNow(kind)
+    chooseSpaceList(kind ? 'kind' : 'folder')
+  }
   const [picked, setPicked] = useState<Picked | null>(null)
   // The map beside the list, or the list alone, as last chosen here.
   const [shown, setShown] = useState<SpaceView>(savedSpaceView)
@@ -168,16 +174,21 @@ export function SpaceScreen(props: {
         <h1>Where the space goes on {name}</h1>
         <p className="status">
           {size(top.bytes)} in {top.name}: photos {size(top.photoBytes)}, videos {size(top.videoBytes)},{' '}
+          {top.musicBytes ? `music ${size(top.musicBytes)}, ` : ''}
           {top.carriedBytes ? `other files to carry along ${size(top.carriedBytes)}, ` : ''}everything else{' '}
           {size(top.otherBytes)}.{' '}
           {view.backup
             ? `This backup would take ${size(top.wouldBackUp)} of it.`
-            : `${size(top.wouldBackUp)} of it is ${top.carried ? 'photos, videos and other files' : 'photos and videos'} Keevoro would back up.`}
+            : `${size(top.wouldBackUp)} of it is ${top.carried ? 'photos, videos and other files' : top.music ? 'photos, videos and music' : 'photos and videos'} Keevoro would back up.`}
         </p>
         <p className="quiet small">
-          Each box is a folder or file, sized by the room it takes; click one to choose it, and again to go inside.
-          Grey boxes are not photos or videos. They are shown so you can see what is taking the room; Keevoro will not
-          back them up. Nothing here is opened or changed. Mapped {ago(view.surveyedAt)}.{' '}
+          Click a box to choose it, and again to go inside. Grey is not backed up.
+          <InfoTip about="the map">
+            Each box is a folder or file, sized by the room it takes. Grey boxes are not photos or videos. They are
+            shown so you can see what is taking the room; Keevoro will not back them up. Nothing here is opened or
+            changed.
+          </InfoTip>{' '}
+          Mapped {ago(view.surveyedAt)}.{' '}
           <button
             className="link"
             onClick={again}
@@ -226,23 +237,10 @@ export function SpaceScreen(props: {
           picked={byKind && picked && picked.ending === undefined ? picked.kind : null}
           onPick={(kind) => {
             setPicked(kind ? { kind } : null)
-            if (kind) setByKind(true)
+            // Shown for now, not remembered: it was the ring that was pressed, not the tab.
+            if (kind) setByKindNow(true)
           }}
         />
-        <div className="segmented view-switch" role="group" aria-label="Show as">
-          {(['map', 'list'] as const).map((v) => (
-            <button
-              key={v}
-              aria-pressed={shown === v}
-              onClick={() => {
-                setShown(v)
-                chooseSpaceView(v)
-              }}
-            >
-              {v === 'map' ? 'Map' : 'List'}
-            </button>
-          ))}
-        </div>
       </div>
       <p className="visually-hidden" aria-live="polite">
         In {top.name}: {size(top.bytes)}
@@ -269,17 +267,34 @@ export function SpaceScreen(props: {
               onOpenGathered={openGathered}
               onShare={setMapShare}
             />
-            <MapKey carried={(top.carried ?? 0) > 0} />
+            <MapKey carried={(top.carried ?? 0) > 0} music={(top.music ?? 0) > 0} />
           </div>
         )}
         <div className="space-side">
-          <div className="segmented list-tabs" role="tablist" aria-label="Show the list">
-            <button role="tab" id="by-folder" aria-selected={!byKind} aria-controls="space-list-panel" onClick={() => setByKind(false)}>
-              By folder
-            </button>
-            <button role="tab" id="by-kind" aria-selected={byKind} aria-controls="space-list-panel" onClick={() => setByKind(true)}>
-              By kind of file
-            </button>
+          {/* How the list is cut, and whether the map shows, side by side on one row. */}
+          <div className="list-controls">
+            <div className="segmented list-tabs" role="tablist" aria-label="Show the list">
+              <button role="tab" id="by-folder" aria-selected={!byKind} aria-controls="space-list-panel" onClick={() => setByKind(false)}>
+                By folder
+              </button>
+              <button role="tab" id="by-kind" aria-selected={byKind} aria-controls="space-list-panel" onClick={() => setByKind(true)}>
+                By kind of file
+              </button>
+            </div>
+            <div className="segmented view-switch" role="group" aria-label="Show as">
+              {(['map', 'list'] as const).map((v) => (
+                <button
+                  key={v}
+                  aria-pressed={shown === v}
+                  onClick={() => {
+                    setShown(v)
+                    chooseSpaceView(v)
+                  }}
+                >
+                  {v === 'map' ? 'Map' : 'List'}
+                </button>
+              ))}
+            </div>
           </div>
           <div id="space-list-panel" role="tabpanel" aria-labelledby={byKind ? 'by-kind' : 'by-folder'}>
             {byKind ? (
@@ -452,10 +467,14 @@ export function SpaceList(props: {
     return [{ node, within: false }, ...members]
   })
   const at = Math.max(0, rows.findIndex((r) => keyOf(r.node) === props.chosen))
-  // The row pointed at on the map is brought into view in the list.
+  // The row pointed at on the map is lit in the list, and brought into view where the list scrolls by itself.
   useEffect(() => {
     if (!props.lit) return
-    body.current?.querySelector<HTMLElement>(`[data-key="${CSS.escape(props.lit)}"]`)?.scrollIntoView({ block: 'nearest' })
+    const row = body.current?.querySelector<HTMLElement>(`[data-key="${CSS.escape(props.lit)}"]`)
+    // Only within a list that scrolls by itself. Pointing at the map must
+    // never move the page: that carried the map away from under the pointer.
+    const box = scrollerOf(row ?? null)
+    if (row && box && body.current?.closest('.space-list')?.contains(box)) row.scrollIntoView({ block: 'nearest' })
   }, [props.lit])
   const focusRow = (i: number) => {
     const row = body.current?.querySelectorAll<HTMLElement>('tr')[i]
@@ -550,10 +569,11 @@ function ShareBar(props: { node: MapNode; whole: number }) {
   const { node, whole } = props
   const part = (bytes: number) => `${whole > 0 ? (bytes * 100) / whole : 0}%`
   return (
-    <span className="share" title={`${files(node.photos, node.videos, node.carried ?? 0)}, ${size(node.bytes)}`}>
+    <span className="share" title={`${files(node.photos, node.videos, node.carried ?? 0, node.music ?? 0)}, ${size(node.bytes)}`}>
       <span className="share-bar" aria-hidden>
         <span className="photo" style={{ width: part(node.photoBytes) }} />
         <span className="video" style={{ width: part(node.videoBytes) }} />
+        {node.musicBytes ? <span className="music" style={{ width: part(node.musicBytes) }} /> : null}
         {node.carriedBytes ? <span className="carried" style={{ width: part(node.carriedBytes) }} /> : null}
         <span className="other" style={{ width: part(node.otherBytes) }} />
       </span>

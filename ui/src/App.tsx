@@ -3,7 +3,7 @@
 // Keevoro is used by people who would not call themselves technical, so
 // the app is a short walk with one question per screen:
 //
-//   1  Find your photos              pick a drive, or a folder
+//   1  Find your photos (or music)   pick a drive, or a folder; named for what the backup is for
 //   2  Choose what to keep           collections, all kept unless you say
 //   3  Back them up somewhere safe   another disk, or cloud storage
 //
@@ -20,8 +20,10 @@
 import { DifferentDriveAsked, PassedOver } from './differentDrive'
 import { ByItselfDetail } from './byItself'
 import { ScheduleCard, useNoteWindowUse } from './schedule'
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
+import { AwayPanel } from './away'
+import { OnArrival } from './onArrival'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { ReactNode, RefObject } from 'react'
 
 import { backend } from './backend'
 import { scrollerOf } from './scroller'
@@ -56,52 +58,83 @@ import type {
   Source,
   Backup,
   Update,
+  WantsView,
+  WantsWord,
 } from './backend'
-import { about, count, files, size, thousands, wholePlace } from './format'
+import { about, count, files, heading, musicOnly, named, namedWithOthers, size, thousands, wholePlace } from './format'
 import { heldShare } from './held'
+import { PAGE_SIZES, type PageSize, choosePageSize, pageHolding, pageOf, pagesWords, savedPageSize } from './pages'
 import lockupDarkLargeUrl from './assets/keevoro-lockup-reversed-large.png'
 import lockupShadowUrl from './assets/keevoro-lockup-shadow.png'
 import lockupDarkUrl from './assets/keevoro-lockup-reversed.png'
 import lockupUrl from './assets/keevoro-lockup.png'
 import { ClearUnfinished } from './tidy'
+import { MoreMenu } from './moreMenu'
+import type { MenuChoice } from './moreMenu'
 import { FoundPicture, Viewer } from './pictures'
 import { LookInside } from './inside'
 import { SpaceScreen } from './map'
 import { LiveMap } from './liveMap'
-import { OpenSourceLicences } from './licences'
-import { LeaveOutButton, LeftOutByYou, LeftOutSaid, leftOutByYou } from './leaveOut'
+import { LeftOutByYou, LeftOutSaid, leftOutByYou } from './leaveOut'
 import { VirtualTiles } from './tiles'
-import { SourceWants } from './wants'
+import { BackingUpLine, SourceWants, WhatToBackUp } from './wants'
+import { HoldsContext, foundFor, foundOrNoneFor, useHolds } from './holds'
+import { NEW_BACKUP_WANTS } from './wantsRule'
 import { ArrangeQuestion, KeptFoldersSection, SourceArrange, arrangedLine, keptSaid } from './arrange'
 import { OtherFilesScreen, OtherFilesSection } from './otherFiles'
 import { ThereNow, WhatWasFound } from './whatIsThere'
 import { PutRight } from './putRight'
 import { ManageBackups } from './manageBackups'
+import { GalleryScreen } from './gallery'
+import { ConnectAgain, OpenFrom } from './openFrom'
 import { CheckLine, CheckStopped } from './checking'
 import { WindowAsks } from './tray'
-import { certain, mainButtonWords, outOfReachLine } from './thereWords'
+import { certain, mainButtonWords, needingAttention, outOfReachLine } from './thereWords'
 import { SyncedCard } from './synced'
-import { GoogleClassNote, StorageFields } from './storageForm'
-import { CompareStorage } from './compare'
+import { GoogleClassNote, StorageCostNote, StorageFields } from './storageForm'
+import { CompareSheet, CompareStorage } from './compare'
 import { AddBucketSource, CloudCost, CloudSourceIcon } from './bucketSource'
 import { Explained } from './explained'
-import { SettingsScreen } from './settings/shell'
+import { onDrive, useDrives } from './drives'
+import { WholeDiskAsked } from './wholeDisk'
+import { SurveyHints } from './surveyHints'
+import { groupHints, outBy } from './surveyGroups'
+import { InfoTip } from './infoTip'
+import { splitSummary, wentWell } from './summaryLines'
+import { Tick } from './tick'
+import { PlaceScreen } from './settings/shell'
 import { parsePlace, placeOfRow } from './settings/places'
-import type { SettingsPlace } from './settings/places'
+import type { Place as PlaceAt, Where } from './settings/places'
+import type { Going } from './settings/help'
+import type { SetUp } from './stratus'
 
 type Step = 'find' | 'choose' | 'send'
 /** Looking inside a collection, or at what was set aside, sits on top of step 2. */
-type Overlay = { collection: Collection } | 'setAside' | 'duplicates' | 'settings' | 'activity' | 'about' | 'backups' | null
+type Overlay = { collection: Collection } | 'setAside' | 'duplicates' | Where | 'activity' | 'backups' | 'gallery' | null
 
-const STEPS: { id: Step; title: string }[] = [
-  { id: 'find', title: 'Find your photos' },
+/** Something asked of the backup screen from elsewhere: to add a destination, or set up one a comparison chose. */
+type SendAsk = { adding: true } | { setUp: SetUp }
+
+/** The three steps, the first named for what the backup is for: "Find your music". */
+const stepsFor = (holds: readonly string[]): { id: Step; title: string }[] => [
+  { id: 'find', title: `Find your ${heading(holds)}` },
   { id: 'choose', title: 'Choose what to keep' },
   { id: 'send', title: 'Back them up somewhere safe' },
 ]
 
-/** How many are kept, in words: photos and videos as ever, or files once other files are among them. */
-const all = (n: number, withOthers = false) =>
-  withOthers ? count(n, 'file') : n === 1 ? '1 photo or video' : `${n.toLocaleString()} photos and videos`
+/**
+ * How many are kept, in words: photos and videos as ever, tracks for a
+ * backup of music alone, or files once music or other files are among
+ * photos and videos.
+ */
+const all = (n: number, withOthers = false, holds: readonly string[] = ['photos', 'videos']) =>
+  musicOnly(holds) && !withOthers
+    ? count(n, 'track')
+    : withOthers || holds.includes('music')
+      ? count(n, 'file')
+      : n === 1
+        ? '1 photo or video'
+        : `${n.toLocaleString()} photos and videos`
 
 export function App() {
   const [api, setApi] = useState<Backend | null>(null)
@@ -111,10 +144,21 @@ export function App() {
   const [found, setFound] = useState<Discover | null>(null)
   const [step, setStep] = useState<Step>('find')
   const [overlay, setOverlay] = useState<Overlay>(null)
-  // Where Settings is, remembered while Keevoro is open, so it opens there again.
-  const [settingsAt, setSettingsAt] = useState<SettingsPlace>({ section: null })
+  // Goes up each time the logo is pressed, so whatever a screen has open is closed.
+  const [homeAsked, setHomeAsked] = useState(0)
+  // Where Settings and Help are, remembered while Keevoro is open, so each opens there again.
+  const [placesAt, setPlacesAt] = useState<Record<Where, PlaceAt>>({
+    settings: { where: 'settings', section: null },
+    help: { where: 'help', section: null },
+  })
+  const setPlace = (at: PlaceAt) => setPlacesAt((now) => ({ ...now, [at.where]: at }))
+  // What Help or a link asked of the backup screen, until it has been done.
+  const [sendAsk, setSendAsk] = useState<SendAsk | null>(null)
   // Manage backups opened from Settings goes back there.
   const [backupsFromSettings, setBackupsFromSettings] = useState(false)
+  // Opening a backup that is already somewhere, from the first screen,
+  // Manage backups or Help.
+  const [openingFrom, setOpeningFrom] = useState(false)
   const [scan, setScan] = useState<ScanEvent | null>(null)
   const [justFound, setJustFound] = useState<ScanEvent | null>(null)
   // Background checking of files a quick search only sampled.
@@ -213,14 +257,15 @@ export function App() {
     scroller.scrollTop = overlay === null ? wasAt.current : 0
   }, [overlay])
 
-  // The screen a report is about, when the foot of the window opened it.
+  // The screen a report is about, when the foot of the side band opened Help.
   const [reportFrom, setReportFrom] = useState<string | null>(null)
-  /** Opens Settings where it was, or at a place asked for: a section, a page, or a row to bring into view. */
-  const openSettings = (at?: SettingsPlace) => {
-    if (at) setSettingsAt(at)
+  /** Opens Settings or Help where it was, or at a place asked for: a section, a page, or a row to bring into view. */
+  const openPlace = (where: Where, at?: PlaceAt) => {
+    if (at) setPlace(at)
     setReportFrom(null)
-    show('settings')
+    show(at?.where ?? where)
   }
+  const openSettings = (at?: PlaceAt) => openPlace('settings', at)
 
   const refresh = useCallback((from: Backend) => from.discover().then(setFound).catch(report), [report])
 
@@ -295,6 +340,16 @@ export function App() {
     (view: ArrangeView) => backupId && setArrangedFor({ backup: backupId, view }),
     [backupId],
   )
+  // What the open backup is for, kept with the backup it is for.
+  const [holdsFor, setHoldsFor] = useState<{ backup: string; wants: WantsWord[] } | null>(null)
+  const holds: WantsWord[] = holdsFor && holdsFor.backup === backupId ? holdsFor.wants : NEW_BACKUP_WANTS
+  useEffect(() => {
+    if (!api || !backupId) return
+    api
+      .backupWants()
+      .then((view) => setHoldsFor({ backup: backupId, wants: view.wants }))
+      .catch(report)
+  }, [api, backupId, report])
   const somethingFound = (found?.collections.length ?? 0) > 0
   useEffect(() => {
     if (!api || !backupId || !somethingFound || arranged?.asked) return
@@ -303,6 +358,15 @@ export function App() {
   }, [api, backupId, somethingFound, found?.sources.length, arranged?.asked, setArranged, report])
 
   if (!api || !state) return <div className="blank" />
+
+  // What the backup is for changed, from any screen: the words follow at
+  // once, and music asked for where none was looked for is looked for now.
+  const wantsChanged = (view: WantsView) => {
+    if (backupId) setHoldsFor({ backup: backupId, wants: view.wants })
+    if (view.looksAgain) api.lookAgain().catch(report)
+    void refresh(api)
+  }
+  const STEPS = stepsFor(holds)
 
   // Opening a backup (a new one, or another one) shows what it holds.
   const openBackup = (opened: Promise<AppState>) =>
@@ -335,20 +399,11 @@ export function App() {
           return
         }
         const at = parsePlace(page)
-        if (at) openSettings(at.section === null ? undefined : at)
+        if (at) openPlace(at.where, at.section === null ? undefined : at)
       }}
       onProblem={report}
     />
   )
-
-  if (!state.backup) {
-    return (
-      <>
-        <Welcome onStart={(name) => openBackup(api.startBackup(name))} problem={problem} />
-        {asks}
-      </>
-    )
-  }
 
   const waiting = found?.waitingToGather ?? 0
   const kept = found?.collections.filter((c) => c.kept) ?? []
@@ -359,11 +414,34 @@ export function App() {
     setOverlay(null)
     setStep(to)
   }
+  // The logo is the way home: whatever is open is closed, and the backup
+  // is shown at the step it has reached.
+  const goHome = () => {
+    setHomeAsked((n) => n + 1)
+    go(found ? nextToDo(found, sendingTo ?? null) : 'find')
+  }
+  // The same logo, and the same way home, on Settings, Help and the report form.
+  const homeLogo = (
+    <button className="brand home" onClick={goHome} aria-label="Keevoro: back to this backup" title="Back to this backup">
+      <Logo />
+    </button>
+  )
   const keep = (collection: Collection, isKept: boolean) => {
     // Show the choice at once; the engine's answer follows.
     setFound((d) => d && { ...d, collections: d.collections.map((c) => (c.key === collection.key ? { ...c, kept: isKept } : c)) })
     api
       .keepCollection(collection.key, isKept)
+      .then(() => refresh(api))
+      .catch(report)
+  }
+
+  // A whole folder of albums at once: shown at once, then told to the engine one after another.
+  const keepAll = (collections: Collection[], isKept: boolean) => {
+    const keys = new Set(collections.filter((c) => c.kept !== isKept).map((c) => c.key))
+    if (keys.size === 0) return
+    setFound((d) => d && { ...d, collections: d.collections.map((c) => (keys.has(c.key) ? { ...c, kept: isKept } : c)) })
+    ;[...keys]
+      .reduce((before, key) => before.then(() => api.keepCollection(key, isKept)), Promise.resolve())
       .then(() => refresh(api))
       .catch(report)
   }
@@ -396,10 +474,11 @@ export function App() {
   /** The screen in front of the person, in its own words, for a report. */
   const screenName = () =>
     overlay === 'activity' ? 'What Keevoro is doing'
-    : overlay === 'about' ? 'About Keevoro'
+    : !state.backup ? 'Welcome'
     : overlay === 'backups' ? 'Manage backups'
     : overlay === 'duplicates' ? 'Duplicates'
     : overlay === 'setAside' ? 'Set aside'
+    : overlay === 'gallery' ? 'Share a gallery'
     : overlay ? 'Choose what to keep, looking inside a collection'
     : (STEPS.find((s) => s.id === shownStep)?.title ?? '')
 
@@ -454,11 +533,108 @@ export function App() {
     </>
   )
 
-  if (overlay === 'settings') {
+  // Where an answer in Help, How do I…, goes.
+  const goTo = (going: Going) => {
+    if ('opening' in going) {
+      setOpeningFrom(true)
+      if (state.backup) {
+        setBackupsFromSettings(true)
+        setOverlay('backups')
+      } else {
+        setOverlay(null)
+      }
+      return
+    }
+    if ('row' in going) {
+      openSettings(placeOfRow(going.row))
+      return
+    }
+    if ('gallery' in going) {
+      setOverlay(state.backup ? 'gallery' : null)
+      return
+    }
+    go(going.step)
+    if (going.step === 'send' && going.adding) setSendAsk({ adding: true })
+  }
+
+  // The foot of the side band, the same on every screen, Settings and
+  // Help included: what Keevoro is
+  // doing, with its line, then Settings, then Help.
+  const foot = (
+    <div className="foot">
+      {check && !paused && (
+        <CheckLine api={api} check={check} pausedAlone={checkAlone} onPausedAlone={setCheckAlone} brief onProblem={report} />
+      )}
+      {!check && checkWaits.length > 0 && (
+        <span className="quiet small" role="status">
+          {checkWaits.join(' ')}
+        </span>
+      )}
+      {!check && checkLeft && (
+        <CheckStopped api={api} left={checkLeft} brief onStarted={() => setCheckLeft(null)} onProblem={report} />
+      )}
+      {paused && (
+        <span className="paused" role="status">
+          Keevoro is paused{pausedUntil ? ` until ${pausedUntil}` : ''}.{' '}
+          <button
+            className="button small"
+            onClick={() =>
+              api
+                .pauseWork(false)
+                .then(() => setPaused(false))
+                .catch(report)
+            }
+          >
+            Carry on
+          </button>
+        </span>
+      )}
+      <button className="link doing" onClick={() => show('activity')}>
+        What Keevoro is doing
+        {doing && !paused && (
+          <span className="quiet small" role="status">
+            <Spinner /> {doing}
+          </span>
+        )}
+      </button>
+      <button
+        className="link"
+        onClick={() => {
+          // Straight to the form, saying which screen the person was on.
+          const from = screenName()
+          openPlace('help', { where: 'help', section: 'report' })
+          setReportFrom(from)
+        }}
+      >
+        Report a problem or idea
+      </button>
+      <button className="link" onClick={() => openSettings()}>
+        Settings
+      </button>
+      <button
+        className="link"
+        onClick={() => {
+          // A report written from Help says which screen the person was on.
+          const from = screenName()
+          // Help opens on Help. The report form has its own link, so having
+          // been there last never makes this one lead there.
+          openPlace('help', placesAt.help.section === 'report' ? { where: 'help', section: null } : undefined)
+          setReportFrom(from)
+        }}
+      >
+        Help
+      </button>
+    </div>
+  )
+
+  if (overlay === 'settings' || overlay === 'help') {
     return (
+      <HoldsContext.Provider value={holds}>
       <div className="app settings-open">
         {asks}
-        <SettingsScreen
+        <PlaceScreen
+          // Settings and Help are each arrived at afresh, focus and all.
+          key={overlay}
           api={api}
           state={state}
           sendingTo={sendingTo ?? null}
@@ -469,12 +645,23 @@ export function App() {
             void refresh(api)
           }}
           onArranged={setArranged}
+          onWantsChanged={wantsChanged}
           onSend={() => go('send')}
           onSources={() => go('find')}
           onBackups={() => {
             setBackupsFromSettings(true)
             setOverlay('backups')
           }}
+          onGo={goTo}
+          keptBytes={found?.bytes ?? 0}
+          onSetUp={
+            state.backup
+              ? (setUp) => {
+                  go('send')
+                  setSendAsk({ setUp })
+                }
+              : undefined
+          }
           onReset={(s) => {
             setOverlay(null)
             setFound(null)
@@ -483,29 +670,87 @@ export function App() {
             setStep('find')
             setState(s)
           }}
-          place={settingsAt}
-          onPlace={setSettingsAt}
+          place={placesAt[overlay]}
+          onPlace={(at) => {
+            setPlace(at)
+            // A search in one place can find something in the other.
+            if (at.where !== overlay) setOverlay(at.where)
+          }}
           onBack={() => setOverlay(null)}
           onProblem={report}
           banner={banner}
+          foot={foot}
+          logo={homeLogo}
           reportFrom={reportFrom}
         />
+      </div>
+      </HoldsContext.Provider>
+    )
+  }
+
+  const activity = (
+    <ActivityScreen
+      api={api}
+      check={
+        check ? (
+          <CheckLine api={api} check={check} pausedAlone={checkAlone} onPausedAlone={setCheckAlone} onProblem={report} />
+        ) : checkLeft ? (
+          <CheckStopped api={api} left={checkLeft} onStarted={() => setCheckLeft(null)} onProblem={report} />
+        ) : null
+      }
+      onPaused={setPaused}
+      onBack={() => setOverlay(null)}
+      onProblem={report}
+    />
+  )
+
+  // Before the first backup: the first screen, with the same side band
+  // foot as every other, so Settings and Help are where they always are.
+  if (!state.backup) {
+    return (
+      <div className="app first-run">
+        {asks}
+        <aside className="sidebar" aria-label="Keevoro">
+          {foot}
+        </aside>
+        <main ref={main} className={overlay === 'activity' ? undefined : 'welcoming'}>
+          {overlay === 'activity' ? (
+            <>
+              {banner}
+              {activity}
+            </>
+          ) : openingFrom ? (
+            <OpenFrom
+              api={api}
+              onOpened={(s) => {
+                setOpeningFrom(false)
+                void openBackup(Promise.resolve(s))
+              }}
+              onBack={() => setOpeningFrom(false)}
+            />
+          ) : (
+            <Welcome
+              onStart={(name, wants) => openBackup(api.startBackup(name, wants))}
+              onAlready={() => setOpeningFrom(true)}
+              problem={problem}
+            />
+          )}
+        </main>
       </div>
     )
   }
 
   return (
+    <HoldsContext.Provider value={holds}>
     <div className="app">
       {asks}
       <aside className="sidebar">
-        <div className="brand">
-          <Logo />
-        </div>
+        {homeLogo}
         <BackupPicker
           backup={state.backup}
           backups={state.backups}
           onSwitch={(id) => openBackup(api.switchBackup(id))}
-          onStart={(name) => openBackup(api.startBackup(name))}
+          onStart={(name, wants) => openBackup(api.startBackup(name, wants))}
           onManage={() => {
             setBackupsFromSettings(false)
             show('backups')
@@ -526,59 +771,7 @@ export function App() {
             </li>
           ))}
         </ol>
-        <div className="foot">
-          {check && !paused && (
-            <CheckLine api={api} check={check} pausedAlone={checkAlone} onPausedAlone={setCheckAlone} onProblem={report} />
-          )}
-          {!check && checkWaits.length > 0 && (
-            <span className="quiet small" role="status">
-              {checkWaits.join(' ')}
-            </span>
-          )}
-          {!check && checkLeft && (
-            <CheckStopped api={api} left={checkLeft} brief onStarted={() => setCheckLeft(null)} onProblem={report} />
-          )}
-          {paused && (
-            <span className="paused" role="status">
-              Keevoro is paused{pausedUntil ? ` until ${pausedUntil}` : ''}.{' '}
-              <button
-                className="button small"
-                onClick={() =>
-                  api
-                    .pauseWork(false)
-                    .then(() => setPaused(false))
-                    .catch(report)
-                }
-              >
-                Carry on
-              </button>
-            </span>
-          )}
-          <button className="link doing" onClick={() => show('activity')}>
-            What Keevoro is doing
-            {doing && !paused && (
-              <span className="quiet small" role="status">
-                <Spinner /> {doing}
-              </span>
-            )}
-          </button>
-          <button className="link" onClick={() => openSettings()}>
-            Settings
-          </button>
-          <button className="link" onClick={() => show('about')}>
-            About Keevoro
-          </button>
-          <button
-            className="link"
-            onClick={() => {
-              const from = screenName()
-              openSettings({ section: 'help', detail: 'report' })
-              setReportFrom(from)
-            }}
-          >
-            Report a problem or idea
-          </button>
-        </div>
+        {foot}
       </aside>
 
       <main ref={main}>
@@ -605,27 +798,34 @@ export function App() {
               }
             }}
             onOpen={(id) => openBackup(api.switchBackup(id))}
-            onBack={() => setOverlay(backupsFromSettings ? 'settings' : null)}
+            onOpenedFrom={(s) => {
+              setOpeningFrom(false)
+              void openBackup(Promise.resolve(s))
+            }}
+            opening={openingFrom}
+            onOpeningLeft={() => setOpeningFrom(false)}
+            onBack={() => {
+              setOpeningFrom(false)
+              setOverlay(backupsFromSettings ? 'settings' : null)
+            }}
             onProblem={report}
           />
         ) : overlay === 'activity' ? (
-          <ActivityScreen
-            api={api}
-            check={
-              check ? (
-                <CheckLine api={api} check={check} pausedAlone={checkAlone} onPausedAlone={setCheckAlone} onProblem={report} />
-              ) : checkLeft ? (
-                <CheckStopped api={api} left={checkLeft} onStarted={() => setCheckLeft(null)} onProblem={report} />
-              ) : null
-            }
-            onPaused={setPaused}
-            onBack={() => setOverlay(null)}
-            onProblem={report}
-          />
-        ) : overlay === 'about' ? (
-          <AboutScreen api={api} version={state.version} onBack={() => setOverlay(null)} onProblem={report} />
+          activity
         ) : overlay === 'duplicates' ? (
           <DuplicatesScreen api={api} onBack={() => setOverlay(null)} onProblem={report} />
+        ) : overlay === 'gallery' ? (
+          <GalleryScreen
+            api={api}
+            name={state.backup.name}
+            onBack={() => setOverlay(null)}
+            onAddR2={() => {
+              go('send')
+              setSendAsk({ setUp: { kind: 'r2', place: '' } })
+            }}
+            onSettings={(row) => openSettings(placeOfRow(row))}
+            onProblem={report}
+          />
         ) : overlay !== 'setAside' && overlay?.collection.byFolder ? (
           <OtherFilesScreen
             api={api}
@@ -663,9 +863,11 @@ export function App() {
             found={found}
             scan={scan}
             justFound={justFound}
+            homeAsked={homeAsked}
             checking={check !== null}
             arrange={arranged?.arrange ?? 'byDate'}
-            onLog={() => openSettings({ section: 'help', detail: 'log' })}
+            onWantsChanged={wantsChanged}
+            onLog={() => openPlace('help', { where: 'help', section: 'log' })}
             onProblem={report}
             onStarted={() => setJustFound(null)}
             onChanged={() => {
@@ -675,7 +877,7 @@ export function App() {
             next={
               anythingFound && !scan ? (
                 <Next
-                  say={`${files(found?.photos ?? 0, found?.videos ?? 0, found?.others ?? 0)} found so far.`}
+                  say={`${foundFor(holds, found?.photos ?? 0, found?.videos ?? 0, found?.others ?? 0, found?.music ?? 0)} found so far.`}
                   button="See what was found"
                   onClick={() => go('choose')}
                 />
@@ -687,6 +889,7 @@ export function App() {
             api={api}
             found={found}
             onKeep={keep}
+            onKeepAll={keepAll}
             onOpen={(collection) => show({ collection })}
             onSetAside={() => show('setAside')}
             onDuplicates={() => show('duplicates')}
@@ -696,10 +899,8 @@ export function App() {
                   back={() => go('find')}
                   say={
                     <>
-                      Keeping <b>{all(waiting + safe, (found?.others ?? 0) > 0)}</b> in{' '}
-                      {kept.some((c) => c.byFolder)
-                        ? `${count(kept.filter((c) => !c.byFolder).length, 'collection')} and ${count(kept.filter((c) => c.byFolder).length, 'folder')} of other files`
-                        : count(kept.length, 'collection')}
+                      Keeping <b>{all(waiting + safe, (found?.others ?? 0) > 0, holds)}</b> in{' '}
+                      {keptIn(kept)}
                       .
                     </>
                   }
@@ -735,12 +936,14 @@ export function App() {
             onSent={() => void refresh(api)}
             arrange={arranged?.arrange}
             onSettings={(row) => openSettings(placeOfRow(row))}
+            onGallery={() => show('gallery')}
+            ask={sendAsk}
+            onAsked={() => setSendAsk(null)}
             next={
               <Next
                 back={() => go('choose')}
-                say={safe > 0 && waiting === 0 ? 'That’s everything. Have more photos somewhere else?' : undefined}
+                say={safe > 0 && waiting === 0 ? `That’s everything. Have more ${named(holds)} somewhere else?` : undefined}
                 button={safe > 0 && waiting === 0 ? 'Add another source' : undefined}
-                quiet
                 onClick={() => go('find')}
               />
             }
@@ -748,7 +951,24 @@ export function App() {
         )}
       </main>
     </div>
+    </HoldsContext.Provider>
   )
+}
+
+/**
+ * Where what is kept is: "3 collections", "2 albums" for a backup of music
+ * alone, "3 collections and 2 albums", or folders of other files.
+ */
+function keptIn(kept: Collection[]) {
+  const pictures = kept.filter((c) => !c.byFolder).length
+  const albums = kept.filter((c) => c.byFolder && (c.music ?? 0) > 0).length
+  const folders = kept.filter((c) => c.byFolder && !(c.music ?? 0)).length
+  const parts = [
+    pictures > 0 || (albums === 0 && folders === 0) ? count(pictures, 'collection') : null,
+    albums > 0 ? count(albums, 'album') : null,
+    folders > 0 ? `${count(folders, 'folder')} of other files` : null,
+  ].filter((p): p is string => !!p)
+  return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0]
 }
 
 /** The step that still needs doing, for opening the app in the right place. */
@@ -762,10 +982,14 @@ function nextToDo(found: Discover, sendingTo: string | null): Step {
 /**
  * The bar at the foot of every screen: where you can go back to, one
  * sentence about where things stand, and the one button that moves on.
+ * One filled button per screen: when the screen above already shows one
+ * (Back up again, say, or a question's answer), this one is quiet.
  */
-function Next(props: { back?: () => void; say?: ReactNode; button?: string; onClick?: () => void; quiet?: boolean }) {
+function Next(props: { back?: () => void; say?: ReactNode; button?: string; onClick?: () => void }) {
+  const bar = useRef<HTMLDivElement>(null)
+  const quiet = useFilledAbove(bar)
   return (
-    <div className="next">
+    <div className="next" ref={bar}>
       {props.back && (
         <button className="link" onClick={props.back}>
           ‹ Back
@@ -773,7 +997,7 @@ function Next(props: { back?: () => void; say?: ReactNode; button?: string; onCl
       )}
       <span className="say">{props.say}</span>
       {props.button && (
-        <button className={props.quiet ? 'primary' : 'primary big'} onClick={props.onClick}>
+        <button className={quiet ? 'button big' : 'primary big'} onClick={props.onClick}>
           {props.button}
         </button>
       )}
@@ -781,32 +1005,85 @@ function Next(props: { back?: () => void; say?: ReactNode; button?: string; onCl
   )
 }
 
-function Welcome(props: { onStart: (name: string) => void; problem: string | null }) {
-  const [name, setName] = useState('My photos')
+/**
+ * Whether the screen holding `bar` shows a filled button outside it. The
+ * screen changes by itself (a question opens, a backup ends), so it is
+ * watched rather than told.
+ */
+function useFilledAbove(bar: RefObject<HTMLElement | null>): boolean {
+  const [filled, setFilled] = useState(false)
+  useLayoutEffect(() => {
+    const screen = bar.current?.closest('main')
+    if (!screen) return
+    const look = () =>
+      setFilled([...screen.querySelectorAll('.primary')].some((button) => !bar.current?.contains(button)))
+    look()
+    const watch = new MutationObserver(look)
+    watch.observe(screen, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] })
+    return () => watch.disconnect()
+  }, [bar])
+  return filled
+}
+
+/** The name a new backup is offered, for what it is for: "My photos", "My music". */
+const suggestedName = (wants: readonly string[]) => (musicOnly(wants) ? 'My music' : 'My photos')
+
+/** The name being typed on the first screen, and what it is for, kept while Keevoro is open so a look at Help or Settings loses nothing. */
+let welcomeName = suggestedName(NEW_BACKUP_WANTS)
+let welcomeWants: WantsWord[] = NEW_BACKUP_WANTS
+
+function Welcome(props: {
+  onStart: (name: string, wants: WantsWord[]) => void
+  onAlready: () => void
+  problem: string | null
+}) {
+  const [name, setTyped] = useState(welcomeName)
+  const [wants, setChosen] = useState<WantsWord[]>(welcomeWants)
+  const setName = (typed: string) => {
+    welcomeName = typed
+    setTyped(typed)
+  }
+  const choose = (next: WantsWord[]) => {
+    welcomeWants = next
+    setChosen(next)
+    // A name still as it was suggested follows the choice.
+    if (name === suggestedName(wants)) setName(suggestedName(next))
+  }
   return (
     <form
       className="welcome"
       onSubmit={(e) => {
         e.preventDefault()
-        props.onStart(name)
+        // Started: the next first screen (after a reset, say) suggests the name afresh.
+        welcomeName = suggestedName(NEW_BACKUP_WANTS)
+        welcomeWants = NEW_BACKUP_WANTS
+        props.onStart(name, wants)
       }}
     >
       <Logo large />
-      <h1>Let’s find your photos</h1>
+      <h1>Let’s find your {heading(wants)}</h1>
       <p>
-        Keevoro looks through drives, memory cards and folders, finds your photos and videos, and sends the ones you
-        want somewhere safe: a folder, another disk, or cloud storage. It never changes or deletes anything it looks at.
+        Keevoro finds the {named(wants)} on your drives, cards and folders, and keeps a copy somewhere safe. It never
+        changes anything it looks at.
       </p>
-      <label className="naming">
-        What shall we call this backup?
-        <input value={name} onChange={(e) => setName(e.target.value)} maxLength={60} autoFocus />
-      </label>
+      <WhatToBackUp wants={wants} choose={choose} id="welcome-wants" />
+      <div className="naming">
+        <span className="with-tip">
+          <label htmlFor="welcome-name">What shall we call this backup?</label>
+          <InfoTip about="naming a backup">
+            A name such as “Family photos”, “Holiday videos” or “Music”. You can have several backups, each with its own
+            sources and its own place to send things, and come back to any of them later.
+          </InfoTip>
+        </span>
+        <input id="welcome-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={60} autoFocus />
+      </div>
       <button className="primary big" type="submit">
         Get started
       </button>
-      <p className="quiet small">
-        A name such as “Family photos” or “Holiday videos”. You can have several backups, each with its own sources
-        and its own place to send things, and come back to any of them later.
+      <p className="quiet small already">
+        <button className="link" type="button" onClick={props.onAlready}>
+          I already have a Keevoro backup
+        </button>
       </p>
       {props.problem && (
         <div className="problem inline" role="alert">
@@ -822,11 +1099,12 @@ function BackupPicker(props: {
   backup: Backup | null
   backups: Backup[]
   onSwitch: (id: string) => void
-  onStart: (name: string) => void
+  onStart: (name: string, wants: WantsWord[]) => void
   onManage: () => void
 }) {
   const [open, setOpen] = useState(false)
   const [naming, setNaming] = useState<string | null>(null)
+  const [wants, setWants] = useState<WantsWord[]>(NEW_BACKUP_WANTS)
   const others = props.backups.filter((s) => s.id !== props.backup?.id)
   const close = () => {
     setOpen(false)
@@ -856,7 +1134,13 @@ function BackupPicker(props: {
           ))}
           {naming === null ? (
             <>
-              <button className="button" onClick={() => setNaming('')}>
+              <button
+                className="button"
+                onClick={() => {
+                  setWants(NEW_BACKUP_WANTS)
+                  setNaming('')
+                }}
+              >
                 Start a new backup…
               </button>
               <button
@@ -871,24 +1155,28 @@ function BackupPicker(props: {
             </>
           ) : (
             <form
+              className="new-backup"
               onSubmit={(e) => {
                 e.preventDefault()
                 const name = naming
                 close()
-                props.onStart(name)
+                props.onStart(name, wants)
               }}
             >
-              <input
-                value={naming}
-                onChange={(e) => setNaming(e.target.value)}
-                placeholder="Such as Holiday videos"
-                aria-label="Name for the new backup"
-                maxLength={60}
-                autoFocus
-              />
-              <button className="primary" type="submit">
-                Start
-              </button>
+              <WhatToBackUp wants={wants} choose={setWants} id="new-backup-wants" />
+              <span className="naming-row">
+                <input
+                  value={naming}
+                  onChange={(e) => setNaming(e.target.value)}
+                  placeholder={musicOnly(wants) ? 'Such as Music' : 'Such as Holiday videos'}
+                  aria-label="Name for the new backup"
+                  maxLength={60}
+                  autoFocus
+                />
+                <button className="primary" type="submit">
+                  Start
+                </button>
+              </span>
             </form>
           )}
         </div>
@@ -903,6 +1191,8 @@ function FindScreen(props: {
   found: Discover | null
   scan: ScanEvent | null
   justFound: ScanEvent | null
+  /** Goes up each time the logo is pressed: whatever is open here (a look inside, a map of space) is closed. */
+  homeAsked: number
   /** True while the background check for duplicates runs, as it may after a search is stopped. */
   checking: boolean
   onProblem: (error: unknown) => void
@@ -910,15 +1200,17 @@ function FindScreen(props: {
   onChanged: () => void
   /** How the backup arranges what it sends, which a source follows unless it has its own way. */
   arrange: Arrange
+  /** What the backup is for changed, from the line at the top. */
+  onWantsChanged: (view: WantsView) => void
   /** Opens the log, in Settings. */
   onLog: () => void
   next: ReactNode
 }) {
   const { api, found, scan, justFound, onProblem } = props
+  const holds = useHolds()
   // A search passes through folders far faster than anyone can read, so the
   // one named on screen changes only every second and a half.
   const folder = useSteady(scan?.folder, 1500)
-  const [places, setPlaces] = useState<Place[] | null>(null)
   // The source the person has asked to remove, until they confirm.
   const [removing, setRemoving] = useState<number | null>(null)
   // A whole disk the person picked, until they say they mean all of it.
@@ -934,6 +1226,10 @@ function FindScreen(props: {
     progress: SurveyProgress | null
     found: Survey | null
     chosen: Set<string>
+    /** Suggestions left out from the list, each with all beneath it. */
+    out: Set<string>
+    /** Groups of folders the person opened or closed, by key. */
+    opened: Record<string, boolean>
   } | null>(null)
   // Folders waiting their turn to be looked through, one after another.
   const [queue, setQueue] = useState<string[]>([])
@@ -943,6 +1239,12 @@ function FindScreen(props: {
   const [inside, setInside] = useState<{ place: string; name?: string; again?: boolean } | null>(null)
   // Where the space goes in a place, under a look inside opened from it.
   const [space, setSpace] = useState<{ place: string; name?: string; at?: string } | null>(null)
+  const { homeAsked } = props
+  useEffect(() => {
+    if (homeAsked === 0) return
+    setInside(null)
+    setSpace(null)
+  }, [homeAsked])
   const surveyScroll = useRef(0)
   useEffect(
     () =>
@@ -953,56 +1255,13 @@ function FindScreen(props: {
     [api],
   )
 
-  // The quick list of drives last given, to ask whether anything changed.
-  const mounts = useRef<string[] | null>(null)
-  // Drives that have just arrived, brought to notice for a little while.
-  const [arrived, setArrived] = useState<Set<string>>(new Set())
-  const look = useCallback(
-    (asked: boolean) => {
-      api
-        .placesIfChanged(mounts.current, asked)
-        .then((now) => {
-          if (!now) return
-          mounts.current = now.mounts
-          setPlaces(now.places)
-          if (now.arrived.length > 0) setArrived(new Set(now.arrived))
-        })
-        .catch(onProblem)
-    },
-    [api, onProblem],
-  )
-  useEffect(() => {
-    if (arrived.size === 0) return
-    const timer = window.setTimeout(() => setArrived(new Set()), ARRIVED_FOR)
-    return () => window.clearTimeout(timer)
-  }, [arrived])
-  // Drives come and go. Look when the window is returned to, when the
-  // system says one came or went, and every couple of seconds while the
-  // drives are on screen and the window can be seen. Each look asks only
-  // whether the list the system keeps has changed, and lists the drives in
-  // full only when it has.
+  // Drives come and go, and the list follows them while it is on screen.
   const drivesShowing = !scan && !survey && !asking && !inside && !space
-  useEffect(() => {
-    look(false)
-    const again = () => look(true)
-    window.addEventListener('focus', again)
-    const stopHearing = api.onDrives(again)
-    return () => {
-      window.removeEventListener('focus', again)
-      stopHearing()
-    }
-  }, [api, look])
-  useEffect(() => {
-    if (!drivesShowing) return
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === 'visible') look(false)
-    }, LOOK_FOR_DRIVES_EVERY)
-    return () => window.clearInterval(timer)
-  }, [drivesShowing, look])
+  const { places, arrived, look } = useDrives(api, drivesShowing, onProblem)
 
   const findFolders = (place: { path: string; name: string }) => {
     setAsking(null)
-    setSurvey({ name: place.name, path: place.path, progress: null, found: null, chosen: new Set() })
+    setSurvey({ name: place.name, path: place.path, progress: null, found: null, chosen: new Set(), out: new Set(), opened: {} })
     api
       .surveyPlace(place.path)
       .then((found) =>
@@ -1054,7 +1313,9 @@ function FindScreen(props: {
   }
   const lookThroughChosen = () => {
     if (!survey?.found) return
-    const [first, ...rest] = survey.found.hints.map((h) => h.folder).filter((f) => survey.chosen.has(f))
+    const [first, ...rest] = survey.found.hints
+      .map((h) => h.folder)
+      .filter((f) => survey.chosen.has(f) && outBy(f, survey.out) === undefined)
     setSurvey(null)
     if (first === undefined) return
     setQueue(rest)
@@ -1069,9 +1330,10 @@ function FindScreen(props: {
     api.scanPlace(path).catch(onProblem)
   }
   // Asks for a folder, then asks again if it turns out to be a whole drive.
-  const pick = () => {
+  // Asked from the question about a whole disk, the folder window opens inside it.
+  const pick = (startAt?: string) => {
     api
-      .pickPlace()
+      .pickPlace(startAt)
       .then((path) => {
         if (!path) return
         if (wholePlace(path)) setAsking({ path, name: path })
@@ -1163,16 +1425,27 @@ function FindScreen(props: {
   return (
     <section className="find">
       <header>
-        <h1>Where are your photos?</h1>
-        <p className="status">A source is anywhere your photos might be. Plug in an old drive, USB stick or memory card, then choose it here.</p>
+        <h1>
+          Where {holds.length === 1 && holds[0] === 'music' ? 'is' : 'are'} your {heading(holds)}?
+        </h1>
+        <p className="status">
+          A source is anywhere your {heading(holds)} might be: a drive, USB stick, memory card or folder. Keevoro only ever
+          reads it.
+        </p>
       </header>
+      <BackingUpLine
+        load={() => api.backupWants()}
+        choose={(wants) => api.setBackupWants(wants)}
+        onChanged={props.onWantsChanged}
+        onProblem={onProblem}
+      />
 
       {scan ? (
         <div className="panel searching">
           <Spinner />
           <h2>Looking through {scan.name}…</h2>
-          <p className="big-count">{files(scan.photos, scan.videos, scan.others ?? 0)}</p>
-          <p className="quiet">found so far. Nothing on it is being changed. You can leave this running.</p>
+          <p className="big-count">{foundFor(holds, scan.photos, scan.videos, scan.others ?? 0, scan.music ?? 0)}</p>
+          <p className="quiet">found so far. Nothing on it is changed, and you can leave this running.</p>
           {!scan.saving && (
             <p className="choices stop">
               {queue.length > 0 && (
@@ -1213,17 +1486,25 @@ function FindScreen(props: {
       ) : survey && !survey.found ? (
         <div className="panel searching">
           <Spinner />
-          <h2>Finding where the photos are on {survey.name}…</h2>
+          <h2>
+            Finding where the {heading(holds)} {holds.length === 1 && holds[0] === 'music' ? 'is' : 'are'} on {survey.name}…
+          </h2>
           <p className="big-count">
-            {survey.progress ? files(survey.progress.photos, survey.progress.videos, survey.progress.others ?? 0) : 'Starting…'}
+            {survey.progress
+              ? foundFor(
+                  holds,
+                  survey.progress.photos,
+                  survey.progress.videos,
+                  survey.progress.others ?? 0,
+                  survey.progress.music ?? 0,
+                )
+              : 'Starting…'}
           </p>
-          <p className="quiet">
-            spotted so far, by name. This only reads the list of what is in each folder. No file is opened.
-          </p>
+          <p className="quiet">spotted so far, by name. Only the list of what is in each folder is read; no file is opened.</p>
           <LiveMap name={survey.name} top={survey.progress?.top} />
           {survey.progress?.sizing && (
             <p className="quiet">
-              Every folder with {(survey.progress.others ?? 0) > 0 ? 'photos, videos and other files' : 'photos and videos'} is
+              Every folder with {(survey.progress.others ?? 0) > 0 ? namedWithOthers(holds) : named(holds)} is
               found. Now measuring the rest, such as system and app folders, so you can see where the space goes.
             </p>
           )}
@@ -1245,14 +1526,25 @@ function FindScreen(props: {
           name={survey.name}
           found={survey.found}
           chosen={survey.chosen}
-          onToggle={(folder) =>
-            setSurvey(
-              (s) =>
-                s && {
-                  ...s,
-                  chosen: new Set(s.chosen.has(folder) ? [...s.chosen].filter((f) => f !== folder) : [...s.chosen, folder]),
-                },
-            )
+          out={survey.out}
+          opened={survey.opened}
+          onSet={(folders, on) =>
+            setSurvey((s) => {
+              if (!s) return s
+              const chosen = new Set(s.chosen)
+              folders.forEach((f) => (on ? chosen.add(f) : chosen.delete(f)))
+              return { ...s, chosen }
+            })
+          }
+          onOpen={(key, open) => setSurvey((s) => s && { ...s, opened: { ...s.opened, [key]: open } })}
+          onLeftOut={(folder, leftOut) =>
+            setSurvey((s) => {
+              if (!s) return s
+              const out = new Set(s.out)
+              if (leftOut) out.add(folder)
+              else out.delete(folder)
+              return { ...s, out }
+            })
           }
           onGo={lookThroughChosen}
           onLookInside={(folder) => {
@@ -1262,28 +1554,14 @@ function FindScreen(props: {
           onCancel={() => setSurvey(null)}
         />
       ) : asking ? (
-        <div className="panel asking" role="alertdialog" aria-labelledby="asking-title">
-          <h2 id="asking-title">Look through all of {asking.name}?</h2>
-          <p>
-            That is a whole disk{asking.detail ? ` (${asking.detail.split(' · ').pop()})` : ''}, and most of what is on
-            it will not be photos. It can take anything from a few minutes to an hour or more. You can leave it
-            running, and nothing on it is changed.
-          </p>
-          <p className="quiet">
-            Not sure where your photos are? Keevoro can find the folders that hold them first. That takes seconds, not
-            hours, because it only reads the list of what is in each folder and opens nothing.
-          </p>
-          <p className="choices">
-            <button className="primary" onClick={() => findFolders(asking)}>
-              Find the folders with photos
-            </button>
-            <button onClick={pick}>Choose a folder inside it</button>
-            <button onClick={() => start(asking.path)}>Look through all of it</button>
-            <button className="button" onClick={() => setAsking(null)}>
-              Cancel
-            </button>
-          </p>
-        </div>
+        <WholeDiskAsked
+          name={asking.name}
+          size={asking.detail?.split(' · ').pop()}
+          onFindFolders={() => findFolders(asking)}
+          onChooseFolder={() => pick(asking.path)}
+          onLookThroughAll={() => start(asking.path)}
+          onCancel={() => setAsking(null)}
+        />
       ) : (
         <>
           {justFound && (
@@ -1306,8 +1584,7 @@ function FindScreen(props: {
                 <>
                   <h2>Stopped looking through {justFound.name}</h2>
                   <p className="quiet">
-                    Nothing from it was added, because only part of it had been looked at. Choose it again whenever
-                    you like, or choose a folder inside it to look through less.
+                    Nothing was added, as only part of it was looked at. Choose it again, or a folder inside it.
                   </p>
                   {props.checking && (
                     <Explained
@@ -1325,21 +1602,24 @@ function FindScreen(props: {
               ) : (
                 <>
                   <h2>
-                    Found {files(justFound.photos, justFound.videos, justFound.others ?? 0)} on {justFound.name}
+                    Found {foundOrNoneFor(holds, justFound.photos, justFound.videos, justFound.others ?? 0, justFound.music ?? 0)} on{' '}
+                    {justFound.name}
                   </h2>
-                  <p className="quiet">You can add another place below, or carry on.</p>
                   {(justFound.unreadable ?? 0) > 0 && (
                     <p className="quiet small unreadable">
                       {count(justFound.unreadable ?? 0, 'file')} could not be read and{' '}
-                      {justFound.unreadable === 1 ? 'was' : 'were'} left out, usually because the file is damaged or
-                      this account is not allowed to open it:{' '}
+                      {justFound.unreadable === 1 ? 'was' : 'were'} left out:{' '}
                       <span className="where">{(justFound.unreadableNames ?? []).join(', ')}</span>
-                      {(justFound.unreadable ?? 0) > (justFound.unreadableNames ?? []).length && ' and more'}. The full
-                      list is in{' '}
+                      {(justFound.unreadable ?? 0) > (justFound.unreadableNames ?? []).length && ' and more'}. Full list
+                      in{' '}
                       <button className="link" onClick={props.onLog}>
                         the log
                       </button>
-                      , in Settings, Help.
+                      .
+                      <InfoTip about="files that could not be read">
+                        Usually because the file is damaged or this account is not allowed to open it. The log is in
+                        Help.
+                      </InfoTip>
                     </p>
                   )}
                   {justFound.onlineOnlySaid && <p className="online-only">{justFound.onlineOnlySaid}</p>}
@@ -1366,37 +1646,42 @@ function FindScreen(props: {
                 onClick={() => choose(place)}
               />
             ))}
-            {synced.map((place) => (
-              <SyncedCard key={place.path} place={place} added={done.has(place.path.replace(/[\\/]+$/, ''))} onClick={() => choose(place)} />
+            {/* After anything just plugged in: this computer's own disks, any folder, the synced folders, then cloud storage. */}
+            {fixed.map((place) => (
+              <PlaceCard key={place.path} place={place} added={done.has(place.path.replace(/[\\/]+$/, ''))} onClick={() => choose(place)} />
             ))}
-            <button className="place" onClick={pick}>
+            <button className="place" onClick={() => pick()}>
               <FolderIcon large />
               <b>Choose a folder…</b>
               <span>Anywhere on this computer or a network</span>
             </button>
-            <AddBucketSource api={api} onAdded={start} />
-            {fixed.map((place) => (
-              <PlaceCard key={place.path} place={place} added={done.has(place.path.replace(/[\\/]+$/, ''))} onClick={() => choose(place)} />
+            {synced.map((place) => (
+              <SyncedCard key={place.path} place={place} added={done.has(place.path.replace(/[\\/]+$/, ''))} onClick={() => choose(place)} />
             ))}
+            <AddBucketSource api={api} onAdded={start} />
           </div>
-          <Explained
-            className="drives-said"
-            action={
-              <button className="button small" onClick={() => look(true)} aria-label="Refresh the list of drives">
-                Refresh
-              </button>
-            }
-          >
+          {/* The sentence, then the two things a person can do about it, side by side. */}
+          <p className="quiet small drives-said" id="drives-said">
             {places && removable.length === 0
-              ? 'No USB or external drive is plugged in right now. Plug one in and it appears here by itself.'
-              : 'A drive, USB stick or memory card appears here by itself when you plug it in.'}
-          </Explained>
-          <p className="quiet small look-first">
-            Not sure what is in a folder?{' '}
-            <button className="link" onClick={pickToLookInside}>
-              Look inside one first
+              ? 'No USB or external drive is plugged in. One appears here by itself when plugged in.'
+              : 'A drive or card appears here by itself when you plug it in.'}
+          </p>
+          <p className="look-first">
+            <button
+              className="button small"
+              onClick={() => look(true)}
+              aria-label="Refresh the list of drives"
+              aria-describedby="drives-said"
+            >
+              Refresh the list
             </button>
-            . You see its photos and videos, and nothing is added until you choose.
+            {/* The way in stays in plain sight; what it is for waits behind the "i". */}
+            <button className="button small" onClick={pickToLookInside}>
+              Look inside a folder first
+            </button>
+            <InfoTip about="looking inside a folder first">
+              Not sure what is in a folder? See what it holds before you add it. Nothing is added until you choose.
+            </InfoTip>
           </p>
         </>
       )}
@@ -1404,17 +1689,21 @@ function FindScreen(props: {
       {found && found.sources.length > 0 && (
         <>
           <h3>Your sources</h3>
-          <p className="quiet small">Removing a source only takes it off this list. Keevoro never changes or deletes anything in a source.</p>
+          <p className="quiet small sources-said">
+            Keevoro never changes anything in these. Removing one only takes it off this list.
+          </p>
           {!scan && !survey && (
             <Explained
               className="again"
               action={
                 <button className="button small" onClick={lookAgain}>
-                  {found.sources.length === 1 ? 'Look again for new photos' : `Look through all ${found.sources.length} again for new photos`}
+                  {found.sources.length === 1
+                    ? `Look again for new ${heading(holds)}`
+                    : `Look through all ${found.sources.length} again for new ${heading(holds)}`}
                 </button>
               }
             >
-              Taken more photos since last time? This finds what is new, and the next backup sends only that.
+              {musicOnly(holds) ? 'Added more music' : 'Taken more photos'} since last time? This finds just what is new.
             </Explained>
           )}
           <ul className="kept">
@@ -1425,7 +1714,9 @@ function FindScreen(props: {
                 </span>
                 <div className="what">
                   <b>{sourceTitle(s, places)}</b>
-                  {s.setAsideSaid ? (
+                  {s.waitingFrom ? (
+                    <span className="quiet small set-aside">Not connected on this computer yet</span>
+                  ) : s.setAsideSaid ? (
                     <span className="quiet small set-aside">{s.setAsideSaid}</span>
                   ) : s.bucket ? (
                     <span className="folder bucket">{s.bucket.replace(/^the /, 'In the ')}</span>
@@ -1434,7 +1725,7 @@ function FindScreen(props: {
                   )}
                 </div>
                 <div className="count">
-                  <b>{all(s.items, (found.others ?? 0) > 0)}</b>
+                  <b>{all(s.items, (found.others ?? 0) > 0, holds)}</b>
                   <span className="quiet small">{size(s.bytes)}</span>
                 </div>
                 {removing === s.id ? (
@@ -1452,13 +1743,13 @@ function FindScreen(props: {
                   </span>
                 ) : (
                   <span className="row-actions">
-                    {!s.bucket && !s.setAsideFrom && (
+                    {!s.bucket && !s.setAsideFrom && !s.waitingFrom && (
                     <>
                     <button
                       className="button small"
                       onClick={() => lookInside(s.root, { name: sourceTitle(s, places) })}
                       aria-label={`Look inside ${s.name}`}
-                      title="See its photos and videos, folder by folder. Nothing is changed."
+                      title={`See its ${named(holds)}, folder by folder. Nothing is changed.`}
                     >
                       Look inside
                     </button>
@@ -1485,12 +1776,22 @@ function FindScreen(props: {
                     </button>
                   </span>
                 )}
+                {s.waitingFrom && removing !== s.id && (
+                  <ConnectAgain
+                    api={api}
+                    source={{ id: s.id, name: s.name, wasAt: s.waitingFrom }}
+                    onConnected={props.onChanged}
+                  />
+                )}
                 {s.onlineOnlySaid && <p className="online-only small">{s.onlineOnlySaid}</p>}
                 {s.colderSaid && <p className="online-only small">{s.colderSaid}</p>}
                 {s.keptAs && (
                   <p className="kept-as small">
                     Kept in its own folders, starting with “{s.keptAs}”.{s.sharedSaid && ` ${s.sharedSaid}`}
                   </p>
+                )}
+                {!s.bucket && !s.setAsideFrom && !s.waitingFrom && wholePlace(s.root) && removing !== s.id && (
+                  <OnArrival api={api} source={s} onChanged={props.onChanged} onProblem={onProblem} />
                 )}
                 <LeftOutByYou
                   api={api}
@@ -1503,6 +1804,7 @@ function FindScreen(props: {
                   <FileTypes
                     api={api}
                     source={s}
+                    onClose={() => setTypesOf(null)}
                     backupArrange={props.arrange}
                     onChanged={props.onChanged}
                     onProblem={onProblem}
@@ -1511,7 +1813,7 @@ function FindScreen(props: {
                 {removing === s.id && (
                   <p className="quiet small explain">
                     Keevoro will forget what it found in {s.name}. Nothing in {s.name} itself is changed or deleted, and
-                    photos you have already gathered stay in your library. You can add it again at any time.
+                    photos already gathered stay. You can add it again.
                   </p>
                 )}
               </li>
@@ -1542,9 +1844,7 @@ function sourceTitle(source: Source, places: Place[] | null): string {
 }
 
 /** How long a drive that has just arrived is brought to notice, in milliseconds. */
-const ARRIVED_FOR = 8000
 /** How often the first screen asks whether a drive came or went, in milliseconds, while it can be seen. */
-const LOOK_FOR_DRIVES_EVERY = 2000
 
 function PlaceCard(props: { place: Place; added: boolean; arrived?: boolean; onClick: () => void }) {
   const { place } = props
@@ -1570,6 +1870,8 @@ function FileTypes(props: {
   api: Backend
   source: Source
   backupArrange: Arrange
+  /** Puts this away again. */
+  onClose: () => void
   onChanged: () => void
   onProblem: (error: unknown) => void
 }) {
@@ -1582,6 +1884,10 @@ function FileTypes(props: {
   if (!kinds) return null
   return (
     <div className="types explain">
+      {/* A way out in plain sight: pressing "File types" again also closes it, but nothing says so. */}
+      <button className="button small types-close" onClick={props.onClose} aria-label={`Close the file types on ${source.name}`}>
+        Close
+      </button>
       <SourceArrange
         name={source.name}
         backup={props.backupArrange}
@@ -1593,22 +1899,27 @@ function FileTypes(props: {
       <SourceWants
         name={source.name}
         load={() => api.sourceWants(source.id)}
+        loadBackup={() => api.backupWants()}
         choose={(wants) => api.setSourceWants(source.id, wants)}
-        onChanged={() => {
+        onChanged={(view) => {
+          // Music asked for here, where none was looked for: this source is looked through again for it.
+          if (view.looksAgain) api.lookAgain(source.id).catch(onProblem)
           void reload()
           props.onChanged()
         }}
         onProblem={onProblem}
       />
       <p className="quiet small">
-        Everything Keevoro found on {source.name} is included. Switch off a kind of file to leave all of those out of
-        this backup; nothing on the source is changed, and you can switch it back on at any time.
+        Switch a type off to leave it out of this backup. You can switch it back on at any time.
       </p>
       <ul className="kv-panel kinds" aria-label={`Kinds of file on ${source.name}`}>
         {kinds.map((kind) => (
           <li key={kind.ending}>
             <span className="kind-text">
-              <b>{kind.ending ? kind.ending.toUpperCase() : 'No ending'}</b>
+              <b>
+                {kind.ending ? kind.ending.toUpperCase() : 'No ending'}
+                {kind.about && <InfoTip about={`.${kind.ending}`}>{kind.about}</InfoTip>}
+              </b>
               <span className="quiet">
                 {count(kind.files, 'file')} · {size(kind.bytes)}
                 {kind.why ? ` · left out: ${kind.why}` : !kind.included && ' · left out'}
@@ -1805,143 +2116,6 @@ function ceiling(peak: number, floor: number) {
  * One measure over the last two minutes: a single thin line on a quiet
  * grid, with the figure under the pointer shown as you move across it.
  */
-/**
- * What Keevoro is, what it promises, and the terms it comes under. The
- * promises are the ones the code is built around and tested for; nothing
- * is claimed here that the tests do not hold it to.
- */
-function AboutScreen(props: { api: Backend; version: string; onBack: () => void; onProblem: (error: unknown) => void }) {
-  const { api, onProblem } = props
-  const [licences, setLicences] = useState(false)
-  const open = (page: string) => api.openReleasePage(page).catch(onProblem)
-  if (licences) return <OpenSourceLicences onBack={() => setLicences(false)} />
-  return (
-    <section className="about">
-      <header>
-        <button className="link" onClick={props.onBack}>
-          ‹ Back
-        </button>
-        <h1>About Keevoro</h1>
-        <p className="status">Keep things as they were.</p>
-      </header>
-
-      <div className="panel">
-        <h2>Your photos are safe with Keevoro</h2>
-        <p>
-          These are the only copies some people have of the people and places they love. Keevoro is built around a few
-          rules it is made never to break, and automated tests guard them every time the app changes.
-        </p>
-        <dl className="promises">
-          <dt>Your sources are only ever read</dt>
-          <dd>
-            Keevoro never changes, moves, renames or deletes anything on a drive, card or folder it looks through.
-            Removing a source only takes it off a list. If a source is damaged or vanishes mid-way, nothing on it has
-            been touched.
-          </dd>
-          <dt>A copy only counts when it is proved exact</dt>
-          <dd>
-            Every file is fingerprinted from its whole contents. An original written to a folder or a drive is read
-            back from its place in the backup and compared with that fingerprint before Keevoro calls it safe, and
-            one that does not match is never counted, and is said so. If a file of the same name is already there, it is fingerprinted too, and
-            counted only if it is the same file. An original sent to Cloudflare R2, Amazon S3 or Google Cloud Storage travels over an
-            encrypted, error-checked connection, and “Check they all arrived” confirms each one is there and the
-            right size.
-          </dd>
-          <dt>No original in a backup is ever replaced or removed</dt>
-          <dd>
-            An original, once backed up, is never overwritten. Two different photos with the same name are both kept.
-            Deleting a photo from a source does not delete it from your backup. Only what Keevoro makes itself, the
-            previews and the list of contents, is ever rewritten. A copy found damaged is never deleted either: when
-            you ask Keevoro to put the backup right, it is moved aside into a folder of its own there, with a note.
-          </dd>
-          <dt>Duplicates are exact, never guesses</dt>
-          <dd>
-            A file is left out as a duplicate only when every byte matches the copy being kept. Photos that merely
-            look alike are both kept, and you can see every duplicate before anything is backed up.
-          </dd>
-          <dt>Nothing is hidden from you</dt>
-          <dd>
-            Anything set aside is listed with the reason and can be brought back. Anything that could not be read is
-            counted on screen and listed by name in the log, and anything that could not be backed up is named when
-            the backup ends.
-          </dd>
-          <dt>You never need Keevoro to get your photos back</dt>
-          <dd>
-            A backup is ordinary files in ordinary folders, with a plain note inside explaining them. Copy the{' '}
-            <code>originals</code> folder and you have everything.
-          </dd>
-          <dt>Your photos go only where you send them</dt>
-          <dd>
-            There is no Keevoro account and no Keevoro server. Your files go from your source to the destination you
-            chose and nowhere else. Storage keys are kept in this computer’s own keychain. The only thing Keevoro
-            contacts by itself is GitHub, to see whether there is a newer version. If you choose Compare providers
-            while choosing where to back up to, it shows Stratus, a comparison of cloud storage prices on the
-            internet, and tells it only the size of the backup and your currency. A report of a problem or an idea
-            goes to Keevoro’s maker only when you send one, and you see exactly what it holds first. On this computer
-            it keeps only its working notes: a list of what it found, small previews, and a log of what it did.
-          </dd>
-        </dl>
-        <p className="quiet small">
-          What no program can promise is that a disk will not fail. Keep more than one copy of anything you cannot
-          afford to lose, in more than one place, and use “Check they all arrived” now and then.
-        </p>
-      </div>
-
-      <div className="panel">
-        <h2>The name</h2>
-        <p>
-          The name blends the sound of English <i>keep</i> with <i>voro</i>, an old Swedish word meaning “were”.
-          Together they capture why we save photos and videos in the first place: to remember people and places as
-          they were.
-        </p>
-      </div>
-
-      <div className="panel thanks">
-        <h2>Thank you</h2>
-        <p>Keevoro is made by Mark Castle.</p>
-        <p>
-          A special thank you to <b>Adam Sparshott</b>, for all his help in testing Keevoro and for his excellent
-          ideas. He found the faults that mattered most, and many of the things you see here began as his suggestions:
-          keeping your folders as they are, backing up other kinds of file, cloud drives as sources, managing your
-          backups, and a calmer map of where the space goes.
-        </p>
-        <p className="quiet small">
-          Keevoro is also built on the work of many open source projects. They are listed, with their licences, under
-          Open source licences below.
-        </p>
-      </div>
-
-      <div className="panel">
-        <h2>Licence</h2>
-        <p>
-          Copyright 2026 Mark Castle. Keevoro’s source is open to read, use, change and share under the Functional
-          Source License (FSL-1.1-MIT). You may use it freely, at home or at work. You may not sell it or offer it as
-          a product that competes with Keevoro. Each version becomes plain MIT two years after it comes out.
-        </p>
-        <p className="quiet small">
-          That is a summary; the licence itself is what counts. The Keevoro name and logo are not covered by it, and
-          it comes with no warranty.
-        </p>
-        <p className="choices">
-          <button className="button small" onClick={() => open(`${PROJECT}/blob/main/LICENSE.md`)}>
-            Read the licence
-          </button>
-          <button className="button small" onClick={() => open(`${PROJECT}/blob/main/TRADEMARKS.md`)}>
-            The name and logo
-          </button>
-          <button className="button small" onClick={() => open(PROJECT)}>
-            See the source
-          </button>
-          <button className="button small" onClick={() => setLicences(true)}>
-            Open source licences
-          </button>
-        </p>
-        <p className="quiet small">Version {props.version}</p>
-      </div>
-    </section>
-  )
-}
-
 /** Said before each stage's line for a screen reader, since its mark is a picture. */
 const STAGE_STATE_WORDS: Record<BackupStage['state'], string> = {
   done: 'Done: ',
@@ -1950,9 +2124,6 @@ const STAGE_STATE_WORDS: Record<BackupStage['state'], string> = {
   alongside: 'Now: ',
   next: 'Then: ',
 }
-
-/** Keevoro's home on the web: the source, the licence and the releases. */
-const PROJECT = 'https://github.com/markcastle/keevoro'
 
 /** How many seconds each point on a chart is averaged over. */
 const STEADIED_OVER = 5
@@ -2048,16 +2219,20 @@ function ChooseScreen(props: {
   api: Backend
   found: Discover | null
   onKeep: (collection: Collection, kept: boolean) => void
+  onKeepAll: (collections: Collection[], kept: boolean) => void
   onOpen: (collection: Collection) => void
   onSetAside: () => void
   onDuplicates: () => void
   next: ReactNode
 }) {
   const { found } = props
-  // Folders of other files are listed apart, by folder, under the
-  // collections, and so are folders kept as they are, under their source.
+  const holds = useHolds()
+  // Albums of music and folders of other files are listed apart, by
+  // folder, under the collections, and so are folders kept as they are,
+  // under their source.
   const [hero, ...rest] = (found?.collections ?? []).filter((c) => !c.byFolder && !c.keptFolders)
-  const folders = (found?.collections ?? []).filter((c) => c.byFolder)
+  const albums = (found?.collections ?? []).filter((c) => c.byFolder && (c.music ?? 0) > 0)
+  const folders = (found?.collections ?? []).filter((c) => c.byFolder && !(c.music ?? 0))
   const kept = (found?.collections ?? []).filter((c) => c.keptFolders)
   const card = (c: Collection) => (
     <article className={c.kept ? 'card' : 'card skipped'} key={c.key}>
@@ -2075,13 +2250,13 @@ function ChooseScreen(props: {
       <header>
         <h1>Which of these should we keep?</h1>
         <p className="status">
-          Keevoro has sorted what it found into collections: by folder name where your folders have names, and by
-          month where they don’t. So one source often makes several. Everything is kept unless you say otherwise;
-          click a collection to look inside and choose photo by photo.
+          {musicOnly(holds)
+            ? 'Keevoro has sorted your music by album, as its folders are. Everything is kept unless you say otherwise; click one to choose track by track.'
+            : 'Keevoro has sorted what it found into collections, by folder name or by month. Everything is kept unless you say otherwise; click one to choose photo by photo.'}
           {keptSaid(kept) && ` ${keptSaid(kept)}`}
         </p>
       </header>
-      {found && (hero || folders.length > 0 || kept.length > 0) && (
+      {found && (hero || albums.length > 0 || folders.length > 0 || kept.length > 0) && (
         <Tally found={found} onDuplicates={props.onDuplicates} onSetAside={props.onSetAside} />
       )}
 
@@ -2117,9 +2292,18 @@ function ChooseScreen(props: {
       <KeptFoldersSection folders={kept} card={card} />
 
       <OtherFilesSection
+        music
+        folders={albums}
+        onOpen={props.onOpen}
+        keep={(folder) => <KeepButton collection={folder} onKeep={props.onKeep} small />}
+        keepAll={props.onKeepAll}
+      />
+
+      <OtherFilesSection
         folders={folders}
         onOpen={props.onOpen}
         keep={(folder) => <KeepButton collection={folder} onKeep={props.onKeep} small />}
+        keepAll={props.onKeepAll}
       />
 
       {props.next}
@@ -2158,15 +2342,18 @@ function KeepButton(props: { collection: Collection; onKeep: (c: Collection, kep
  */
 function Tally(props: { found: Discover; onDuplicates: () => void; onSetAside?: () => void }) {
   const { found } = props
-  const keeping = found.collections.filter((c) => c.kept).reduce((n, c) => n + c.photos + c.videos + (c.others ?? 0), 0)
-  const all = found.photos + found.videos + (found.others ?? 0) + found.duplicates
+  const holds = useHolds()
+  const keeping = found.collections
+    .filter((c) => c.kept)
+    .reduce((n, c) => n + c.photos + c.videos + (c.others ?? 0) + (c.music ?? 0), 0)
+  const all = found.photos + found.videos + (found.others ?? 0) + (found.music ?? 0) + found.duplicates
   return (
     <dl className="tally" aria-label="This backup in figures">
       <div>
         <dt>Keeping</dt>
         <dd>{thousands(keeping)}</dd>
         <dd className="quiet small">
-          of {files(found.photos, found.videos, found.others ?? 0)} found · {size(found.bytes)}
+          of {files(found.photos, found.videos, found.others ?? 0, found.music ?? 0, holds)} found · {size(found.bytes)}
         </dd>
       </div>
       <button className="stat" onClick={props.onDuplicates} disabled={found.duplicates === 0}>
@@ -2178,7 +2365,7 @@ function Tally(props: { found: Discover; onDuplicates: () => void; onSetAside?: 
             : `saving ${size(found.duplicateBytes)} · ${Math.round((found.duplicates / Math.max(all, 1)) * 100)}% of all files found · see them`}
         </dd>
       </button>
-      {props.onSetAside && (
+      {props.onSetAside && !musicOnly(holds) && (
         <button className="stat" onClick={props.onSetAside} disabled={found.junk === 0}>
           <dt>Set aside</dt>
           <dd>{thousands(found.junk)}</dd>
@@ -2207,6 +2394,11 @@ function SendScreen(props: {
   arrange?: Arrange
   /** Opens Settings at a row: how files are arranged, previews. */
   onSettings: (row: string) => void
+  /** Opens Share a gallery. */
+  onGallery: () => void
+  /** Asked from Help: to add a destination, or set up one a comparison chose. */
+  ask: SendAsk | null
+  onAsked: () => void
   next: ReactNode
 }) {
   return (
@@ -2214,14 +2406,16 @@ function SendScreen(props: {
       <header>
         <h1>Where should they go?</h1>
         <p className="status">
-          Keevoro copies what you are keeping straight from your sources to the place you choose, checks every copy, and
-          never replaces a file that is already there. Your sources are not changed.
+          Keevoro copies what you keep straight from your sources, checks every copy, and never replaces a file already
+          there. Your sources are not changed.
         </p>
       </header>
+      <AwayPanel api={props.api} onProblem={props.onProblem} />
       {props.found && <Tally found={props.found} onDuplicates={props.onDuplicates} />}
       {props.found && props.arrange && (
         <p className="quiet small arranged">
-          {arrangedLine(props.arrange, props.found.sources)}{' '}
+          {arrangedLine(props.arrange, props.found.sources)}
+          {props.arrange === 'byDate' && (props.found.music ?? 0) > 0 && ' Music keeps its folders.'}{' '}
           <button className="link" onClick={() => props.onSettings('arrange')}>
             Change
           </button>
@@ -2231,14 +2425,19 @@ function SendScreen(props: {
         api={props.api}
         name={props.name}
         destinations={props.found?.destinations ?? []}
+        sourceRoots={(props.found?.sources ?? []).map((source) => source.root)}
         withOtherFiles={(props.found?.others ?? 0) > 0}
+        withMusic={(props.found?.music ?? 0) > 0}
         waiting={props.waiting}
         safe={props.safe}
         onProblem={props.onProblem}
         onWhere={props.onSendingTo}
         onSent={props.onSent}
         onSettings={props.onSettings}
+        onGallery={props.onGallery}
         keptBytes={props.found?.bytes ?? 0}
+        ask={props.ask}
+        onAsked={props.onAsked}
       />
       {props.next}
     </section>
@@ -2254,6 +2453,10 @@ function SendPanel(props: {
   name: string
   /** Each place this backup goes to, with what has reached it. */
   destinations: Destination[]
+  /** Where each of this backup's sources is, so the drive one is on is not offered to back up to. */
+  sourceRoots: string[]
+  /** The backup holds music, so what is in it says where it goes. */
+  withMusic?: boolean
   /** The backup holds other files, so what is in it says where they go. */
   withOtherFiles?: boolean
   onProblem: (error: unknown) => void
@@ -2265,19 +2468,57 @@ function SendPanel(props: {
   onSent: () => void
   /** Opens Settings at a row. */
   onSettings: (row: string) => void
+  /** Opens Share a gallery. */
+  onGallery: () => void
   /** What is being kept, in bytes, for comparing what cloud storage of that size costs. */
   keptBytes: number
+  /** Asked from Help: to add a destination, or set up one a comparison chose. */
+  ask: SendAsk | null
+  onAsked: () => void
 }) {
   const { api, onProblem, onWhere, onSent } = props
   const [where, setWhere] = useState<string | null | undefined>(undefined)
-  const [form, setForm] = useState<ConnectRequest | null>(null)
+  // Help may have asked, as it sent the person here, for a form for a kind
+  // of storage chosen in the comparison, or for another destination.
+  const [form, setForm] = useState<ConnectRequest | null>(() =>
+    props.ask && 'setUp' in props.ask ? { kind: props.ask.setUp.kind, place: props.ask.setUp.place, bucket: '' } : null,
+  )
   const [connecting, setConnecting] = useState(false)
   const [refused, setRefused] = useState<string | null>(null)
   const [running, setRunning] = useState<string | null>(null)
   const [said, setSaid] = useState<SendEvent | null>(null)
   const [stopping, setStopping] = useState(false)
   // True while a further destination is being chosen for a backup that has one.
-  const [adding, setAdding] = useState(false)
+  const [adding, setAdding] = useState(props.ask !== null)
+  // Clearing unfinished copies, once chosen from More, until its question is put away.
+  const [clearing, setClearing] = useState(false)
+  // The comparison of cloud storage, once chosen from More.
+  const [comparing, setComparing] = useState(false)
+  // A kind of storage chosen in the comparison opens Keevoro's own form for
+  // it, as another destination when this backup already has one.
+  const setUpChosen = (setUp: SetUp) => {
+    setComparing(false)
+    setRefused(null)
+    setForm({ kind: setUp.kind, place: setUp.place, bucket: '' })
+    setAdding(true)
+  }
+  // What Help asked for is taken once, as above; once Keevoro has said
+  // where this backup goes, the panel is brought into view with the focus
+  // on what to fill in.
+  const panel = useRef<HTMLDivElement>(null)
+  const wasAsked = useRef(props.ask !== null)
+  const { onAsked } = props
+  useEffect(() => {
+    if (wasAsked.current) onAsked()
+  }, [onAsked])
+  useEffect(() => {
+    if (!wasAsked.current || where === undefined) return
+    wasAsked.current = false
+    requestAnimationFrame(() => {
+      panel.current?.scrollIntoView({ block: 'start' })
+      panel.current?.querySelector<HTMLElement>('.connect input, .adding h2, .destinations .place')?.focus()
+    })
+  }, [where])
   const { destinations } = props
   // Whether this backup also makes previews, or sends the originals alone.
   const [previews, setPreviews] = useState(true)
@@ -2409,6 +2650,13 @@ function SendPanel(props: {
     })
   }, [api, onProblem, onSent])
 
+  // Drives plugged in, to back up to: never one a source of this backup is
+  // on, as a copy on the same drive is lost with it.
+  const { places: drives, arrived } = useDrives(api, true, onProblem)
+  const { sourceRoots } = props
+  const drivesTo = (drives ?? [])
+    .filter((p) => p.removable && !sourceRoots.some((root) => onDrive(root, p.path)))
+    .sort((a, b) => Number(arrived.has(b.path)) - Number(arrived.has(a.path)))
   const connect = (request: ConnectRequest) => {
     setConnecting(true)
     setRefused(null)
@@ -2452,17 +2700,66 @@ function SendPanel(props: {
     })
   }
 
+  // One filled button on the screen, the thing most people want next:
+  // putting the backup right when it needs it (its own button says so),
+  // else checking when the last backup advised it, else backing up.
+  const filled = needingAttention(destinations) > 0 ? null : said?.checkAdvised && props.waiting === 0 ? 'check' : 'send'
+
+  // What the row of buttons keeps behind More: wanted now and then, never
+  // after every backup. With several places, each has its own in the list.
+  const rarerChoices: MenuChoice[] = [
+    ...(destinations.length <= 1 && destinations[0]?.folder
+      ? [
+          {
+            label: 'Clear unfinished copies…',
+            title:
+              'Clears the working files a backup that was stopped part-way left behind. Nothing that was backed up is touched. Keevoro says how much first.',
+            onChoose: () => setClearing(true),
+          },
+        ]
+      : []),
+    { label: 'Add another destination', onChoose: () => setAdding(true) },
+    {
+      label: 'Compare providers',
+      title: 'Compares what cloud storage costs, with prices from Stratus.',
+      onChoose: () => setComparing(true),
+    },
+    {
+      label: 'Share a gallery',
+      title: 'Puts pictures you choose from this backup on a web page of their own, to share with a link.',
+      onChoose: props.onGallery,
+    },
+    ...(destinations.length <= 1
+      ? [
+          {
+            label: 'Back up somewhere else',
+            title: 'Stops backing up here, so you can choose somewhere else. Nothing backed up there is deleted.',
+            onChoose: () => void remove(),
+          },
+        ]
+      : []),
+  ]
+
   if (where === undefined || !asked) return null
   return (
-    <div className="panel send">
+    <div className="panel send" ref={panel}>
+      {comparing && (
+        <CompareSheet
+          api={api}
+          keptBytes={props.keptBytes}
+          onClose={() => setComparing(false)}
+          onSetUp={setUpChosen}
+          onProblem={onProblem}
+        />
+      )}
       {where === null || adding ? (
         <>
-          {adding && (
+          {adding && where !== null && (
             <div className="adding">
-              <h2>Add another destination</h2>
+              <h2 tabIndex={-1}>Add another destination</h2>
               <p className="quiet">
-                Keevoro will back up to this one as well as {where}. It starts empty and catches up on the next
-                backup. A photo only counts as safe once it is at every destination.
+                Keevoro will back up to this one as well as {where}, catching up on the next backup. A photo counts as
+                safe once it is at every destination.
               </p>
               <p>
                 <button
@@ -2480,12 +2777,32 @@ function SendPanel(props: {
           )}
           {room && room.needed > 0 && (
             <p className="needs">
-              You are backing up {props.waiting.toLocaleString('en-GB')} {props.waiting === 1 ? 'file' : 'files'}, about{' '}
-              <b>{size(room.needed)}</b>. Wherever you choose needs at least that much free.
+              {props.waiting.toLocaleString('en-GB')} {props.waiting === 1 ? 'file' : 'files'} · about{' '}
+              <b>{size(room.needed)}</b>. Wherever you choose needs that much free.
             </p>
           )}
           {!form && (
             <div className="places destinations">
+              {/* A drive or card plugged in is a place to back up to, and appears and goes by itself. */}
+              {drivesTo.map((drive) => (
+                <button
+                  key={drive.path}
+                  className={arrived.has(drive.path) ? 'place arrived' : 'place'}
+                  onClick={() =>
+                    api
+                      .chooseDestinationFolder(drive.path)
+                      .then((folder) => folder && connect({ kind: 'folder', place: folder }))
+                      .catch(onProblem)
+                  }
+                  disabled={connecting}
+                >
+                  <DriveIcon large />
+                  {arrived.has(drive.path) && <small className="just-arrived">Just plugged in</small>}
+                  <b>{drive.name}</b>
+                  <span>{drive.detail}</span>
+                  <span>Choose a folder on it</span>
+                </button>
+              ))}
               <button
                 className="place"
                 onClick={() =>
@@ -2549,9 +2866,9 @@ function SendPanel(props: {
                 <StorageFields form={{ ...form, kind: form.kind }} onChange={(answers) => setForm({ ...form, ...answers })} />
               )}
               <p className="quiet">
-                Use a key that can read and write this one bucket only. It is kept in your computer’s keychain, not in
-                your library.
+                Use a key that can read and write this one bucket only. It is kept in your computer’s keychain.
               </p>
+              <StorageCostNote kind={form.kind} keptBytes={props.keptBytes} />
               <GoogleClassNote kind={form.kind} />
               {refused && (
                 <p className="refused" role="alert">
@@ -2637,12 +2954,12 @@ function SendPanel(props: {
                 </>
               ) : room.enough ? (
                 <>
-                  They need about <b>{size(room.needed)}</b>. That disk has {size(room.free)} free, so there is room.
+                  Needs about <b>{size(room.needed)}</b> · {size(room.free)} free there.
                 </>
               ) : (
                 <>
-                  <b>There isn’t enough room there.</b> These files need about {size(room.needed)} and that disk has
-                  only {size(room.free)} free. Free up some space, or back them up somewhere else.
+                  <b>There isn’t enough room there.</b> Needs about {size(room.needed)}; only {size(room.free)} free.
+                  Free up some space, or back them up somewhere else.
                 </>
               )}
             </p>
@@ -2679,12 +2996,11 @@ function SendPanel(props: {
               )}
               {estimate?.stages.some((stage) => stage.kind === 'makingPreviews' || stage.kind === 'sendingPreviews') && (
                 <p className="quiet small">
-                  Previews are made in the background while your files are backed up, and sent after them. To back
-                  up the originals alone next time, switch off Previews for a gallery in{' '}
-                  <button className="link" onClick={() => props.onSettings('previews')}>
-                    Settings, This backup
-                  </button>{' '}
-                  once this backup ends.
+                  Previews are made in the background, and sent after your files.
+                  <InfoTip about="previews">
+                    To back up the originals alone next time, switch off Previews for a gallery in Settings, This
+                    backup, once this backup ends.
+                  </InfoTip>
                 </p>
               )}
             </div>
@@ -2714,24 +3030,22 @@ function SendPanel(props: {
           ) : (
             <>
             <p className="quiet small previews-line">
-              {previews
-                ? 'Previews for a gallery are made as well, in the background.'
-                : 'Only your original files are backed up, with no previews.'}{' '}
+              {previews ? 'With previews for a gallery, made in the background.' : 'Originals only, with no previews.'}{' '}
               <button className="link" onClick={() => props.onSettings('previews')}>
                 Change
               </button>
             </p>
             <CloudCost said={room?.cost ?? []} />
-            <div className="choices">
+            <div className="choices actions">
               <button
-                className={said?.checkAdvised && props.waiting === 0 ? 'button' : 'primary'}
+                className={filled === 'send' ? 'primary' : 'button'}
                 onClick={() => start('Starting…', api.send)}
                 disabled={props.waiting + props.safe === 0 || (room !== null && !room.enough)}
               >
                 {mainButtonWords(props.waiting, said?.missed ?? 0)}
               </button>
               <button
-                className={said?.checkAdvised && props.waiting === 0 ? 'primary' : 'button'}
+                className={filled === 'check' ? 'primary' : 'button'}
                 onClick={() => start('Checking…', api.checkArrived)}
                 disabled={props.safe === 0 && !destinations.some((d) => d.there > 0)}
               >
@@ -2742,36 +3056,36 @@ function SendPanel(props: {
                   Show me the folder
                 </button>
               )}
-              {destinations.length <= 1 && destinations[0]?.folder && (
-                <ClearUnfinished
-                  api={api}
-                  folder={destinations[0].folder}
-                  label="Clear unfinished copies…"
-                  onProblem={onProblem}
-                />
-              )}
-              <button className="button" onClick={() => setAdding(true)}>
-                Add another destination
-              </button>
-              {destinations.length <= 1 && (
-                <button
-                  className="button"
-                  onClick={() => remove()}
-                  title="Stops backing up here, so you can choose somewhere else. Nothing backed up there is deleted."
-                >
-                  Back up somewhere else
-                </button>
-              )}
+              {/* The rest are wanted now and then, so they wait behind More. */}
+              <MoreMenu choices={rarerChoices} />
             </div>
+            {/* What tells the two most used apart, in view: one sends, the other only looks. */}
+            <p className="quiet small actions-said">
+              Check they all arrived sends nothing: it looks for every file where it was sent.
+            </p>
+            {clearing && destinations[0]?.folder && (
+              <ClearUnfinished
+                api={api}
+                folder={destinations[0].folder}
+                label="Clear unfinished copies…"
+                asked
+                onClosed={() => setClearing(false)}
+                onProblem={onProblem}
+              />
+            )}
             </>
           )}
           {/* What the last backup said is about that one, so it steps aside while another runs. */}
           {!running &&
-            said?.summary?.map((line) => (
-              <p className="done" key={line}>
-                {line}
+            splitSummary(said?.summary ?? []).shown.map((line) => (
+              <p className={wentWell(line) ? 'done went-well' : 'done'} key={line}>
+                {wentWell(line) && <Tick />}
+                <span>{line}</span>
               </p>
             ))}
+          {!running && splitSummary(said?.summary ?? []).more.length > 0 && (
+            <p className="quiet small done-more">{splitSummary(said?.summary ?? []).more.join(' ')}</p>
+          )}
           {!running && said?.problem && (
             <p className="refused" role="alert">
               {said.problem}
@@ -2794,10 +3108,17 @@ function SendPanel(props: {
                 folder is the backup. Inside, there is one folder per
                 collection, and <code>By date</code> for anything that did not
                 belong to one.
+                {props.withMusic && (
+                  <>
+                    {' '}
+                    Music is in <code>Music</code> inside it, in the folders it came from (an artist, an album),
+                    however your photos are arranged. Keevoro makes no renditions of it.
+                  </>
+                )}
                 {props.withOtherFiles && (
                   <>
                     {' '}
-                    Other files you asked Keevoro to carry along, such as music and documents, are in{' '}
+                    Other files you asked Keevoro to carry along, such as documents, are in{' '}
                     <code>Other files</code> inside it, in the folders they came from. Keevoro makes no renditions of
                     them.
                   </>
@@ -2838,6 +3159,19 @@ function SendPanel(props: {
             </p>
           </details>
         <ScheduleCard api={api} name={props.name} running={running !== null} onProblem={onProblem} />
+        {!running && (
+          <section className="share-gallery" aria-labelledby="share-gallery-title">
+            <h3 id="share-gallery-title">Sharing a gallery</h3>
+            <p className="schedule-line">
+              <span className="quiet">Show pictures you choose from this backup on a web page of their own.</span>
+              <span className="actions">
+                <button className="button small" onClick={props.onGallery}>
+                  Share a gallery
+                </button>
+              </span>
+            </p>
+          </section>
+        )}
         {history.length > 0 && !running && <History history={history} />}
         </>
       )}
@@ -3131,6 +3465,20 @@ function PhotosScreen(props: {
 }) {
   const { api, collection, onProblem } = props
   const [photos, setPhotos] = useState<PhotoChoice[] | null>(null)
+  // Whether tiny pictures are among those set aside: only when the backup leaves them out.
+  const [tinyLeftOut, setTinyLeftOut] = useState(false)
+
+  useEffect(() => {
+    if (collection) return
+    let current = true
+    api
+      .tinyImagesLeftOut()
+      .then((leftOut) => current && setTinyLeftOut(leftOut))
+      .catch(() => {})
+    return () => {
+      current = false
+    }
+  }, [api, collection])
 
   useEffect(() => {
     let current = true
@@ -3189,7 +3537,7 @@ function PhotosScreen(props: {
             ? photos
               ? `Keeping ${thousands(keeping)} of ${thousands(photos.length)}. Click a picture to see it larger. Double-click it, or click its tick, to leave it out or put it back.`
               : collection.summary
-            : 'These look like app pictures or leftovers, not memories. Click one to see it larger. Double-click it, or click its tick, to keep it after all.'}
+            : `These look like ${tinyLeftOut ? 'app pictures, leftovers or tiny pictures' : 'app pictures or leftovers'}, not memories. Click one to see it larger. Double-click it, or click its tick, to keep it after all.`}
         </p>
         {collection && photos && photos.length > 0 && (
           <p className="choices within">
@@ -3324,7 +3672,13 @@ function SurveyResult(props: {
   name: string
   found: Survey
   chosen: Set<string>
-  onToggle: (folder: string) => void
+  /** Suggestions left out from the list, each with all beneath it. */
+  out: Set<string>
+  /** Groups opened or closed by the person, by key. */
+  opened: Record<string, boolean>
+  onSet: (folders: string[], on: boolean) => void
+  onOpen: (key: string, open: boolean) => void
+  onLeftOut: (folder: string, leftOut: boolean) => void
   onGo: () => void
   /** Opens a grid of what is in one suggested folder, before it is chosen. */
   onLookInside: (folder: string) => void
@@ -3333,83 +3687,56 @@ function SurveyResult(props: {
   onCancel: () => void
 }) {
   const { found, chosen } = props
-  // Suggestions left out from here, and what that did, said once.
-  const [outNow, setOutNow] = useState<Set<string>>(new Set())
+  // What leaving out or putting back did, said once.
   const [said, setSaid] = useState<LeftOutFolder | null>(null)
-  const picked = found.hints.filter((h) => chosen.has(h.folder) && !outNow.has(h.folder))
+  const picked = found.hints.filter((h) => chosen.has(h.folder) && outBy(h.folder, props.out) === undefined)
+  const items = useMemo(() => groupHints(found.hints), [found.hints])
   const photos = picked.reduce((n, h) => n + h.photos, 0)
   const videos = picked.reduce((n, h) => n + h.videos, 0)
   const others = picked.reduce((n, h) => n + (h.others ?? 0), 0)
+  const music = picked.reduce((n, h) => n + (h.music ?? 0), 0)
   const bytes = picked.reduce((n, h) => n + h.bytes, 0)
+  const holds = useHolds()
   // Other files are only spoken of when some are among the suggestions.
-  const what = found.hints.some((h) => (h.others ?? 0) > 0) ? 'photos, videos and other files' : 'photos and videos'
+  const what = found.hints.some((h) => (h.others ?? 0) > 0) ? namedWithOthers(holds) : named(holds)
   return (
     <div className="panel survey">
       <h2>
         {found.hints.length === 0
-          ? `No photos or videos were spotted on ${props.name}`
+          ? `No ${musicOnly(holds) ? 'music was' : 'photos or videos were'} spotted on ${props.name}`
           : `${count(found.hints.length, 'folder')} on ${props.name} ${found.hints.length === 1 ? 'seems' : 'seem'} to hold ${what}`}
+        {items.some((item) => item.kind === 'group') && (
+          <InfoTip about="folders shown together">
+            Folders that sit together are shown together. Tick a group to choose everything in it.
+          </InfoTip>
+        )}
       </h2>
       <p className="quiet">
-        Looked at {count(found.files, 'file')} in {count(found.folders, 'folder')} in{' '}
-        {found.seconds < 10 ? found.seconds.toFixed(1) : Math.round(found.seconds)} seconds, without opening any of
-        them{found.stopped ? ', and stopped before the end, so there may be more' : ''}. This goes by file names, so
-        it is a good guess, not a promise. Tick the folders you want and Keevoro will look through those properly.
+        {found.stopped && 'Stopped before the end, so there may be more. '}Tick the folders you want, and Keevoro will
+        look through those properly. Leave out keeps a folder out of this backup, now and later.
+        <InfoTip about="how these were found">
+          Looked at {count(found.files, 'file')} in {count(found.folders, 'folder')} in{' '}
+          {found.seconds < 10 ? found.seconds.toFixed(1) : Math.round(found.seconds)} seconds, without opening any of
+          them. This goes by file names, so it is a good guess, not a promise.
+        </InfoTip>
       </p>
       {found.hints.length > 0 && (
-        <ul className="hints">
-          {found.hints.map((hint) => (
-            <li key={hint.folder} className={hint.alreadyASource ? 'done' : undefined}>
-              <label>
-                <input
-                  type="checkbox"
-                  checked={chosen.has(hint.folder) && !outNow.has(hint.folder)}
-                  disabled={hint.alreadyASource || outNow.has(hint.folder)}
-                  onChange={() => props.onToggle(hint.folder)}
-                />
-                <span className="where">{hint.folder}</span>
-              </label>
-              <span className="quiet small">
-                {files(hint.photos, hint.videos, hint.others ?? 0)} · {size(hint.bytes)}
-              </span>
-              <button
-                className="button small"
-                onClick={() => props.onLookInside(hint.folder)}
-                aria-label={`Look inside ${hint.folder}`}
-                title="See its photos and videos first. Nothing is added or changed."
-              >
-                Look inside
-              </button>
-              {!hint.alreadyASource && (
-                <LeaveOutButton
-                  api={props.api}
-                  folder={hint.folder}
-                  leftOut={outNow.has(hint.folder)}
-                  words="Leave out"
-                  small
-                  onChanged={(done) => {
-                    setSaid(done)
-                    setOutNow((now) => {
-                      const next = new Set(now)
-                      if (done.leftOut) next.add(hint.folder)
-                      else next.delete(hint.folder)
-                      return next
-                    })
-                  }}
-                  onProblem={props.onProblem}
-                />
-              )}
-              {outNow.has(hint.folder) && <span className="badge">Left out of this backup</span>}
-              {hint.alreadyASource && <span className="badge">Already a source</span>}
-              {!hint.likelyPhotos && !hint.alreadyASource && (
-                <span className="badge" title="The pictures here are very small and there are no videos">
-                  Small pictures, probably not photos
-                </span>
-              )}
-              {hint.onlineOnlySaid && <p className="online-only small">{hint.onlineOnlySaid}</p>}
-            </li>
-          ))}
-        </ul>
+        <SurveyHints
+          items={items}
+          api={props.api}
+          holds={holds}
+          chosen={chosen}
+          out={props.out}
+          opened={props.opened}
+          onSet={props.onSet}
+          onOpen={props.onOpen}
+          onLookInside={props.onLookInside}
+          onLeftOut={(folder, done) => {
+            setSaid(done)
+            props.onLeftOut(folder, done.leftOut)
+          }}
+          onProblem={props.onProblem}
+        />
       )}
       <LeftOutSaid done={said} />
       <LeftOutNote api={props.api} leftOut={found.leftOut} onProblem={props.onProblem} />
@@ -3442,7 +3769,7 @@ function SurveyResult(props: {
         </button>
         {picked.length > 0 && (
           <span className="quiet small">
-            About {files(photos, videos, others)}, {size(bytes)}.
+            About {foundFor(holds, photos, videos, others, music)}, {size(bytes)}.
           </span>
         )}
       </p>
@@ -3450,18 +3777,58 @@ function SurveyResult(props: {
   )
 }
 
-/** How many duplicates are drawn at once. More than this is only a wall of rows. */
-const DUPLICATES_SHOWN = 200
-
 /**
  * Every file found more than once: the copy being kept beside the copies
  * left out, so a person can see Keevoro got it right before anything is
  * backed up. Nothing can be changed here, because there is nothing to
  * lose: a copy is only left out when it is the same file, byte for byte.
+ *
+ * Every one comes from the backup at once, as the figures at the top are
+ * of them all, and they are drawn a page at a time: more than a few
+ * hundred rows is only a wall.
  */
 function DuplicatesScreen(props: { api: Backend; onBack: () => void; onProblem: (error: unknown) => void }) {
   const { api, onProblem } = props
   const [found, setFound] = useState<Duplicate[] | null>(null)
+  const [perPage, setPerPage] = useState<PageSize>(savedPageSize)
+  const [asked, setAsked] = useState(0)
+  const pagesTop = useRef<HTMLDivElement>(null)
+  const line = useRef<HTMLParagraphElement>(null)
+  const shown = pageOf(found?.length ?? 0, perPage, asked)
+  // Paging past what fits is pointless, so the controls wait until the
+  // smallest page would not hold every one.
+  const paged = (found?.length ?? 0) > PAGE_SIZES[0]
+  const turnTo = (page: number) => {
+    setAsked(page)
+    // Back to the top of the list, and the focus with it when the button
+    // pressed is now out of sight or cannot be pressed again.
+    requestAnimationFrame(() => {
+      pagesTop.current?.scrollIntoView({ block: 'start' })
+      const at = document.activeElement
+      if (!(at instanceof HTMLButtonElement) || at.disabled || !pagesTop.current?.contains(at)) line.current?.focus()
+    })
+  }
+  const choosePerPage = (size: PageSize) => {
+    // The first one shown stays on the page, so the person is still near where they were.
+    setAsked(pageHolding(shown.page, perPage, size))
+    setPerPage(size)
+    choosePageSize(size)
+  }
+  const pageButtons = (
+    <>
+      <button className="button" aria-label="Back a page" disabled={shown.page === 0} onClick={() => turnTo(shown.page - 1)}>
+        Back
+      </button>
+      <button
+        className="button"
+        aria-label="Next page"
+        disabled={shown.page >= shown.pages - 1}
+        onClick={() => turnTo(shown.page + 1)}
+      >
+        Next
+      </button>
+    </>
+  )
   useEffect(() => {
     let current = true
     api
@@ -3500,7 +3867,8 @@ function DuplicatesScreen(props: { api: Backend; onBack: () => void; onProblem: 
           </p>
           {unsure > 0 && (
             <p>
-              {count(unsure, 'file')} below {unsure === 1 ? 'is' : 'are'} marked <b>still being checked</b>. Those copies match so far
+              {count(unsure, 'file')} {unsure === 1 ? 'is' : 'are'} marked <b>still being checked</b>
+              {shown.pages > 1 && <>, on whichever page {unsure === 1 ? 'it is' : 'they are'}</>}. Those copies match so far
               but have not been read all the way through yet. Keevoro finishes reading them before it backs anything
               up, and if they turn out to differ, both are kept.
             </p>
@@ -3508,8 +3876,28 @@ function DuplicatesScreen(props: { api: Backend; onBack: () => void; onProblem: 
           <p className="quiet small">Nothing on your sources is changed or deleted. Left out only means not backed up twice.</p>
         </div>
       )}
+      {found && paged && (
+        <div className="pages" ref={pagesTop}>
+          <p className="pages-line" ref={line} tabIndex={-1} aria-live="polite">
+            {pagesWords(shown, found.length)}
+          </p>
+          <nav className="pages-turn" aria-label="Pages of duplicates">
+            {pageButtons}
+          </nav>
+          <label className="pages-size">
+            <span className="quiet small">On each page</span>
+            <select value={perPage} onChange={(e) => choosePerPage(Number(e.target.value) as PageSize)}>
+              {PAGE_SIZES.map((size) => (
+                <option key={size} value={size}>
+                  {size}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+      )}
       <ul className="groups">
-        {found?.slice(0, DUPLICATES_SHOWN).map((d) => (
+        {found?.slice(shown.first - 1, shown.last).map((d) => (
           <li key={d.id}>
             <FoundPicture key={d.id} api={api} photo={d} />
             <div>
@@ -3536,10 +3924,10 @@ function DuplicatesScreen(props: { api: Backend; onBack: () => void; onProblem: 
           </li>
         ))}
       </ul>
-      {found && found.length > DUPLICATES_SHOWN && (
-        <p className="quiet">
-          Showing the first {thousands(DUPLICATES_SHOWN)} of {thousands(found.length)}.
-        </p>
+      {found && shown.pages > 1 && (
+        <nav className="pages-turn below" aria-label="Pages of duplicates, below the list">
+          {pageButtons}
+        </nav>
       )}
     </section>
   )

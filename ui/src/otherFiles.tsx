@@ -1,5 +1,7 @@
-// Other files a person asked Keevoro to carry along: music, documents,
-// project files. They are never shown as pictures or grouped by date. They
+// Music, and other files a person asked Keevoro to carry along
+// (documents, project files). They are never opened, shown as pictures or
+// grouped by date. Music is listed by album, its folder; other files by
+// the folder they came from. They
 // are listed by the folder they came from, as the person arranged them,
 // each folder kept or left out as a whole with the same button as a
 // collection, and each opening to a plain list (name, kind, size, when it
@@ -8,10 +10,12 @@
 // Nothing here opens a file: a file's closer look is its details and Show
 // in File Explorer, never a picture.
 
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { Backend, Collection, Photo, PhotoChoice } from './backend'
 import { count, size, thousands } from './format'
+import { InfoTip } from './infoTip'
+import { folderGroups, keptOf, startsOpen, type FolderGroup, type FolderItem } from './folderGroups'
 import { FILE_MANAGER } from './mapWords'
 
 /** "PDF file", "FLAC file", or "File" for a name with no ending. */
@@ -41,11 +45,36 @@ function day(date: string) {
  * its kind. Never a broken picture.
  */
 export function FileTile(props: { photo: Photo }) {
+  if (props.photo.isMusic) return <MusicTile name={props.photo.name} />
   return (
     <div className="picture file-tile" title={props.photo.name}>
       <span className="file-mark" aria-hidden />
       <span className="file-name">{props.photo.name}</span>
       <span className="file-kind">{kindOfFile(props.photo.name)}</span>
+    </div>
+  )
+}
+
+/** A music note, drawn: the mark of a track or an album where a picture would be. */
+export function MusicNote(props: { large?: boolean }) {
+  const size = props.large ? 34 : 22
+  return (
+    <svg className="music-note" width={size} height={size} viewBox="0 0 24 24" aria-hidden>
+      <path d="M9 18.5a2.5 2.5 0 1 1-1-2V5.2l11-2.2v12.5a2.5 2.5 0 1 1-1-2V7.4l-9 1.8v9.3Z" fill="currentColor" />
+    </svg>
+  )
+}
+
+/**
+ * A track where a picture would be: a music note, its name and "No
+ * preview". Music is never opened, so there is never a picture of it.
+ */
+export function MusicTile(props: { name: string }) {
+  return (
+    <div className="picture file-tile music-tile" title={props.name}>
+      <MusicNote large />
+      <span className="file-name">{props.name}</span>
+      <span className="file-kind">No preview</span>
     </div>
   )
 }
@@ -59,36 +88,133 @@ export function OtherFilesSection(props: {
   folders: Collection[]
   onOpen: (folder: Collection) => void
   keep: (folder: Collection) => ReactNode
+  /** Keeps, or stops keeping, every one of these at once: a whole folder of them. */
+  keepAll: (folders: Collection[], kept: boolean) => void
+  /** Albums of music, rather than folders of other files. */
+  music?: boolean
 }) {
   if (props.folders.length === 0) return null
-  const files = props.folders.reduce((n, f) => n + (f.others ?? 0), 0)
+  const files = props.folders.reduce((n, f) => n + (props.music ? (f.music ?? 0) : (f.others ?? 0)), 0)
   const bytes = props.folders.reduce((n, f) => n + (f.bytes ?? 0), 0)
+  const id = props.music ? 'music-heading' : 'other-files-heading'
   return (
-    <section className="other-files" aria-labelledby="other-files-heading">
-      <h2 id="other-files-heading">Other files</h2>
-      <p className="quiet">
-        {count(files, 'file')} in {count(props.folders.length, 'folder')}, {size(bytes)}, kept as you arranged them.
-        Keevoro backs these up exactly, but cannot show them or group them by date. Open a folder to choose file by
-        file.
-      </p>
+    <section className={props.music ? 'other-files music' : 'other-files'} aria-labelledby={id}>
+      <h2 id={id}>{props.music ? 'Music' : 'Other files'}</h2>
+      {props.music ? (
+        <p className="quiet">
+          {count(files, 'track')} in {count(props.folders.length, 'album')} · {size(bytes)}. Open an album to choose
+          track by track.
+          <InfoTip about="music">
+            Kept in its folders, as you arranged it, however your photos are arranged. Keevoro backs music up exactly,
+            and never opens it.
+          </InfoTip>
+        </p>
+      ) : (
+        <p className="quiet">
+          {count(files, 'file')} in {count(props.folders.length, 'folder')} · {size(bytes)}. Open a folder to choose
+          file by file.
+          <InfoTip about="other files">
+            Kept as you arranged them. Keevoro backs these up exactly, but cannot show them or group them by date.
+          </InfoTip>
+        </p>
+      )}
       <ul className="folder-rows">
-        {props.folders.map((folder) => (
-          <li key={folder.key} className={folder.kept ? undefined : 'skipped'}>
-            <button className="open-folder" onClick={() => props.onOpen(folder)} aria-label={`Open ${folder.title}`}>
-              <span className="folder-mark" aria-hidden />
-              <span className="folder-words">
-                <b>{folder.title}</b>
-                {folder.parents.length > 0 && <span className="parents quiet small">{folder.parents.join(' › ')}</span>}
-                <span className="quiet small">
-                  {folder.summary} · {size(folder.bytes ?? 0)}
-                </span>
-              </span>
-            </button>
-            {props.keep(folder)}
-          </li>
+        {folderGroups(props.folders).map((item) => (
+          <Item key={item.kind === 'group' ? item.key : item.collection.key} item={item} {...props} />
         ))}
       </ul>
     </section>
+  )
+}
+
+type Rows = {
+  onOpen: (folder: Collection) => void
+  keep: (folder: Collection) => ReactNode
+  keepAll: (folders: Collection[], kept: boolean) => void
+  music?: boolean
+}
+
+function Item(props: Rows & { item: FolderItem }) {
+  const { item } = props
+  if (item.kind === 'group') return <Group {...props} group={item} />
+  const folder = item.collection
+  return (
+    <li className={folder.kept ? undefined : 'skipped'}>
+      <button className="open-folder" onClick={() => props.onOpen(folder)} aria-label={`Open ${folder.title}`}>
+        {props.music ? (
+          <span className="album-mark">
+            <MusicNote />
+          </span>
+        ) : (
+          <span className="folder-mark" aria-hidden />
+        )}
+        <span className="folder-words">
+          <b>{item.label}</b>
+          {/* Inside a folder, the folder above already says where it is. */}
+          {!item.inGroup && folder.parents.length > 0 && (
+            <span className="parents quiet small">{folder.parents.join(' › ')}</span>
+          )}
+          <span className="quiet small">
+            {folder.summary} · {size(folder.bytes ?? 0)}
+          </span>
+        </span>
+      </button>
+      {props.keep(folder)}
+    </li>
+  )
+}
+
+/** A folder holding several albums, or several folders of files: one row that opens, kept or left out as a whole. */
+function Group(props: Rows & { group: FolderGroup }) {
+  const { group } = props
+  const id = useId()
+  const [open, setOpen] = useState(() => startsOpen(group))
+  const kept = keptOf(group.collections)
+  const inside = group.collections.length
+  const keeping = group.collections.filter((c) => c.kept).length
+  return (
+    <li className={kept === 'none' ? 'folder-group skipped' : 'folder-group'}>
+      <div className="folder-group-head">
+        <button
+          className="open-folder"
+          aria-expanded={open}
+          aria-controls={open ? id : undefined}
+          aria-label={`${open ? 'Close' : 'Open'} the folder ${group.label}`}
+          onClick={() => setOpen(!open)}
+        >
+          <span className="disclosure" aria-hidden="true">
+            ›
+          </span>
+          <span className="folder-mark" aria-hidden />
+          <span className="folder-words">
+            <b>{group.label}</b>
+            <span className="quiet small">
+              {count(inside, props.music ? 'album' : 'folder')} · {count(group.files, props.music ? 'track' : 'file')} ·{' '}
+              {size(group.bytes)}
+            </span>
+          </span>
+        </button>
+        <div className="keep small">
+          <button
+            className={kept === 'all' ? 'toggle on' : 'toggle off'}
+            aria-label={kept === 'all' ? `Don’t keep anything in ${group.label}` : `Keep everything in ${group.label}`}
+            onClick={() => props.keepAll(group.collections, kept !== 'all')}
+          >
+            <span className="keeping">
+              {kept === 'all' ? '✓ Keeping all' : kept === 'none' ? 'Not keeping' : `Keeping ${thousands(keeping)} of ${thousands(inside)}`}
+            </span>
+            <span className="undo">{kept === 'all' ? 'Don’t keep' : 'Keep all'}</span>
+          </button>
+        </div>
+      </div>
+      {open && (
+        <ul className="folder-rows" id={id}>
+          {group.items.map((item) => (
+            <Item key={item.kind === 'group' ? item.key : item.collection.key} {...props} item={item} />
+          ))}
+        </ul>
+      )}
+    </li>
   )
 }
 
@@ -139,8 +265,9 @@ export function OtherFilesScreen(props: {
         <h1>{folder.title}</h1>
         <p className="status">
           {files
-            ? `Keeping ${thousands(keeping)} of ${thousands(files.length)}. Other files are backed up exactly as they are; click one for its details.`
+            ? `Keeping ${thousands(keeping)} of ${thousands(files.length)}. Click one for its details.`
             : folder.summary}
+          {files && ' They are backed up exactly as they are.'}
         </p>
         {files && files.length > 0 && (
           <p className="choices within">

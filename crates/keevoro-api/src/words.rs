@@ -2,9 +2,15 @@
 //! "4.2 GB", "about 3 minutes". The app, the command line and an agent use
 //! these so that the same thing reads the same in each.
 
-pub use keevoro_core::words::photos_and_videos;
+pub use keevoro_core::words::{heading, in_full, named, photos_and_videos, Tally};
 pub use keevoro_engine::history::duration;
 pub use keevoro_engine::summary::{ago, bytes, count, files, thousands};
+
+/// What a backup is doing while it looks through the source `name` for
+/// anything new or changed, before it sends.
+pub fn looking_for_anything_new(name: &str) -> String {
+    format!("Looking for anything new in {name}\u{2026}")
+}
 
 /// A search cut short by its drive going: what happened and what to do.
 /// `drive` is what the drive is called when the place looked through is a
@@ -29,6 +35,15 @@ pub fn not_plugged_in(name: &str, drive: bool) -> String {
             "{name} can't be found, so it was not looked through. Is its drive plugged in? What was found in it before is kept."
         )
     }
+}
+
+/// A source of a backup opened from its notes, passed over because it is
+/// not connected on this computer yet.
+pub fn not_connected_yet(name: &str) -> String {
+    format!(
+        "{name} is not connected on this computer yet, so it was not looked through. Connect it again to say where \
+         these photos live here. What was found on it before is kept."
+    )
 }
 
 /// Every source passed over, none of them there.

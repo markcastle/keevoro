@@ -1,0 +1,13 @@
+id = "com.keevoro.template.plain"
+name = "Plain"
+purpose = "A calm grid of your pictures, collection by collection, with a viewer that fills the screen."
+version = "1.0.0"
+interface = "template@1"
+kind = "pack"
+author = "Keevoro"
+licence = "MIT"
+
+[settings]
+accent = { label = "Accent colour", kind = "choice", choices = ["Blue", "Green", "Orange", "Pink", "Purple", "Graphite"], default = "Blue" }
+columns = { label = "Pictures across", kind = "choice", choices = ["Fewer", "Standard", "More"], default = "Standard" }
+names = { label = "Show file names", kind = "switch", default = false }

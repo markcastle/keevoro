@@ -6,5 +6,6 @@ Thumbs.db
 node_modules
 /dist
 /ui/tests/screens
+/ui/tests/template-screens
 /src-tauri/gen
 /installers

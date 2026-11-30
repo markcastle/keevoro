@@ -8,6 +8,11 @@
  * where it is: Keevoro fills that in, and says where in Google's console the
  * keys are made instead.
  */
+import { size } from './format'
+import { InfoTip, MoreAbout } from './infoTip'
+import { storageCostDetail, storageCostWords } from './storageCostWords'
+import type { CloudKind } from './storageCostWords'
+
 export type StorageAnswers = {
   kind: 'r2' | 's3' | 'gcs' | 'endpoint'
   /** The Cloudflare account ID, Amazon region or server address; empty for Google Cloud Storage. */
@@ -61,10 +66,12 @@ export function StorageFields<T extends StorageAnswers>(props: { form: T; onChan
         <input value={form.bucket ?? ''} onChange={(e) => onChange({ ...form, bucket: e.target.value })} required />
       </label>
       {form.kind === 'gcs' && (
-        <p className="quiet small storage-help">
-          Make the keys in the Google Cloud console under Cloud Storage, Settings, Interoperability: choose Create a key
-          for a service account or for your own account. The access key starts with GOOG.
-        </p>
+        <MoreAbout className="storage-help" label="Where to make the keys">
+          <p>
+            Make the keys in the Google Cloud console under Cloud Storage, Settings, Interoperability: choose Create a
+            key for a service account or for your own account. The access key starts with GOOG.
+          </p>
+        </MoreAbout>
       )}
       <label>
         Access key ID
@@ -99,8 +106,27 @@ export function GoogleClassNote(props: { kind: string }) {
   if (props.kind !== 'gcs') return null
   return (
     <p className="quiet small storage-help">
-      Keep this bucket in Google’s Standard class. Nearline, Coldline and Archive charge each time Keevoro reads a file
-      back to check it, and charge for every file for at least 30 to 365 days.
+      Keep this bucket in Google’s Standard class. Colder classes charge each time Keevoro checks a file.
+      <InfoTip about="Google’s bucket classes">
+        Nearline, Coldline and Archive charge each time Keevoro reads a file back to check it, and charge for every file
+        for at least 30 to 365 days.
+      </InfoTip>
+    </p>
+  )
+}
+
+/**
+ * Said under the form when cloud storage is chosen to back up to: the
+ * provider charges for what is kept there, and roughly how much this
+ * backup is. It is the person's choice; they are told before they connect.
+ */
+export function StorageCostNote(props: { kind: string; keptBytes: number }) {
+  if (!['r2', 's3', 'gcs', 'endpoint'].includes(props.kind)) return null
+  const kind = props.kind as CloudKind
+  return (
+    <p className="quiet small storage-help storage-cost">
+      {storageCostWords(kind, props.keptBytes, size(props.keptBytes))}
+      <InfoTip about="what you pay for">{storageCostDetail(kind)}</InfoTip>
     </p>
   )
 }

@@ -179,8 +179,9 @@ fn card(dir: &Path) -> PathBuf {
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
         std::fs::write(p, jpeg(shade)).unwrap();
     }
-    let tiny = image::RgbImage::from_pixel(240, 180, image::Rgb([90, 90, 90]));
-    tiny.save(card.join("DCIM/1952.png")).unwrap();
+    // Set aside whatever the backup says about tiny images.
+    let icon = image::RgbImage::from_pixel(32, 32, image::Rgb([90, 90, 90]));
+    icon.save(card.join("DCIM/favicon.png")).unwrap();
     card
 }
 
@@ -376,8 +377,14 @@ fn a_first_backup_from_start_to_finish() {
     );
     let ran = at.keevoro(&["keep", "--photo", &first]);
     assert!(ran.out.starts_with("Keeping that one"), "{}", ran.out);
+    let ran = at.keevoro(&["tiny-images"]);
+    assert!(ran.out.contains("keeps tiny pictures"), "unless asked: {}", ran.out);
+    let ran = at.keevoro(&["tiny-images", "on"]);
+    assert!(ran.out.contains("leaves out tiny pictures"), "{}", ran.out);
+    let ran = at.keevoro(&["tiny-images", "off"]);
+    assert!(ran.out.contains("keeps tiny pictures"), "{}", ran.out);
     let ran = at.keevoro(&["set-aside"]);
-    assert!(ran.out.contains("1952.png"), "{}", ran.out);
+    assert!(ran.out.contains("favicon.png"), "an icon either way: {}", ran.out);
 
     let ran = at.keevoro(&["destinations", "add", "--folder", &text(&usb)]);
     assert_eq!(ran.code, Code::Worked, "{}", ran.err);
@@ -441,7 +448,7 @@ fn a_first_backup_from_start_to_finish() {
     let ran = at.keevoro(&["sources", "forget", "Card"]);
     assert_eq!(ran.code, Code::Worked, "{}", ran.err);
     assert!(
-        card.join("DCIM/1952.png").is_file(),
+        card.join("DCIM/favicon.png").is_file(),
         "nothing on the source was touched"
     );
 }
@@ -472,6 +479,7 @@ fn json_is_exactly_what_the_api_answers() {
         (vec!["rehearse"], Op::BackupRehearse, json!({})),
         (vec!["history"], Op::BackupHistory, json!({})),
         (vec!["previews"], Op::BackupPreviews, json!({})),
+        (vec!["tiny-images"], Op::BackupTinyImages, json!({})),
         (vec!["about"], Op::KeevoroAbout, Value::Null),
         (vec!["settings"], Op::KeevoroSettings, json!({})),
         (vec!["agents"], Op::AgentsAccess, json!({})),
@@ -566,6 +574,39 @@ fn a_backup_run_by_itself_for_a_system_scheduler_says_in_its_exit_code_what_happ
     let ran = at.keevoro(&["run", "--unattended"]);
     assert_eq!(ran.code, Code::Worked, "{}{}", ran.out, ran.err);
     assert!(usb.join("originals").is_dir());
+    // Said again, with the runs before it, as "While you were away".
+    let away = at.keevoro(&["away", "--days", "2"]);
+    assert_eq!(away.code, Code::Worked, "{}", away.err);
+    assert!(away.out.starts_with("Card photos\n  "), "{}", away.out);
+    assert!(away.out.contains("Safely backed up"), "{}", away.out);
+    // Backing up when its card is plugged in: off unless asked.
+    let asked = at.keevoro(&["sources", "on-arrival", "1"]);
+    assert_eq!(
+        asked.out.trim(),
+        "Not backed up by itself when it is plugged in.",
+        "{}",
+        asked.err
+    );
+    let on = at.keevoro(&["sources", "on-arrival", "1", "on"]);
+    assert!(
+        on.out.starts_with("Backed up by itself whenever it is plugged in"),
+        "{}{}",
+        on.out,
+        on.err
+    );
+    at.keevoro(&["sources", "on-arrival", "1", "off"]);
+    // How a backup by itself waits for a good moment.
+    let manners = at.keevoro(&["background", "--between", "22:00", "07:00", "--wait-on-metered", "off"]);
+    assert!(
+        manners.out.contains("Starts by itself only between 22:00 and 07:00."),
+        "{}{}",
+        manners.out,
+        manners.err
+    );
+    assert!(at
+        .keevoro(&["background", "--any-hour"])
+        .out
+        .contains("Starts by itself at any hour."));
 
     // With --if-due, only when its schedule says so: none yet, then not
     // due, as saving a schedule never runs it at once.
@@ -649,11 +690,23 @@ fn exit_codes_say_what_happened_without_reading_the_words() {
     assert!(!usb.exists());
     std::fs::create_dir(&usb).unwrap();
 
-    // A file gone from its source since it was found cannot be backed up.
-    std::fs::remove_file(card.join("DCIM/100CANON/IMG_20120304_153012.jpg")).unwrap();
+    // A source not plugged in is passed over and said; what was found on
+    // it is kept, but cannot be backed up until it is back.
+    let drawer = dir.path().join("In a drawer");
+    std::fs::rename(&card, &drawer).unwrap();
     let ran = at.keevoro(&["run"]);
     assert_eq!(ran.code, Code::SomeFiles, "{}{}", ran.out, ran.err);
-    assert!(ran.out.contains("Couldn't back up 1 file"), "{}", ran.out);
+    assert!(
+        ran.out.contains("can't be found, so it was not looked through"),
+        "{}",
+        ran.out
+    );
+    std::fs::rename(&drawer, &card).unwrap();
+    // A file gone from its source since it was found is found gone when
+    // the backup looks first, so it is not missed.
+    std::fs::remove_file(card.join("DCIM/100CANON/IMG_20120304_153012.jpg")).unwrap();
+    let ran = at.keevoro(&["run"]);
+    assert_eq!(ran.code, Code::Worked, "{}{}", ran.out, ran.err);
 
     // Another program working on the backup.
     let app = keevoro_in(dir.path(), FrontEnd::App);
@@ -698,6 +751,87 @@ fn exit_codes_say_what_happened_without_reading_the_words() {
     let ran = at.keevoro(&["reset", "--yes"]);
     assert_eq!(ran.code, Code::Worked, "{}", ran.err);
     assert!(ran.out.contains("1 backup forgotten"), "{}", ran.out);
+}
+
+/// A gallery recorded as up, as publishing leaves it, for a backup that
+/// is no longer listed, so it is named by its title.
+fn a_gallery_up(dir: &Path, backup: &str) {
+    use keevoro_api::gallery::links::{KeptWho, Published};
+    let data = keevoro_api::Folders::under(&dir.join("home")).data;
+    let record = Published {
+        gallery: "family-photos".into(),
+        title: "Family photos".into(),
+        template: "com.keevoro.template.plain".into(),
+        template_settings: Default::default(),
+        chosen: Vec::new(),
+        who: KeptWho::Link,
+        originals: false,
+        account: "0123456789abcdef0123456789abcdef".into(),
+        bucket: "family-photos-backup".into(),
+        workers_name: None,
+        address: Some("https://keevoro-family-photos.family-example.workers.dev/Q7cWm2Lx9pTzR4vNa8bKe3/".into()),
+        published_at: Some(1_795_946_400),
+        taken_down_at: None,
+        shown: 8,
+    };
+    keevoro_api::gallery::GalleryLinks::new(&data)
+        .keep(backup, &record)
+        .unwrap();
+}
+
+#[test]
+fn a_reset_stops_while_a_gallery_is_up_until_told_what_to_do_with_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let at = At::new(dir.path());
+    at.keevoro(&["backups", "start", "Holiday videos"]);
+    a_gallery_up(dir.path(), "backup-gone");
+    let data = keevoro_api::Folders::under(&dir.path().join("home")).data;
+
+    // Said before anything is asked, even with --yes.
+    let ran = at.keevoro(&["reset", "--yes"]);
+    assert_eq!(ran.code, Code::Refused, "{}", ran.out);
+    assert_eq!(
+        ran.err.trim_end(),
+        "Your gallery for Family photos is still up at \
+         https://keevoro-family-photos.family-example.workers.dev/Q7cWm2Lx9pTzR4vNa8bKe3/.\n\
+         After a reset, Keevoro will no longer be able to take it down for you.\n\
+         If you leave it up, anyone with the link can still see it. To take it down yourself later, delete the \
+         Worker named keevoro-family-photos in Cloudflare's dashboard, under Workers & Pages.\n\
+         Give --take-down-galleries to take it down first, or --leave-galleries-up to reset and leave it up."
+    );
+    assert_eq!(at.keevoro(&["backups", "--json"]).json().as_array().unwrap().len(), 1);
+    let both = at.keevoro(&["reset", "--yes", "--take-down-galleries", "--leave-galleries-up"]);
+    assert_eq!(both.code, Code::NotUnderstood);
+
+    // Left up: reset, and told how to take it down by hand.
+    let ran = at.keevoro(&["reset", "--yes", "--leave-galleries-up"]);
+    assert_eq!(ran.code, Code::Worked, "{}", ran.err);
+    assert!(ran.out.contains("1 backup forgotten"), "{}", ran.out);
+    assert!(
+        ran.out.contains(
+            "Your gallery for Family photos is still up at https://keevoro-family-photos.family-example.workers.dev/\
+             Q7cWm2Lx9pTzR4vNa8bKe3/. You chose to leave it up, so anyone with the link can still see it. To take \
+             it down yourself, delete the Worker named keevoro-family-photos in Cloudflare's dashboard, under \
+             Workers & Pages."
+        ),
+        "{}",
+        ran.out
+    );
+    assert!(!data.join("galleries.json").exists());
+
+    // Taken down first. Nothing was ever made from this computer for it,
+    // so there is nothing to ask Cloudflare.
+    a_gallery_up(dir.path(), "backup-gone");
+    let ran = at.keevoro(&["reset", "--yes", "--take-down-galleries"]);
+    assert_eq!(ran.code, Code::Worked, "{}", ran.err);
+    assert!(
+        ran.out.contains("Took down your gallery for Family photos first."),
+        "{}",
+        ran.out
+    );
+    assert!(!data.join("galleries.json").exists());
+    // With nothing up, a reset is as it always was.
+    assert_eq!(at.keevoro(&["reset", "--yes"]).code, Code::Worked);
 }
 
 #[test]
@@ -790,8 +924,14 @@ fn smaller_things_a_backup_can_be_asked() {
     at.keevoro(&["sources", "wants", "1", "backup"]);
     let ran = at.keevoro(&["wants", "photos,videos"]);
     assert_eq!(ran.out.trim(), "This backup is for photos and videos.");
-    let ran = at.keevoro(&["wants", "music"]);
+    let ran = at.keevoro(&["wants", "songbooks"]);
     assert_eq!(ran.code, Code::NotUnderstood, "{}", ran.err);
+    // Music is a choice of its own, found by looking through again.
+    let ran = at.keevoro(&["wants", "music"]);
+    assert_eq!(ran.code, Code::Worked, "{}", ran.err);
+    assert!(ran.out.starts_with("This backup is for music only."), "{}", ran.out);
+    assert!(ran.out.contains("keevoro look --again"), "{}", ran.out);
+    at.keevoro(&["wants", "photos", "videos"]);
     let ran = at.keevoro(&["backups", "start", "Beach", "--wants", "videos", "--json"]);
     assert_eq!(ran.code, Code::Worked, "{}", ran.err);
     let ran = at.keevoro(&["-b", "Beach", "wants"]);
@@ -912,6 +1052,43 @@ fn the_kinds_of_file_looked_for_are_listed_added_switched_and_put_back() {
     let ran = at.keevoro(&["kinds"]);
     assert_eq!(ran.code, Code::Worked, "{}", ran.err);
     assert!(ran.out.contains(".jpg        photo  built in  on"), "{}", ran.out);
+    assert!(
+        !ran.out.contains(".tga"),
+        "less common kinds wait for --all: {}",
+        ran.out
+    );
+    assert!(
+        ran.out
+            .contains("less common kinds, looked for too but 10 switched off: keevoro kinds --all lists them."),
+        "{}",
+        ran.out
+    );
+    assert!(ran.out.contains(".flac       music  built in  on"), "{}", ran.out);
+    let ran = at.keevoro(&["kinds", "--all"]);
+    assert!(ran.out.contains(".tga        photo  built in  on"), "{}", ran.out);
+    assert!(ran.out.contains(".m3u        music  built in  on"), "{}", ran.out);
+    assert!(
+        ran.out
+            .contains(".dts        music  built in  off  (often something else)"),
+        "{}",
+        ran.out
+    );
+    assert!(
+        ran.out
+            .contains(".dat        video  built in  off  (often not a photo or video)"),
+        "{}",
+        ran.out
+    );
+    assert!(!ran.out.contains("keevoro kinds --all lists them"), "{}", ran.out);
+    // --about says what each is, in the same words as the app.
+    let ran = at.keevoro(&["kinds", "--all", "--about"]);
+    assert!(
+        ran.out
+            .contains(".arw        photo  built in  on\n            Sony's raw photo format, from Alpha cameras."),
+        "{}",
+        ran.out
+    );
+    assert!(ran.out.contains("            Blackmagic's raw video.\n"), "{}", ran.out);
 
     let ran = at.keevoro(&["kinds", "add", ".HEIX", "--photo"]);
     assert_eq!(
@@ -1325,5 +1502,364 @@ fn a_report_is_shown_before_it_is_sent_and_then_sent_exactly_so() {
         none.out.starts_with("No reports have been sent from this computer."),
         "{}",
         none.out
+    );
+}
+
+#[test]
+fn a_reporting_code_is_kept_and_forgotten_never_shown_and_sent_with_a_report_from_standard_input() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut at = At::new(dir.path());
+    let none = at.keevoro(&["reports", "code"]);
+    assert_eq!(none.code, Code::Worked, "{}", none.err);
+    assert_eq!(none.out, "No reporting code is kept on this computer.\n");
+    at.stdin = "  TESTER-1234 \n".into();
+    let saved = at.keevoro(&["reports", "code", "--save"]);
+    assert_eq!(saved.code, Code::Worked, "{}", saved.err);
+    assert_eq!(saved.out, "A reporting code is kept on this computer.\n");
+    assert!(!saved.out.contains("TESTER") && !saved.err.contains("TESTER"));
+    at.stdin = "TESTER 1234\n".into();
+    let bad = at.keevoro(&["reports", "code", "--save"]);
+    assert_ne!(bad.code, Code::Worked);
+    assert!(
+        bad.err
+            .contains("A reporting code has only letters, digits and hyphens in it."),
+        "{}",
+        bad.err
+    );
+    assert!(!bad.err.contains("TESTER"), "{}", bad.err);
+    let forgot = at.keevoro(&["reports", "code", "--forget"]);
+    assert_eq!(forgot.out, "No reporting code is kept on this computer.\n");
+
+    // Sent with one report, read from standard input and not kept.
+    let (address, heard) = reports_service("K-1043");
+    at.env.push(("KEEVORO_REPORTS_URL", address));
+    at.stdin = "TESTER-1234\n".into();
+    let sent = at.keevoro(&["report", "--idea", "A calmer map", "--code-from-stdin"]);
+    assert_eq!(sent.code, Code::Worked, "{}", sent.err);
+    assert_eq!(sent.out, "Thank you. Your reference is K-1043.\n");
+    let body: Value = serde_json::from_str(&heard.recv().unwrap()).unwrap();
+    assert_eq!(body["code"], "TESTER-1234");
+    assert_eq!(body["message"], "A calmer map");
+    // What would go says only that a code goes with it.
+    at.stdin = "TESTER-1234\n".into();
+    let shown = at.keevoro(&["report", "--idea", "A calmer map", "--code-from-stdin", "--dry-run"]);
+    assert!(shown.out.ends_with("}\nYour reporting code\n"), "{}", shown.out);
+    assert!(!shown.out.contains("TESTER"), "{}", shown.out);
+}
+
+/// A stand-in for the reports service, which gives these answers in turn,
+/// one to each request, and hands back each request's first line and body.
+fn reports_service_answering(
+    answers: Vec<(u16, &'static str)>,
+) -> (String, std::sync::mpsc::Receiver<(String, Vec<u8>)>) {
+    use std::io::{BufRead, BufReader, Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    let (tell, heard) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for (status, answer) in answers {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut first = String::new();
+            reader.read_line(&mut first).unwrap();
+            let mut length = 0;
+            loop {
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                if line.trim().is_empty() {
+                    break;
+                }
+                if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                    length = value.trim().parse().unwrap();
+                }
+            }
+            let mut body = vec![0; length];
+            reader.read_exact(&mut body).unwrap();
+            tell.send((first.trim().to_string(), body)).unwrap();
+            write!(
+                stream,
+                "HTTP/1.1 {status} Answer\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}",
+                answer.len()
+            )
+            .unwrap();
+        }
+    });
+    (address, heard)
+}
+
+#[test]
+fn a_picture_goes_after_a_report_from_the_command_line_and_one_that_is_not_a_picture_is_refused_first() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut at = At::new(dir.path());
+    let nowhere = {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        format!("http://{}", listener.local_addr().unwrap())
+    };
+    at.env.push(("KEEVORO_REPORTS_URL", nowhere));
+    let png = dir.path().join("IMG_0048.png");
+    let bytes = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDRmade-up picture".to_vec();
+    std::fs::write(&png, &bytes).unwrap();
+    // Named as a picture, but not one: known by what is in it.
+    let not = dir.path().join("IMG_0049.png");
+    std::fs::write(&not, "%PDF-1.7").unwrap();
+
+    let shown = at.keevoro(&[
+        "report",
+        "--problem",
+        "It stopped",
+        "--picture",
+        &text(&png),
+        "--dry-run",
+    ]);
+    assert_eq!(shown.code, Code::Worked, "{}", shown.err);
+    assert!(shown.out.ends_with("}\nA picture, 31 bytes\n"), "{}", shown.out);
+    assert!(!shown.out.contains("made-up picture"));
+
+    let refused = at.keevoro(&["report", "--problem", "It stopped", "--picture", &text(&not)]);
+    assert_ne!(refused.code, Code::Worked);
+    assert!(
+        refused
+            .err
+            .contains("That isn't a picture Keevoro can send. Choose a PNG, JPEG or WebP picture."),
+        "{}",
+        refused.err
+    );
+    let missing = at.keevoro(&[
+        "report",
+        "--problem",
+        "It stopped",
+        "--picture",
+        &text(&dir.path().join("IMG_0050.png")),
+    ]);
+    assert_ne!(missing.code, Code::Worked);
+    assert!(missing.err.contains("Couldn't read that picture"), "{}", missing.err);
+
+    let (address, heard) = reports_service_answering(vec![
+        (201, r#"{"ok":true,"reference":"K-1042","token":"abc123"}"#),
+        (201, r#"{"ok":true}"#),
+        (201, r#"{"ok":true,"reference":"K-1043","token":"abc123"}"#),
+        (409, r#"{"ok":false,"why":"That report already has a picture."}"#),
+    ]);
+    at.env[0].1 = address;
+    let sent = at.keevoro(&["report", "--problem", "It stopped", "--picture", &text(&png)]);
+    assert_eq!(sent.code, Code::Worked, "{}", sent.err);
+    assert_eq!(sent.out, "Thank you. Your reference is K-1042.\n");
+    let (first, body) = heard.recv().unwrap();
+    assert_eq!(first, "POST /v1/reports HTTP/1.1");
+    assert!(String::from_utf8(body).unwrap().contains("It stopped"));
+    let (first, body) = heard.recv().unwrap();
+    assert_eq!(first, "POST /v1/reports/K-1042/picture?token=abc123 HTTP/1.1");
+    assert_eq!(body, bytes, "the picture as it is");
+
+    let half = at.keevoro(&["report", "--problem", "It stopped", "--picture", &text(&png)]);
+    assert_eq!(half.code, Code::Worked, "the report went: {}", half.err);
+    assert_eq!(
+        half.out,
+        "Thank you. Your reference is K-1043.\nYour report was sent, but its picture could not be: That report already has a picture.\n"
+    );
+}
+
+#[test]
+fn a_backup_is_opened_on_a_new_computer_from_the_command_line_and_its_card_connected_again() {
+    let _turn = one_at_a_time();
+    let dir = tempfile::tempdir().unwrap();
+    let card = card(dir.path());
+    let usb = dir.path().join("USB");
+    let old = dir.path().join("old computer");
+    std::fs::create_dir_all(&old).unwrap();
+    let at = At::new(&old);
+    at.keevoro(&["backups", "start", "Family photos"]);
+    at.keevoro(&["look", &text(&card)]);
+    at.keevoro(&["destinations", "add", "--folder", &text(&usb)]);
+    assert_eq!(at.keevoro(&["run"]).code, Code::Worked);
+    std::fs::remove_dir_all(&old).unwrap();
+
+    let new = dir.path().join("new computer");
+    std::fs::create_dir_all(&new).unwrap();
+    let at = At::new(&new);
+    let ran = at.keevoro(&["backups", "find-at", "--folder", &text(&usb)]);
+    assert_eq!(ran.code, Code::Worked, "{}", ran.err);
+    assert!(ran.out.starts_with("\"Family photos\": 3 files"), "{}", ran.out);
+    // Where it was, as the old computer kept it: its real path, which a
+    // temporary folder on a Mac reaches by another spelling.
+    let real = std::fs::canonicalize(&card).unwrap();
+    assert!(ran.out.contains(&format!("  Card ({})", text(&real))), "{}", ran.out);
+    assert!(ran.out.contains("keevoro backups open-from"), "{}", ran.out);
+
+    let ran = at.keevoro(&["backups", "open-from", "--folder", &text(&usb)]);
+    assert_eq!(ran.code, Code::Worked, "{}", ran.err);
+    assert!(
+        ran.out.starts_with("Opened \"Family photos\" from the folder"),
+        "{}",
+        ran.out
+    );
+    assert!(
+        ran.out.contains("keevoro sources connect-again 1 <folder>"),
+        "{}",
+        ran.out
+    );
+
+    let ran = at.keevoro(&["sources", "connect-again", "1", &text(&card)]);
+    assert_eq!(ran.code, Code::Worked, "{}", ran.err);
+    assert!(ran.out.starts_with("Card is now "), "{}", ran.out);
+    assert_eq!(at.keevoro(&["look", "--again"]).code, Code::Worked);
+    let ran = at.keevoro(&["run"]);
+    assert_eq!(ran.code, Code::Worked, "{}{}", ran.out, ran.err);
+    assert!(
+        !ran.out.contains("Safely backed up"),
+        "nothing is sent again: {}",
+        ran.out
+    );
+    assert!(ran.out.contains("3 files already there"), "{}", ran.out);
+}
+
+#[test]
+fn the_built_in_plugins_and_a_gallery_are_reached_from_the_command_line_and_keys_never_shown() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut at = At::new(dir.path());
+    let plugins = at.keevoro(&["plugins"]);
+    assert_eq!(plugins.code, Code::Worked, "{}", plugins.err);
+    assert!(
+        plugins
+            .out
+            .starts_with("Cloudflare gallery 1.0.0  (Built in, sandboxed)\n"),
+        "{}",
+        plugins.out
+    );
+    assert!(
+        plugins.out.contains("May reach only api.cloudflare.com."),
+        "{}",
+        plugins.out
+    );
+    assert!(
+        plugins.out.contains("Asks for: Cloudflare API token (not given yet)"),
+        "{}",
+        plugins.out
+    );
+    assert!(
+        plugins.out.contains("Plain 1.0.0  (Built in, sandboxed)"),
+        "{}",
+        plugins.out
+    );
+    let templates = at.keevoro(&["gallery", "templates"]);
+    assert!(
+        templates
+            .out
+            .contains("--setting accent=...  Accent colour: Blue, Green"),
+        "{}",
+        templates.out
+    );
+
+    // The token is read from standard input, kept and never shown.
+    at.stdin = "made-up-cloudflare-token-5d2e\n".into();
+    let saved = at.keevoro(&["gallery", "key"]);
+    assert_eq!(saved.code, Code::Worked, "{}", saved.err);
+    assert!(
+        saved.out.starts_with("Your Cloudflare API token is kept"),
+        "{}",
+        saved.out
+    );
+    // Each run here has a keychain of its own, so whether it is kept is
+    // the API's tests' to show; here, only that it is never said.
+    let plugins = at.keevoro(&["plugins", "--json"]);
+    assert_eq!(plugins.json()[0]["keys"][0]["label"], "Cloudflare API token");
+    for ran in [&saved, &plugins] {
+        assert!(!ran.out.contains("made-up-cloudflare-token") && !ran.err.contains("made-up-cloudflare-token"));
+    }
+
+    // A backup that goes to a folder is told galleries need R2.
+    let started = at.keevoro(&["backups", "start", "Family photos"]);
+    assert_eq!(started.code, Code::Worked, "{}", started.err);
+    let usb = dir.path().join("USB");
+    std::fs::create_dir_all(&usb).unwrap();
+    let added = at.keevoro(&["destinations", "add", "--folder", &text(&usb)]);
+    assert_eq!(added.code, Code::Worked, "{}", added.err);
+    let look = at.keevoro(&["gallery"]);
+    assert!(
+        look.out
+            .starts_with("Galleries need a backup to Cloudflare R2 for now. This backup goes to the folder"),
+        "{}",
+        look.out
+    );
+    let publish = at.keevoro(&["gallery", "publish"]);
+    assert_eq!(publish.code, Code::Refused, "{}", publish.err);
+    assert!(
+        publish.err.contains("Galleries need a backup to Cloudflare R2"),
+        "{}",
+        publish.err
+    );
+    let pictures = at.keevoro(&["gallery", "pictures", "Holiday videos"]);
+    assert_eq!(pictures.code, Code::Refused, "{}", pictures.err);
+    assert!(
+        pictures.err.contains("Galleries need a backup to Cloudflare R2"),
+        "{}",
+        pictures.err
+    );
+    let wrong = at.keevoro(&["gallery", "publish", "--pictures", "Holiday videos"]);
+    assert_eq!(wrong.code, Code::NotUnderstood, "{}", wrong.err);
+    assert!(
+        wrong
+            .err
+            .contains("`keevoro gallery pictures COLLECTION` lists the ids"),
+        "{}",
+        wrong.err
+    );
+    let status = at.keevoro(&["gallery", "status"]);
+    assert_eq!(
+        status.out,
+        "This backup has no gallery. Nothing has been published from it.\n"
+    );
+    let down = at.keevoro(&["gallery", "take-down"]);
+    assert_eq!(down.code, Code::NotFound, "{}", down.err);
+    let forgot = at.keevoro(&["gallery", "key", "--forget"]);
+    assert_eq!(forgot.out, "No Cloudflare API token is kept on this computer.\n");
+}
+
+#[test]
+fn single_pictures_for_a_gallery_are_named_by_collection_and_listed_with_their_ids() {
+    use crate::commands::pictures_choice;
+    assert_eq!(
+        pictures_choice("Holiday videos=9f2c4be1a07d3300, 4be1a07d33009f2c").unwrap(),
+        (
+            "Holiday videos".to_string(),
+            vec!["9f2c4be1a07d3300".to_string(), "4be1a07d33009f2c".to_string()]
+        )
+    );
+    // A name with = in it is still read whole: the ids never have one.
+    assert_eq!(pictures_choice("a=b=9f2c4be1a07d3300").unwrap().0, "a=b");
+    for wrong in ["Holiday videos", "=9f2c4be1a07d3300", "Holiday videos= ,"] {
+        assert_eq!(pictures_choice(wrong).unwrap_err().code, Code::NotUnderstood, "{wrong}");
+    }
+
+    let answer = json!({
+        "collection": "holiday-videos",
+        "title": "Holiday videos",
+        "pictures": [
+            { "id": "9f2c4be1a07d3300", "name": "IMG_0048.jpg", "video": false, "ready": true },
+            { "id": "4be1a07d33009f2c", "name": "MVI_0049.mov", "video": true, "ready": true },
+            { "id": "a07d33009f2c4be1", "name": "IMG_0050.jpg", "video": false, "ready": false },
+        ],
+    });
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let mut input = std::io::Cursor::new(Vec::new());
+    let mut io = Io {
+        out: &mut out,
+        err: &mut err,
+        input: &mut input,
+        env: &|_| None,
+        watched: false,
+        keyboard: false,
+        ask_hidden: &|_| None,
+    };
+    let m = clap::Command::new("pictures").get_matches_from(["pictures"]);
+    crate::show::gallery_pictures(&mut io, &m, &answer).unwrap();
+    assert_eq!(
+        String::from_utf8(out).unwrap(),
+        "Holiday videos: 3 pictures\n\
+         \x20 9f2c4be1a07d3300  IMG_0048.jpg\n\
+         \x20 4be1a07d33009f2c  MVI_0049.mov  (video)\n\
+         \x20 a07d33009f2c4be1  IMG_0050.jpg  (no preview in the bucket yet)\n\
+         1 picture has no preview in the bucket yet, so it can't be shown until a backup sends its preview.\n\
+         To show only some: keevoro gallery publish --pictures \"holiday-videos=ID,ID\"\n"
     );
 }

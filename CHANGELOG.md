@@ -6,13 +6,333 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Added
+
+- **Show only what Keevoro can use, when comparing cloud storage.** Beside **Big four only**, Compare cloud storage now has an **Only what Keevoro can use** switch, which hides plans for phones and computers, archive storage that must be restored before it can be read, and storage of a kind Keevoro doesn't speak. It starts off and is remembered on this computer. If it leaves nothing to show, it says why, with **Show object storage** or **Show them anyway** to see something again. Thanks to Adam Sparshott for the idea.
+- **Cancel on "Keevoro keeps running".** The explanation shown the first time you close the window now has **Cancel** beside **Quit Keevoro instead** and **OK**, for when you didn't mean to close it: the window stays open just as it was, nothing changes, and the explanation shows again the next time you close the window. Escape does the same, and on the question asked before quitting cuts work short, Escape now means **Keep it running**. Thanks to Adam Sparshott for the idea.
+
+## [0.68.0] - 2026-11-30
+
+### Added
+
+- **Narrow the comparison of cloud storage.** Beside the size and the currency, Compare cloud storage now has **Show**, with Everything, Subscriptions and Object storage, and a **Big four only** switch for Apple, Google, Amazon and Microsoft alone. It opens on Object storage from everyone, the places Keevoro can back up to, and remembers what you chose on this computer. When a choice leaves nothing to show, it says so, with **Show everything** to go back; a list of subscriptions says once, above it, that Keevoro can't back up to them. Thanks to Adam Sparshott for the idea.
+
 ### Changed
+
+- **The comparison of cloud storage asks Stratus at its new address.** Stratus has moved, so Keevoro now fetches its prices from stratus-api.thesparkyworld.com. If that can't be reached at all, Keevoro tries the old address once, and you see the prices as usual. Thanks to Adam Sparshott for the idea.
+
+## [0.67.0] - 2026-11-29
+
+### Added
+
+- **Choose single pictures for a gallery.** On Share a gallery, a ticked collection now has **Choose pictures**, which opens its pictures with a tick on each, all ticked to start with: leave out the ones you'd rather not share, with Choose all, Choose none and a count as you go, then Done. The collection's row then says "18 of 20 pictures", and the Publish button and the summary follow. Pictures whose preview hasn't reached your bucket yet are shown, marked, and can't be ticked until a backup sends them. A collection chosen picture by picture doesn't gain a backup's new pictures by itself; tick every picture again to show all of it, new ones included. From the command line, `keevoro gallery pictures` lists a collection's pictures with their ids, and `keevoro gallery publish --pictures` takes them.
+
+### Changed
+
+- **Plain, the gallery look, is now under the MIT licence.** Anyone may copy Plain, change it, and publish, share or sell a look of their own made from it, keeping its licence notice. Keevoro itself and the Cloudflare gallery keep their own licence.
+
+## [0.66.2] - 2026-11-29
+
+### Changed
+
+- **No boxes inside boxes.** The questions on Share a gallery and the Reset Keevoro question now sit in their own card as plain words under a thin line, where each used to be a coloured box inside the card.
+
+## [0.66.1] - 2026-11-29
+
+### Changed
+
+- **Reset Keevoro now looks after a gallery you left up.** Resetting forgets everything about your galleries and your Cloudflare API token, so afterwards Keevoro couldn't take a gallery down for you. When one is still up, Reset now says so by name, with its address, and offers to take it down first, to reset and leave it up (telling you which Worker to delete in Cloudflare to remove it yourself), or to cancel. If it can't be taken down, nothing is reset. `keevoro reset` stops in the same way until you give `--take-down-galleries` or `--leave-galleries-up`.
+
+## [0.66.0] - 2026-11-29
+
+### Added
+
+- **Share a gallery of your pictures.** New, and so far tested only against a stand-in for Cloudflare, not a real account. For a backup that goes to Cloudflare R2, the backup screen now has **Share a gallery**: tick the collections to show, choose how it looks and its title, whether anyone with the link can see it or only people with a password you give them, and whether visitors may download the originals. Keevoro says once what it may cost, takes your Cloudflare API token into a password box (kept in your computer's keychain and never shown again, with how to make one beside it), and publishes step by step with a Stop button. Then you get an address to copy and open, **Publish changes** when you change something, a quiet line when a backup has added pictures that aren't in the gallery yet, and **Take it down**, which never touches your backup. Your bucket stays private: visitors reach only what you chose. A backup that goes somewhere else is told so, with a button to add Cloudflare R2. It doesn't yet let you pick single pictures inside a collection, or ask only named people in.
+- **Settings, Plugins.** A new section lists what Keevoro has been given to do more, for now the Cloudflare gallery and the Plain look, both built in: what each is for, its version, that it runs sandboxed, the only addresses it may reach, and whether its key is saved, with Forget. Help, How do I…, has "Share a gallery of your pictures".
+
+## [0.65.0] - 2026-11-29
+
+### Added
+
+- **Publish a gallery from the command line.** New, and not yet tried widely. For a backup in Cloudflare R2, `keevoro gallery` says what a gallery could show and what it may cost, `keevoro gallery key` keeps your Cloudflare API token in this computer's keychain (never shown again), `keevoro gallery publish` puts up the collections you choose, for anyone with the link or behind a password, step by step with a way to stop, and `keevoro gallery take-down` takes it down without touching your backup. Pictures with no previews in your bucket yet are never left out without saying so. Keevoro now comes with the Plain look and the Cloudflare gallery built in, listed by `keevoro plugins`, and About in the app says what a gallery sends to Cloudflare.
+- **Galleries on Cloudflare are ready to be offered.** Keevoro can now put a gallery of pictures you choose in front of a backup in Cloudflare R2, at an address on your own `workers.dev` name, without making your bucket public: visitors reach only the pictures you chose, by a link nobody can guess or with a password you share, and originals only if you allow downloads. Taking a gallery down removes it and never touches your backup. [The guide](docs/gallery-cloudflare.md) says what it makes in your Cloudflare account and which permissions its API token needs.
+
+## [0.64.1] - 2026-11-29
+
+### Fixed
+
+- **Double-clicking a folder on the map goes in one level, not two.** When the folder was already chosen, a double click could sometimes land you inside one of its own folders.
+
+## [0.64.0] - 2026-11-29
+
+### Added
+
+- **The sandbox that will run plugins is in.** Keevoro can now run a plugin's code shut away from everything else: it can reach only the websites its plugin said it needs, never sees your keys, and is stopped if it takes too long or uses too much memory. Nothing changes for you yet: no plugin comes with Keevoro and nothing uses the sandbox, so backups work just as before.
+- **The first look for galleries you will be able to share.** Keevoro now has a gallery template, Plain: a calm grid of your chosen pictures, collection by collection, that opens each one to fill the screen, works on a phone and in dark mode, and offers downloads only if you allow them. A gallery will be given only the pictures you chose, never the names or number of the rest. Nothing changes for you yet, as Keevoro can't publish a gallery until a later version. For people who want to design their own look, [the guide](docs/gallery-templates.md) says how, and `keevoro plugin check` now checks a template against the rules it will be served under.
+
+## [0.63.0] - 2026-11-29
+
+### Added
+
+- **The first groundwork for plugins.** Keevoro now knows how a plugin will describe itself, what it may ask for, and how to tell that its files are exactly what its author signed and whether Keevoro's team has reviewed it. Nothing changes for you yet: Keevoro cannot load a plugin, and backups work just as before. For people who want to write one, `keevoro plugin keygen`, `pack`, `sign` and `check` make a signing key, list a plugin's files, sign them and check the result; see [the guide](docs/command-line.md#writing-plugins).
+
+## [0.62.0] - 2026-11-29
+
+### Added
+
+- **See every duplicate, a page at a time.** The Duplicates screen used to show only the first 200. It now shows them all, a page at a time, with Back and Next to move between pages and a line such as "Showing 201 to 400 of 1,234" to say which you are looking at. Choose 50, 100, 200 or 400 on each page; Keevoro remembers your choice on this computer, and changing it keeps you near where you were.
+
+### Changed
+
+- **A tile with no picture says what kind of file it is.** Where Keevoro cannot show a file, such as a .psd, its tile now says "PSD file" above "No preview", so you can see why without hovering over it.
+
+## [0.61.0] - 2026-11-29
+
+### Added
+
+- **Told before you connect that cloud storage costs money.** The form for Cloudflare R2, Amazon S3, Google Cloud Storage and other services now says, before you connect, that the provider charges you for what you store there and roughly how big this backup is. For Cloudflare it also says the first 10 GB is free and whether this backup fits in that. The choice stays yours.
+
+## [0.60.2] - 2026-11-29
+
+### Changed
+
+- **Tiny pictures are backed up unless you choose otherwise.** Pictures under 300 px used to be set aside as probably not photos. They are now backed up like any other photo, as a small scan of an old print may be the only copy. If you would rather leave them out, as they are mostly thumbnails and icon-sized pictures, switch on "Leave out tiny pictures" in Settings, This backup. Any picture you kept or left out yourself stays as you chose, and app icons and other leftovers are still set aside.
+
+## [0.60.1] - 2026-11-28
+
+### Changed
+
+- **Comparing cloud storage looks like the rest of Keevoro.** "Compare providers", on the backup screen and in Help, now shows Keevoro's own list in place of Stratus's web page: the options that fit, cheapest first, with what each costs a month and a year, how much storage it is and what kind of thing it is, and the cheapest Keevoro can use marked. Change the size or the currency and the prices are fetched again. "Set this up" opens Keevoro's form for anything it can back up to. Prices still come from Stratus, fetched each time and never kept, and Stratus is told only the size and your currency. If the prices can't be fetched, Keevoro says why and offers Try again. Thanks to Adam Sparshott for the idea.
+- **The two choices on "Where the space goes" line up.** "By folder / By kind of file" and "Map / List" now sit on one row above the list, level with each other, where one sat above the other at opposite sides. Thanks to Adam Sparshott for the idea.
+- **"Where the space goes" opens as a short list.** It now opens as a list by kind of file, with the ring above it, so you see at a glance what takes the room. The map and the list by folder are each one press away, and Keevoro remembers which you chose. Thanks to Adam Sparshott for the idea.
+- **A calmer, clearer map.** The map of where the space goes is drawn as soft-cornered blocks with a little space between them instead of heavy outlines. Names are always easy to read, even over the stripes and dots, and a name that would not fit is left to the list rather than cut to a few letters. The key beneath it lines up in columns. Thanks to Adam Sparshott for the idea.
+- **The figures beside the ring line up.** Each kind of file has its own line, with the sizes in one column and the shares in another. Thanks to Adam Sparshott for the idea.
+
+## [0.60.0] - 2026-11-28
+
+### Added
+
+- **A Close button on a source's file types.** Opening "File types" on a source now shows a Close button at its top right. Pressing "File types" again still closes it too. Thanks to Adam Sparshott for the idea.
+- **Plugged-in drives on "Where should they go?".** A USB drive or card now shows there as a place to back up to, and choosing it opens the folder chooser on that drive. It appears by itself when plugged in and goes when pulled out, as on the first step. The drive a source is on is not offered, as a copy on the same drive is lost with it. Thanks to Adam Sparshott for reporting this.
+
+### Changed
+
+- **Two buttons on one row.** On the first step, "Refresh the list" and "Look inside a folder first" now sit side by side under the sentence about drives. Thanks to Adam Sparshott for the idea.
+- **"Report a problem or idea" moved up.** At the bottom left of every screen it now comes straight after "What Keevoro is doing", above Settings and Help. Thanks to Adam Sparshott for the idea.
+
+### Fixed
+
+- **"Where the space goes" no longer scrolls by itself.** Moving the mouse over the map could scroll the page down, away from the map, to show the matching row in the list. The row is still lit, but the page stays where it is. Thanks to Adam Sparshott for reporting this.
+- **Help opens Help.** After using "Report a problem or idea", the Help link could open the report form instead of Help. Thanks to Adam Sparshott for reporting this.
+- **A picture added to a report is kept while you look elsewhere.** Leaving the report form to look again at the screen you are reporting lost the picture you had added, though it kept your words. It keeps both now, until the report is sent or Keevoro is closed. Thanks to Adam Sparshott for reporting this.
+
+## [0.59.1] - 2026-11-27
+
+### Changed
+
+- **"Look inside a folder first" is a button.** On the first step, the sentence about not being sure what is in a folder is now one quiet button, with an "i" beside it that says what it is for. Thanks to Adam Sparshott for the idea.
+
+## [0.59.0] - 2026-11-27
+
+### Added
+
+- **Read again what you sent.** Under Help, Report a problem or suggest an idea, each report in Your reports now opens when you click it, or press Return or Space on it, to show your whole message, whether it was a problem or an idea, when you sent it, which version of Keevoro and which screen it came from, and whether it went with your log or your contact details (never the log or the details themselves). Reports sent before this version kept only their first line, so they show that line and say so. Thanks to Adam Sparshott for the idea.
+- **Add a picture to a report.** When you report a problem or suggest an idea, you can now add a picture, such as a screenshot: choose one, paste one (take a screenshot, then press Ctrl+V on the form), or drop one on the form. You see it, its size and Remove before anything is sent, and "See exactly what will be sent" lists it. Only Keevoro's maker can see it. A picture over 3 MB is made smaller first, and Keevoro says so. If your report goes but its picture cannot, your report is still sent and Keevoro says why the picture did not go. On the command line, `keevoro report --picture` does the same. Keevoro keeps only that a picture went, never the picture. Thanks to Adam Sparshott for the idea.
+- **What's new, inside Keevoro.** Help, About Keevoro now has "What's new in each version": every change you would notice, newest first, without leaving the app or needing the internet.
+
+### Changed
+
+- **Keevoro says it does not send emails.** After you send a report, the thank you now says that Keevoro does not send an email to confirm it, and that the report is listed under Your reports, where you can see how it is getting on. If you gave a way to reach you, it says Keevoro's maker may write to you about it. Thanks to Adam Sparshott for reporting this.
+- **The comparison of cloud storage fills the window.** The panel that shows Stratus is now as tall as the window, and wider, where it stopped at a fixed height.
+
+## [0.58.1] - 2026-11-26
+
+### Changed
+
+- **No choice where there is none.** Looking inside a place that holds only music no longer offers "Show: All / Music", which were the same thing.
+- **The places to look are in the order you look for them.** On the first step: anything just plugged in, then this computer's own disk, "Choose a folder", folders synced with OneDrive or Dropbox, and cloud storage last. Thanks to Adam Sparshott for the idea.
+- **The logo is on Settings, Help and the report form too**, and takes you home from there the same way. Thanks to Adam Sparshott for the idea.
+- **Room for longer names.** The band down the left is a little wider, so "Find your photos and music" stays on one row, and the sentence under "Where are your photos?" keeps to one row where the window has room. Thanks to Adam Sparshott for the idea.
+- **"Your reports" says whether each one was a problem or an idea.** Thanks to Adam Sparshott for the idea.
+- **The comparison of cloud storage writes "The prices are Stratus’"**, as its maker does, where it said "Stratus’s". Thanks to Adam Sparshott for reporting this.
+
+## [0.58.0] - 2026-11-26
+
+### Added
+
+- **An optional reporting code.** If Keevoro's maker gave you a reporting code, choose "I have a reporting code" under Help, Report a problem or suggest an idea, and type it in. It is kept in this computer's keychain, never shown again and never in what Keevoro writes down, and "See exactly what will be sent" says only "Your reporting code". After sending, Keevoro says whether it was recognised, and Your reports marks those that were. "Forget it" removes it, and so does starting Keevoro again from nothing. At the command line it is `keevoro reports code --save` and `--forget`.
+
+## [0.57.0] - 2026-11-26
+
+### Added
+
+- **Keevoro's window opens the way you left it.** It remembers its size, where it was and whether you maximised it, and opens like that the next time you start Keevoro, and when you open it again from the icon by the clock. The first time, it opens at its usual size in the middle of the screen, and on a small screen it fills the screen instead of hanging off the edge. If it was last on a screen that is no longer plugged in, it opens in the middle of your main screen. Un-maximising gives you back the size it had before, and Reset Keevoro in Settings forgets it.
+- **Reporting is one click away.** "Report a problem or idea" is now at the bottom left of every screen, under Help, and opens the form straight away.
+
+## [0.56.0] - 2026-11-26
+
+### Added
+
+- **The logo takes you home.** Clicking the Keevoro logo at the top left closes whatever is open and goes back to your backup, at the step it has reached.
+
+## [0.55.2] - 2026-11-25
+
+### Fixed
+
+- **Back up again backs up the files you added since.** Pressing Back up now or Back up again first looks through the backup's sources for anything new or changed, then backs up, as one step. Before, it sent only what Keevoro had found at the last look, so photos copied onto a source since then were left out until you looked through it again. While it looks, it says so ("Looking for anything new in Family photos…"), and at the end it says what it found ("Found 14 new photos in Family photos."), saying nothing extra when there was nothing new. A source that is not plugged in is passed over and said, and the rest is still backed up, with nothing found on it before forgotten. Anything you chose not to keep stays not kept, and Stop works while it looks, leaving everything as it was. It never waits for battery, a metered connection or quiet hours: you asked for it now. The same goes for the icon by the clock, `keevoro run` and an AI agent's `run_backup`; an agent now needs to be allowed to look in each source too.
+
+## [0.55.1] - 2026-11-24
+
+### Fixed
+
+- **Cloud storage works on networks that go through a proxy.** On an office or school network that lets traffic out only through a proxy, Keevoro now reaches Google Cloud Storage, Amazon S3, Cloudflare R2 and other cloud storage through it, as it already did for reports: the proxy set in `HTTPS_PROXY` or `ALL_PROXY` (minding `NO_PROXY`) or, on Windows, the one in its Internet settings. Before, every bucket on such a network failed with "couldn't reach it". Storage on this computer or your own network, such as a NAS, is still reached directly.
+- **A bucket pasted as its address is understood.** Pasting what Google's or Amazon's console copies, such as `gs://family-photos/` or `s3://family-photos`, as a bucket's name now works for sources and destinations alike. Anything else that is an address or a link is refused with "Enter only the bucket's name, such as family-photos, not its address or a link", instead of saying the name has spaces in it.
+- **Google Cloud Storage says which key it needs.** Giving it a service account's JSON key, or anything else that is not an HMAC key, is now refused before anything is sent, with where in Google Cloud to make the right one. The keys are never repeated.
+- **Google Cloud Storage says how to let a key read a bucket.** When it refuses the keys for a source, Keevoro now adds which role to give the key's service account, and that a new role can take a minute or two to apply.
+- **Clearer words when cloud storage can't be talked to.** An answer Keevoro can't read is no longer blamed on the internet connection: it says a sign-in page or a filter on the network may be in the way. Keys holding characters a key never has are refused before anything is sent, saying so, instead of with a technical error.
+
+## [0.55.0] - 2026-11-24
+
+### Added
+
+- **Look inside as a list.** "Look inside" now has a View choice: Pictures or List. The list shows each file's name, kind, size and date on one row. A place with only music or other files opens as a list from the start, as a tile for a track shows nothing its name does not.
+
+### Fixed
+
+- **Finding nothing names everything that was looked for.** A backup for photos, videos and music that found nothing in a place said "Found 0 photos". It now says "Found no photos, videos or music".
+
+## [0.54.1] - 2026-11-24
+
+### Changed
+
+- **Music is shown in its folders.** On "Choose what to keep", albums that sit in the same folder are now one row for that folder, with how many albums and tracks are in it and how much room they take. Click it to open or close it, and keep or leave out the whole folder with one button. A folder with more than six albums starts closed, so a long list of single tracks no longer fills the screen. Folders of other files are shown the same way.
+
+## [0.54.0] - 2026-11-24
+
+### Added
+
+- **A green tick when everything is there.** The line that says everything you are keeping is there, and the result of "Check they all arrived" or "Prove every copy…" when every file is found, now start with a green tick. A line about only some files, or about anything that needs attention, never gets one.
+
+## [0.53.1] - 2026-11-23
+
+### Changed
+
+- **Folders that sit together are shown together.** After "Find the folders with photos", folders that live in the same place are one row for the folder they share, with how many folders, photos and videos are in it and how much space they take, and an arrow that opens it. Inside, each folder is shown by the part of its path below that one ("2017 › Walks"), with the whole path when you rest the pointer on it. One tick chooses or clears everything in a group, and shows a dash when only some are ticked. Look inside and Leave out on a group act on the folder they share, so leaving it out leaves out everything in it, and Include again puts it all back. A long group, or one holding only small pictures that are probably not photos, starts closed. Which folders are ticked to begin with, and which are looked through, is the same as before.
+
+### Fixed
+
+- **"Choose a folder inside it" opens inside that disk.** Asked before looking through a whole disk, choosing a folder inside it now opens the folder window at the top of that disk, rather than wherever the window was last.
+
+## [0.53.0] - 2026-11-23
+
+### Added
+
+- **Music is a kind of its own, beside photos and videos.** A backup can now be for photos, videos, music or any of them together, and a backup of just your music is a backup like any other. Keevoro knows 33 kinds of music file: the usual ones (.mp3, .flac, .m4a, .aac, .wav, .ogg, .opus, .wma, .aiff, .ape, .wv) and less common ones such as .dsf, .mka, MIDI files, .m4b audiobooks and playlists (.m3u, .pls, .cue), kept with the music so albums stay whole (.dts is listed switched off, as it is as often a program file). Music is found by its name alone and never opened: Keevoro does not read its tags, cover or length, so looking through a big music folder is quick, and a backup that is not for music passes music over exactly as it always did. Music keeps its folders (an artist, an album) in a folder called Music inside the backup, however your photos are arranged, and exact copies are kept once. Every backup you already have is for no music until you say otherwise. If you had added music endings such as .flac yourself as other files, they stay yours, exactly as you set them, and nothing already backed up is moved or sent again.
+- **"What do you want to back up?" is asked up front.** Starting a backup, on the first screen or with "Start a new backup…", asks it with three switches, Photos, Videos and Music, Photos and Videos on to begin with; at least one stays on, and Keevoro says so if you try. A backup of music alone keeps its folders as they are, so it is never asked how to arrange them. On "Find your photos", a line near the top says what the open backup is for ("Backing up: Photos, Videos") with "Change", which opens the same three switches right there. Settings, This backup has the same switches as before, and each source's own choice under File types has Music too. Switching Music on looks through your sources again for your music straight away.
+
+### Changed
+
+- **The words follow what a backup is for.** A backup of music says "Find your music", "Where is your music?" and "1,204 tracks"; one of photos and music says "Find your photos and music" and "238 photos and 1,204 tracks". Albums are listed by their folder under Music on "Which of these should we keep?", each track shown with a music note where a picture would be, and the command line and AI agents count music in tracks too.
+
+## [0.52.2] - 2026-11-23
+
+### Changed
+
+- **Each kind of file says what it is.** In Settings, Advanced, Kinds of file, and in a source's File types, an "i" beside each built-in kind says what it is and, where it is a company's own, whose: ".arw: Sony's raw photo format, from Alpha cameras." Searching that page finds these words too, so "Sony", "Canon" or "iPhone" finds their kinds. At the command line, `keevoro kinds --about` shows the same words.
+- **Settings and Help keep the foot of the side band too.** "What Keevoro is doing", Settings and Help are now at the bottom of the side on every screen, with no exceptions, and across the top in a narrow window.
+- **Explanations are back in view, a few words each.** Each screen says what it is for in a sentence or two under its heading again, instead of behind "More about this". Choices say what tells them apart: asked before looking through a whole disk, the three ways on are rows that each say what they do and how long they take, the quick one marked Recommended. The backup screen says what "Check they all arrived" does, the schedule what Skip and Pause each do, and so on. There are fewer small "i"s, kept for detail you might want, and one never looks like a button any more.
+- **A source's own choices say what they do.** Under File types beside a source, "Back up from Desktop" is followed by plain Photos, Videos and Other files switches, set as the rest of the backup is; switch one and that source is different. "Arrange files from Desktop" offers By date or Keep its folders the same way. A quiet "Different from the rest of this backup. Use the usual" appears only when it differs, and setting it back to match means it goes with the rest of the backup again. Switching off the last one says plainly that nothing would be backed up from it.
+- **Kinds of file lines up.** The search box, "Show less common kinds" and the count above the list share one line, the count against the list's edge, and each switch in the list sits level with its ending.
+- **Settings rows line up.** A button beside a setting that says something once done, such as "Forget them", sat lower than the setting's name; it is level with it now.
+
+## [0.52.1] - 2026-11-23
+
+### Fixed
+
+- **Look inside is tidy again.** A folder's name, its counts and its Leave out button sat over the first row of pictures; they now stay above it. The choice of All, Photos or Videos there is labelled "Show" and says it only changes what you see.
+
+## [0.52.0] - 2026-11-22
+
+### Added
+
+- **Keevoro finds far more kinds of photo and video.** It now knows about 140 kinds of file, up from 57. Newly found: Photoshop and GIMP files, film scans (.exr, .dpx, .cin), older computer pictures (.tga, .pcx, .pict, Amiga .ilbm), JPEG 2000 codestreams, more camera raw (Hasselblad .fff, Kodak, Casio, ARRI and others) and more video (.mxf, RED .r3d, Blackmagic .braw, Canon .crm, HDV .m2t, .ogv, RealMedia and others). Kinds Keevoro already found by looking inside are now on the list by name too, so you can see them and switch them off: GIF, .jfif, .mpo, Insta360's .insp, JPEG 2000 and JPEG XR, .qt, GoPro's .lrv, DivX and more. A kind Keevoro cannot open is backed up exactly, dated by the file and its folder, and shown with "No preview"; Keevoro does not spend time trying to read it, so searches and backups are no slower. Nothing you had set changes: if you had added one of these endings yourself, it stays yours, exactly as you set it.
+- **Usual and less common kinds.** Settings, Advanced, Kinds of file lists the usual kinds, with "Show less common kinds" for the rest (remembered on this computer) and a search box that finds any ending. The less common kinds are looked for just the same. A few endings are as often something else (.ts, .dat, .bin, .img, .seq, .pic, .iff, .cap, .001), so they are listed switched off, with a note saying why: while off, such a file is still backed up when Keevoro can tell from inside that it is a photo or video, as before. At the command line, `keevoro kinds` lists the usual ones and `keevoro kinds --all` every one.
+
+### Changed
+
+- **"Put back the built-in list" is now "Undo my changes…", and says what it will do first.** It appears only when you have changed something. Pressing it lists exactly what will be undone (the kinds you added that will be taken off, the kinds you switched off that will be switched back on, and so on), says that nothing already found or backed up is touched, and waits for "Undo my changes" or "Cancel". Afterwards "Put my changes back" brings them all back while the page is open.
+- **Searches ask less of each file.** Deciding whether a file is a photo or video by its ending now takes one quick look however long the list is, so a search of a big drive is a little quicker than before even with more than twice the kinds.
+- **Two more buttons say what they do.** "Put back" beside a folder you left out is now "Include again", and beside a backup you removed it is "Bring it back".
+
+### Fixed
+
+- **Drawings and scanned documents are no longer taken for photos.** DjVu documents and DWG drawings were being found as photos; they are now left alone unless you add their kind yourself.
+
+## [0.51.3] - 2026-11-22
+
+### Changed
+
+- **Fewer words on every screen, with the detail one press away.** Each setting and choice now has a name and at most one short line. The full explanation is behind a small “i” beside it (point at it, tab to it, or tap it) or under “More about this”. Warnings before removing or resetting, costs, and anything that went wrong stay in plain sight.
+
+## [0.51.2] - 2026-11-22
+
+### Fixed
+
+- **A source stays where it is in your list when it is looked through again.** It used to jump to the end.
+
+## [0.51.1] - 2026-11-22
+
+### Changed
+
+- **Backing up by itself sits tidily on the backup screen.** It is now a plain part of the backup's panel under one fine line, not a box inside the box, and while a backup is running the offer to set a schedule waits until it is done.
+- **Text you might want to copy can be selected.** Explanations, paths, what went wrong, the log and the pages in Help and About can now be selected with the mouse and copied. Buttons and switches still cannot, so a double click never leaves a word highlighted.
+- **About says what is true today about servers.** "There is no Keevoro account and no Keevoro server" is now "You need no Keevoro account". Where your files go has not changed.
+
+## [0.51.0] - 2026-11-22
+
+### Added
+
+- **Your backup can be picked up on a new computer.** After every backup Keevoro now keeps a copy of its notes about that backup beside it, wherever it goes: what was backed up, where each file went, its size and fingerprint, and when it was last proved, in a file called "Keevoro notes.jsonl.gz" (with the copy before it kept too). "What is in this backup.txt" says what the file is. On a new computer, or after reinstalling, choose Manage backups, then "Open a backup that is already somewhere" (or "I already have a Keevoro backup" on the first screen), point Keevoro at the drive, folder or cloud storage, and it says what it found: the backup's name, how many files and how big, when it was last backed up and proved, and which Keevoro wrote the notes. "Open this backup" makes it a backup here that knows every file already there, so nothing is sent again. Keevoro then asks you to connect each source again, because it does not know where those photos live on this computer, and once you have, the next backup sends only what is new. If the newest notes are damaged, the copy before them is used, and said; notes made by a newer Keevoro are refused plainly, with "update first". The same backup is never opened twice. If two computers back up to the same place, each learns the files the other sent, so the notes never forget a file that is there. Your existing backups get their notes at their next backup, with nothing to do. At the command line: `keevoro backups find-at --folder F:\Family Backup`, `keevoro backups open-from` with the same place, and `keevoro sources connect-again 1 D:\Photos`; an AI agent can look at what is in a folder it has been allowed. Help, How do I… "Move to a new computer" now says how, with a button straight there.
+
+## [0.50.0] - 2026-11-22
+
+### Added
+
+- **Compare providers from the backup screen.** Once a backup has somewhere to go, "Compare providers" is in its More menu too, so you can see what cloud storage costs without starting to add a destination. A choice Keevoro can back up to opens its form as another destination.
+- **Help, a place of its own beside Settings.** The foot of the side band now opens Help, built just like Settings: its own list down the side, a search, and pages with a way back. It holds **How do I…**, short plain answers each with a button that takes you straight there (add another source, back up to a second place, make it back up by itself, back up a card when it is plugged in, check a backup is all there, bring Keevoro back when its window is closed, leave a folder out, change which kinds of file are backed up, and, honestly, what moving to a new computer means today); **Report a problem or suggest an idea**, with your reports; **Compare cloud storage providers**, which opens the same comparison by Stratus, set to the size of your backup; **What Keevoro has been doing**, the log; and **About Keevoro**, with the version and Check for updates, what Keevoro promises, what leaves this computer, the thanks, and the open source licences. The search in either place finds what is in both, and says which place each is in, such as "Help, About Keevoro".
+
+### Changed
+
+- **Settings and Help are always in the same place.** The foot of the side band is the same on every screen, the first screen before any backup included, and in a narrow window where the band is a strip across the top: "What Keevoro is doing" with its line, then Settings, then Help. "About Keevoro" and "Report a problem or idea" have moved from the foot into Help. A link from the icon by the clock or an older Keevoro to Settings, Help, still lands in the right place.
+- **Settings holds only what you set.** Its Help section has gone: reporting a problem, the log and the open source licences are in Help, and **Reset Keevoro** is at the foot of Settings, Advanced, on its own and still marked as something that cannot be undone.
+
+## [0.49.0] - 2026-11-22
+
+### Added
+
+- **Backing up by itself waits for a good moment, says why, and can be told to go anyway.** Settings, Backing up by itself, has a new group, "Waiting for a good moment": "Wait while on battery" (on: a backup by itself waits while the computer is on battery and less than half charged; it used to wait on battery however full), "Wait on a metered connection" (on: a backup to or from cloud storage waits while the connection is metered, such as a phone's hotspot; on Windows, which can tell, and elsewhere Settings says plainly that the computer can't tell, so nothing waits for it), and "Only between these hours" (off; on, a run that comes round by itself starts only, say, between 22:00 and 07:00, and a run missed in the day waits for the evening). While a run due is waiting, the backup screen says why, such as "Waiting while this computer is on battery. The run due will start by itself once it can.", with "Back up now anyway" beside it, and the icon by the clock says the same: "Family photos: waiting while this computer is on battery". A backup you start yourself never waits. At the command line: `keevoro background --wait-on-battery off`, `--wait-on-metered on`, `--between 22:00 07:00` or `--any-hour`, and `keevoro run --unattended --anyway`.
+
+- **Back up a card or drive whenever it is plugged in.** Under each source that is a drive or a card, a new switch, "Back up when this is plugged in", off unless you turn it on. With it on, plugging that card or drive in while Keevoro is running (by the clock, with its window closed, or open) starts a backup of it by itself a few seconds later, once it has settled, and a notice says so: "Mum's card. Plugged in, so Keevoro is backing it up to "Family photos" now." Only that source is looked through, then what is new is sent, as a backup by itself always does, and another notice says how it went. It never happens for a drive Keevoro has not been told about, nor for a different drive plugged in at the same place, nor twice at once, nor while Keevoro is paused (a card still plugged in when you carry on is backed up then), and at most once in ten minutes for a loose lead that comes and goes. A card already plugged in when Keevoro starts is left alone until it is next plugged in. On battery it waits for the mains, as any backup by itself does. At the command line: `keevoro sources on-arrival SOURCE on` (or `off`). An AI agent cannot turn it on.
+
+- **While you were away.** When you open Keevoro after its window has been closed, the backup screen starts with what happened while you were away: each backup that ran by itself, when, and what it backed up or why it couldn't ("Yesterday at 08:05. Done. Safely backed up 23 files (96.0 MB)."); a run that was missed because the computer was off or asleep, and that it was caught up with one run, not one for every run missed; a run that is still to catch up ("The run due today at 02:30 didn't happen, perhaps because the computer was off or asleep. It will run once, in a few minutes."); and what is waiting for your say, such as new pictures set aside. Done puts it away until something new happens. At the command line, `keevoro away` says the same for the last week, or `--days 3`, and an AI agent can read it too. A backup that waits all night because the computer is on battery now shows as one line in its last few runs, not one for every minute it waited.
+
+### Changed
+
+- **A backup by itself looks through your sources much more quickly.** Before it backs up, a backup that runs by itself looks through its sources for anything new. It used to open and read every file each time; now a file still in the same place, the same size and last changed at the same moment as at the last look is taken as it was, without being opened, so looking again over 48,210 files that have not changed takes about as long as listing their folders. Anything new, or with a different size or time, is read in full as before, and so is a file Keevoro cannot be sure about. Once a month it reads every file again anyway, so a file changed without its size or time changing is still found. Pressing Look again yourself still reads every file. Your sources are only ever read, as always.
+
+- **A tidier row of buttons on the backup screen.** Once a backup has somewhere to go, "Where should they go?" keeps the buttons used most in its row: Back up again, Check they all arrived and, for a folder, Show me the folder. The ones wanted now and then (Clear unfinished copies…, Add another destination and Back up somewhere else) are behind a new "More" button that opens a small menu, which works with the arrow keys as well as the pointer. The row no longer wraps untidily in a wide window, and in a narrow one its buttons share the rows evenly.
+
+- **One filled button on each screen.** The button filled in colour is the one most people want next, and now there is only ever one on a screen. When a backup is done, "Add another source" at the foot of the screen is a quiet button under the filled "Back up again"; on the first step, "See what was found" turns quiet while a question with its own filled answer is open, such as "Look through all of Windows (C:)?"; and when a backup needs putting right, "Put this backup right…" is the filled one and "Back up again" is quiet beside it.
+
+- **Smaller tidy-ups to buttons.** "Look through all of Windows (C:)?" keeps its choices on one row, with Cancel a quiet link at its end, and in a narrow window they stack neatly. Among the folders a survey suggests, "Small pictures, probably not photos" now sits with the folder's description rather than after its buttons. In Settings, Kinds of file, "Remove…" says with its "…" that it asks before taking anything off.
 
 - **A different example name for a new backup.** Where Keevoro suggests a name as you start a backup, in the app and in `keevoro backups start --help`, the example is now "Holiday videos".
 
 ### Fixed
 
-- **A source keeps its name when you look through it again.** A source saved under a name of its own, say "Mum's card" for a card whose folder is called Card, was renamed after its folder ("Card") the next time it was looked through, and moved to the end of the list of sources. It now keeps its name and its place in the list, and at the command line the number `keevoro sources` shows for it stays the same.
+- **Sending a report from a work computer.** On some work and school computers a report sat on "Sending…" for a long while and then said Keevoro couldn't reach its reports service, though the computer was online. Keevoro now goes through the proxy such a computer is set to use (on Windows, the one in its Internet settings, and anywhere, the one in `HTTPS_PROXY`), waits less before trying another way, and when it still cannot get through, the Keevoro window sends the very same report itself, through the computer's own network settings, as a web page would. It asks after your reports the same way. If neither way gets through, your words stay, and a quiet line says why where it can tell, such as "This computer's network would not let Keevoro connect securely, as some work and school networks do."; the reason is in Keevoro's log too.
+
+- **Looking through a source again keeps its name.** Pressing Look again on a source with a name of its own, such as "Mum's card", could rename it after its folder ("Card"). Its name is now kept however it is looked through again: Look again, adding the same place again, a backup by itself on its schedule or when the card is plugged in, and a source set aside for another card and brought back. The screen and a backup's record of what it looked through say its own name too. A name already lost this way can't be brought back; the source is otherwise just as it was.
 
 ## [0.48.0] - 2026-11-22
 
@@ -783,7 +1103,43 @@ Posters and conversion use ffmpeg, which needs to be installed on the computer. 
 - **An index of every backup.** Each backup ends by writing one file that lists every album and photo, under a long random name that cannot be guessed, plus a `gallery.json` for the existing gallery site.
 - **Install in one line, update in one command.** A one-line installer for Windows, macOS and Linux, and `keevoro update` to move to the newest version. Every download is checked against the release's checksum before it is installed. Keevoro only contacts the internet for this when you ask it to.
 
-[Unreleased]: https://github.com/markcastle/keevoro/compare/v0.48.0...HEAD
+[Unreleased]: https://github.com/markcastle/keevoro/compare/v0.68.0...HEAD
+[0.68.0]: https://github.com/markcastle/keevoro/compare/v0.67.0...v0.68.0
+[0.67.0]: https://github.com/markcastle/keevoro/compare/v0.66.2...v0.67.0
+[0.66.2]: https://github.com/markcastle/keevoro/compare/v0.66.1...v0.66.2
+[0.66.1]: https://github.com/markcastle/keevoro/compare/v0.66.0...v0.66.1
+[0.66.0]: https://github.com/markcastle/keevoro/compare/v0.65.0...v0.66.0
+[0.65.0]: https://github.com/markcastle/keevoro/compare/v0.64.1...v0.65.0
+[0.64.1]: https://github.com/markcastle/keevoro/compare/v0.64.0...v0.64.1
+[0.64.0]: https://github.com/markcastle/keevoro/compare/v0.63.0...v0.64.0
+[0.63.0]: https://github.com/markcastle/keevoro/compare/v0.62.0...v0.63.0
+[0.62.0]: https://github.com/markcastle/keevoro/compare/v0.61.0...v0.62.0
+[0.61.0]: https://github.com/markcastle/keevoro/compare/v0.60.2...v0.61.0
+[0.60.2]: https://github.com/markcastle/keevoro/compare/v0.60.1...v0.60.2
+[0.60.1]: https://github.com/markcastle/keevoro/compare/v0.60.0...v0.60.1
+[0.60.0]: https://github.com/markcastle/keevoro/compare/v0.59.1...v0.60.0
+[0.59.1]: https://github.com/markcastle/keevoro/compare/v0.59.0...v0.59.1
+[0.59.0]: https://github.com/markcastle/keevoro/compare/v0.58.1...v0.59.0
+[0.58.1]: https://github.com/markcastle/keevoro/compare/v0.58.0...v0.58.1
+[0.58.0]: https://github.com/markcastle/keevoro/compare/v0.57.0...v0.58.0
+[0.57.0]: https://github.com/markcastle/keevoro/compare/v0.56.0...v0.57.0
+[0.56.0]: https://github.com/markcastle/keevoro/compare/v0.55.2...v0.56.0
+[0.55.2]: https://github.com/markcastle/keevoro/compare/v0.55.1...v0.55.2
+[0.55.1]: https://github.com/markcastle/keevoro/compare/v0.55.0...v0.55.1
+[0.55.0]: https://github.com/markcastle/keevoro/compare/v0.54.1...v0.55.0
+[0.54.1]: https://github.com/markcastle/keevoro/compare/v0.54.0...v0.54.1
+[0.54.0]: https://github.com/markcastle/keevoro/compare/v0.53.1...v0.54.0
+[0.53.1]: https://github.com/markcastle/keevoro/compare/v0.53.0...v0.53.1
+[0.53.0]: https://github.com/markcastle/keevoro/compare/v0.52.2...v0.53.0
+[0.52.2]: https://github.com/markcastle/keevoro/compare/v0.52.1...v0.52.2
+[0.52.1]: https://github.com/markcastle/keevoro/compare/v0.52.0...v0.52.1
+[0.52.0]: https://github.com/markcastle/keevoro/compare/v0.51.3...v0.52.0
+[0.51.3]: https://github.com/markcastle/keevoro/compare/v0.51.2...v0.51.3
+[0.51.2]: https://github.com/markcastle/keevoro/compare/v0.51.1...v0.51.2
+[0.51.1]: https://github.com/markcastle/keevoro/compare/v0.51.0...v0.51.1
+[0.51.0]: https://github.com/markcastle/keevoro/compare/v0.50.0...v0.51.0
+[0.50.0]: https://github.com/markcastle/keevoro/compare/v0.49.0...v0.50.0
+[0.49.0]: https://github.com/markcastle/keevoro/compare/v0.48.0...v0.49.0
 [0.48.0]: https://github.com/markcastle/keevoro/compare/v0.47.0...v0.48.0
 [0.47.0]: https://github.com/markcastle/keevoro/compare/v0.46.1...v0.47.0
 [0.46.1]: https://github.com/markcastle/keevoro/compare/v0.46.0...v0.46.1

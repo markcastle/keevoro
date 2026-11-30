@@ -11,12 +11,18 @@
 
 import { demoBackend } from './demo'
 import { PictureQueue, fileKey, photoKey } from './pictureQueue'
+import type { Picture } from './reportPicture'
+import { toBase64 } from './reportPicture'
+import { notSent } from './reportsWindow'
+import type { Comparison, Currency, StorageKind } from './stratus'
 
 export type Photo = {
   id: string
   isVideo: boolean
   /** An other file carried along: shown by its name and kind, never as a picture. */
   isOther?: boolean
+  /** Music: shown with a music note, never opened for a picture. */
+  isMusic?: boolean
   name: string
   sourcePath: string
   thumbnail: string | null
@@ -31,7 +37,9 @@ export type Collection = {
   videos: number
   /** Other files in it; only a folder of other files has any. */
   others?: number
-  /** A folder of other files, listed under "Other files" by the folder it came from. */
+  /** Tracks of music in it: an album is its folder. */
+  music?: number
+  /** A folder of music or other files, listed by the folder it came from. */
   byFolder?: boolean
   /** For a folder of other files, the room its files take. */
   bytes?: number
@@ -72,6 +80,8 @@ export type Hint = {
   videos: number
   /** Other files a person put on the kinds list. */
   others?: number
+  /** Music, for a backup that is for it. */
+  music?: number
   bytes: number
   /** False when the pictures are so small they are probably icons, not photos. */
   likelyPhotos: boolean
@@ -111,6 +121,8 @@ export type SurveyProgress = {
   videos: number
   /** Other files a person put on the kinds list, seen so far. */
   others?: number
+  /** Music seen so far, for a backup that is for it. */
+  music?: number
   sizing?: boolean
   /** The top of the map as it grows: at most twice a second, the biggest first. */
   top?: TopBox[]
@@ -131,6 +143,9 @@ export type TopBox = {
   /** Other files a person put on the kinds list, to be carried along. */
   carried?: number
   carriedBytes?: number
+  /** Music, for a backup that is for it. */
+  music?: number
+  musicBytes?: number
   /** For the smaller folders together, how many. */
   folders?: number
 }
@@ -161,12 +176,14 @@ export type FileType = {
   leftOutBy?: 'backup' | 'source' | 'ending'
   /** The same, in words: "this backup is for photos only". */
   why?: string
+  /** What a built-in kind is, in a sentence: "Sony's raw photo format, from Alpha cameras." */
+  about?: string
 }
 
 /** One thing a backup or a source can be for. */
-export type WantsWord = 'photos' | 'videos' | 'others'
+export type WantsWord = 'photos' | 'videos' | 'music' | 'others'
 
-/** What a backup or a source is for: one or more of photos, videos and other files. */
+/** What a backup or a source is for: one or more of photos, videos, music and other files. */
 export type Wants = WantsWord[]
 
 /** What a backup or a source is for, and what that means, in words. */
@@ -177,6 +194,8 @@ export type WantsView = {
   /** True once a kind of other file is on the list, so "Other files" is a choice. */
   offersOthers?: boolean
   said: string
+  /** True when this change asked for music where none was looked for before: the sources are looked through again to find it. */
+  looksAgain?: boolean
 }
 
 export type Source = {
@@ -211,6 +230,15 @@ export type Source = {
   /** Set aside when a different drive was plugged in at its place: that place, and this in words. Everything found on it is kept. */
   setAsideFrom?: string
   setAsideSaid?: string
+  /** True when it is backed up by itself whenever it is plugged in. */
+  onArrival?: boolean
+  /**
+   * For a source of a backup opened from its notes and not yet connected on
+   * this computer: where it was on the computer the backup came from
+   * (history only, never looked at), and that in words with what to do.
+   */
+  waitingFrom?: string
+  waitingSaid?: string
 }
 
 /** How photos and videos are arranged in a backup. */
@@ -249,6 +277,8 @@ export type Discover = {
   videos: number
   /** Other files a person asked Keevoro to carry along. */
   others?: number
+  /** Tracks of music. */
+  music?: number
   bytes: number
   duplicates: number
   /** The room those extra copies would have taken: what leaving them out saves. */
@@ -347,6 +377,7 @@ export type BackupCounts = {
   photos: number
   videos: number
   others?: number
+  music?: number
   waiting: number
   waitingBytes: number
   bytes: number
@@ -397,6 +428,8 @@ export type ScanEvent = {
   videos: number
   /** Other files a person put on the kinds list. */
   others?: number
+  /** Music found so far. */
+  music?: number
   /** Every file looked at so far, photos or not. */
   files?: number
   /** The folder being looked in right now. */
@@ -445,6 +478,72 @@ export type ScheduleAttempt = {
   why: string
   outcome: 'worked' | 'someFiles' | 'unreachable' | 'refused' | 'stopped' | 'heldBack' | 'notNow' | 'skipped'
   said: string
+  /** How many runs due before it were missed and caught up. */
+  missed?: number
+}
+
+/** "While you were away": what every backup did by itself since the window was last seen. */
+export type AwayView = {
+  since: number
+  backups: AwayBackup[]
+  /** What waits for the person's say, a sentence each. */
+  waiting: AwayWaiting[]
+}
+
+/** One backup, in "While you were away". */
+export type AwayBackup = {
+  backup: string
+  id: string
+  /** Its runs since then, oldest first. */
+  runs: AwayRun[]
+  /** A run due that has not happened yet, and that it will run once, soon. */
+  missed?: string
+}
+
+/** One run by itself, in "While you were away". */
+export type AwayRun = {
+  at: number
+  /** "Yesterday at 02:31" */
+  when: string
+  outcome: ScheduleAttempt['outcome']
+  said: string
+  /** What it caught up, when it caught up runs that were missed. */
+  caughtUp?: string
+}
+
+/** Hours of the day, "22:00" until "07:00"; across midnight when `to` comes first. */
+export type Between = {
+  from: string
+  to: string
+}
+
+/** How a backup by itself waits for a good moment. */
+export type MannersView = {
+  waitOnBattery: boolean
+  waitOnMetered: boolean
+  /** False where this computer cannot say whether its connection is metered. */
+  meteredKnown: boolean
+  between?: Between
+  /** "between 22:00 and 07:00" */
+  betweenSaid?: string
+}
+
+/** What to change in how a backup by itself waits; each part left out stays. */
+export type MannersChange = {
+  waitOnBattery?: boolean
+  waitOnMetered?: boolean
+  between?: Between
+  anyHour?: boolean
+}
+
+/** Whether a source is backed up by itself whenever it is plugged in. */
+export type OnArrivalView = { source: number; on: boolean }
+
+/** One thing waiting for the person's say. */
+export type AwayWaiting = {
+  backup: string
+  id: string
+  said: string
 }
 
 /** When a backup backs up by itself, when next, and its last few runs. */
@@ -457,6 +556,8 @@ export type ScheduleView = {
   next?: string
   nextAt?: number
   skipping: boolean
+  /** A run due that is waiting for a good moment, and why. */
+  waiting?: string
   last: ScheduleAttempt[]
   /** A schedule this version could not read: it is kept, and counts as none. */
   unreadable?: boolean
@@ -489,6 +590,193 @@ export type DifferentDrive = {
 export type OtherDrive = 'lookAnyway' | 'addAsNew'
 
 /** Sent while files a quick search only sampled are read in the background. */
+// ---- Plugins, and a backup's gallery (keevoro_api::plugins, keevoro_api::galleries) ----
+
+/** One key a plugin asks for: its name and label, and whether it is given. Never its value. */
+export type PluginKey = { name: string; label: string; saved: boolean }
+
+/** `plugins.list`: one plugin Keevoro has. The built-in ones are marked "Built in". */
+export type PluginView = {
+  id: string
+  name: string
+  purpose: string
+  version: string
+  kind: 'pack' | 'component' | 'native'
+  /** The Keevoro interface it was made for, such as `publisher@1`. */
+  interface: string
+  author: string
+  mark: string
+  /** False only for a native plugin. A pack runs no code at all. */
+  sandboxed: boolean
+  /** The only internet addresses it may ask Keevoro to reach. */
+  hosts: string[]
+  keys: PluginKey[]
+  /** Why it can't be used on this computer now, in a sentence. */
+  problem?: string
+}
+
+/** One setting of a gallery's look, for a form. */
+export type TemplateSetting = {
+  name: string
+  label: string
+  kind: 'text' | 'choice' | 'switch'
+  /** For a choice, what can be chosen, in order. */
+  choices?: string[]
+  default: string | boolean
+}
+
+/** `gallery.templates`: one look a gallery can have. */
+export type GalleryTemplate = {
+  id: string
+  name: string
+  purpose: string
+  version: string
+  mark: string
+  settings: TemplateSetting[]
+  /** An address the window can show its preview picture at. */
+  preview?: string
+  problem?: string
+}
+
+/** One collection a gallery could show, from what is in the bucket. */
+export type GalleryCollection = {
+  /** What publishing takes to choose it. */
+  id: string
+  title: string
+  /** The collections it is inside, outermost first. */
+  within?: string[]
+  /** Photos and videos with their previews in the bucket: what can be shown. */
+  photos: number
+  videos: number
+  /** Photos and videos in the bucket whose previews are not there. */
+  notReady: number
+  /** The ids of the pictures that can be shown, for choosing single ones. */
+  pictures: string[]
+}
+
+/** `gallery.pictures`: one photo or video of a collection, for choosing single ones. Its id is the one `preview` takes. */
+export type GalleryPicture = {
+  id: string
+  /** Its file name, such as IMG_0048.jpg. */
+  name: string
+  video: boolean
+  /** False while its preview has not reached the bucket, so it can't be shown yet. */
+  ready: boolean
+}
+
+/** `gallery.pictures`: a collection's photos and videos, in its own order. */
+export type GalleryPictures = { collection: string; title: string; pictures: GalleryPicture[] }
+
+/** A collection chosen for a gallery: all of it, or only some pictures. */
+export type ChosenCollection = { collection: string; pictures?: string[] }
+
+/** The gallery a backup has published, as Keevoro keeps it. A password is never kept or given. */
+export type PublishedGallery = {
+  gallery: string
+  title: string
+  template: string
+  templateSettings: Record<string, string | boolean>
+  chosen: ChosenCollection[]
+  who: 'link' | 'password'
+  originals: boolean
+  /** True while Keevoro last knew it to be up. */
+  live: boolean
+  address?: string
+  /** Seconds since 1970. */
+  publishedAt?: number
+  takenDownAt?: number
+  shown: number
+  /** "3 collections, 412 pictures, visible to anyone with the link." */
+  said: string
+}
+
+/** `gallery.look`: what a gallery of this backup could show. */
+export type GalleryLook = {
+  /** True when the backup goes to Cloudflare R2. */
+  suits: boolean
+  notSuited?: string
+  /** "the Cloudflare R2 bucket family-photos-backup" */
+  destination?: string
+  /** Whether the backup makes previews for a gallery. */
+  previews: boolean
+  /** Whether the Cloudflare API token is saved. Never the token. */
+  tokenSaved: boolean
+  collections: GalleryCollection[]
+  notReady: number
+  notReadySaid?: string
+  /** Photos and videos being kept that have not been backed up there yet. */
+  notSent: number
+  /** What a gallery may cost, a sentence each, said once before the first publish. */
+  cost: string[]
+  /** Cloudflare's own page of prices. */
+  pricing: string
+  /** The size of the originals in the bucket. */
+  backupBytes: number
+  /** The look a new gallery has. */
+  template: string
+  published?: PublishedGallery
+}
+
+/** `gallery.publish`. Anything left out is as it was last published, so `{}` publishes it again. */
+export type PublishGalleryRequest = {
+  chosen?: ChosenCollection[]
+  title?: string
+  template?: string
+  templateSettings?: Record<string, string | boolean>
+  who?: 'link' | 'password'
+  /** At least 8 characters. Scrambled at once by Keevoro and never kept or shown. */
+  password?: string
+  /** Visitors may download originals. Off unless asked. */
+  originals?: boolean
+  /** Publish without the chosen pictures that have no previews in the bucket. */
+  leaveOutUnready?: boolean
+  /** A workers.dev name for the Cloudflare account, only if it has none yet. */
+  workersName?: string
+}
+
+/** What `gallery.publish` answers at once: the job that publishes. */
+export type GalleryJob = { id: number; job: string; op?: string }
+
+/** Each step of publishing a gallery, and the last one when it is done (the `gallery` event). */
+export type GalleryEvent = {
+  gallery: string
+  step: string
+  done: number
+  total: number
+  finished: boolean
+  stopped?: boolean
+  address?: string
+  shown?: number
+  problem?: string
+  /** With `problem`: `refused`, `unreachable` or `failed`. */
+  problemKind?: string
+  /** With `problem`: `token` when Cloudflare refused the API token itself, so its box opens. */
+  problemAbout?: string
+}
+
+/** `gallery.status` */
+export type GalleryStatus = { live: boolean; address?: string; said: string }
+
+/** `gallery.take_down`: what was done and what was left alone, a sentence each. */
+export type GalleryTakenDown = { said: string[] }
+
+/** A gallery Keevoro last left up, as Reset asks before it says anything. */
+export type LiveGallery = {
+  /** The backup it shows, by its name. */
+  backup: string
+  gallery: string
+  address: string
+  /** The Cloudflare Worker that is the gallery, to delete by hand. */
+  worker: string
+  /** "Your gallery for Family photos is still up at …" */
+  said: string
+  /** What leaving it up means, and how to take it down by hand. */
+  byHand: string
+}
+
+/** What Reset does with any gallery still up: take each down first, or leave it up. */
+export type GalleriesOnReset = 'takeDown' | 'leaveUp'
+
 export type CheckEvent = {
   done: number
   total: number
@@ -524,6 +812,46 @@ export type SendEvent = {
   /** On the last event of a backup during which a destination's connection was lost: offer "Check they all arrived" first. */
   checkAdvised?: boolean
 }
+
+/** What Keevoro found at a place it was asked to look for a backup in (`backups.find_at`). */
+export type FoundBackup = {
+  /** A backup with notes to open it from, one whose newest notes were damaged (the copy before is used), one a newer Keevoro wrote, one with no notes or only damaged ones, or none at all. */
+  found: 'notes' | 'earlierNotes' | 'newer' | 'noNotes' | 'damaged' | 'nothing'
+  /** The place in words: "the folder F:\Family Backup". */
+  place: string
+  name?: string
+  files?: number
+  bytes?: number
+  lastBackedUp?: number
+  lastBackedUpSaid?: string
+  lastProved?: number
+  lastProvedSaid?: string
+  /** Which Keevoro wrote its notes: "Keevoro 0.49.0". */
+  madeBy?: string
+  /** Its sources as the computer it came from had them. */
+  sources?: { name: string; wasAt: string }[]
+  /** The backup on this computer that is this one already, by name. */
+  alreadyOpen?: string
+  /** All of it in sentences. */
+  said: string[]
+}
+
+/** A source of a backup opened from its notes, waiting to be connected on this computer. */
+export type WaitingSource = { id: number; name: string; wasAt: string }
+
+/** What opening a backup from its notes did (`backups.open_from`). */
+export type OpenedBackup = {
+  id: string
+  name: string
+  /** It was on this computer already, and that one was opened. */
+  alreadyOpen?: boolean
+  files: number
+  waiting?: WaitingSource[]
+  said: string[]
+}
+
+/** A source connected again on this computer (`sources.connect_again`). */
+export type ConnectedAgain = { source: number; name: string; place: string; said: string }
 
 /** What the "connect" form collects. Keys go to the system keychain. */
 export type ConnectRequest = {
@@ -758,19 +1086,27 @@ export type AgentAccess = { lookIn: string[]; backUpTo: string[]; mayChange: boo
  */
 export type FileKind = {
   ending: string
-  /** A photo, a video, or an other file carried along (backed up exactly, never shown or grouped by date). */
+  /** A photo, a video, music, or an other file carried along (music and other files are backed up exactly, never opened, shown or grouped by date). */
   kind: ListedAs
   /** Looked for. One switched off is passed over. */
   on: boolean
   /** Comes with Keevoro: it can be switched off, not removed or renamed. */
   builtIn: boolean
+  /** Listed without asking for the less common kinds: a usual built-in kind, or one of your own. */
+  usual: boolean
+  /** An ending that is often not a photo or video at all, such as .dat: off as Keevoro comes. */
+  unsure: boolean
+  /** For a built-in kind, what it is as Keevoro comes. */
+  cameAs?: ListedAs
+  /** For a built-in kind, what it is and whose format, in a sentence. None for a kind of your own. */
+  about?: string
 }
 
 /** A change to one kind of file. Anything left out stays as it is. */
 export type FileKindChange = { kind?: ListedAs; on?: boolean; to?: string }
 
 /** What files with an ending are listed as. */
-export type ListedAs = 'photo' | 'video' | 'other'
+export type ListedAs = 'photo' | 'video' | 'music' | 'other'
 
 /**
  * What clearing Keevoro's unfinished copies from a folder did or, asked
@@ -798,6 +1134,7 @@ export type FolderView = {
   videos: number
   /** Other files a person put on the kinds list. */
   others?: number
+  music?: number
   bytes: number
   /** Of them, how many are only in online storage (OneDrive), never opened. */
   onlineOnly: number
@@ -816,6 +1153,7 @@ export type FoldersView = {
   photos: number
   videos: number
   others?: number
+  music?: number
   bytes: number
   onlineOnly: number
   /** The folder left out of this backup that the place is in, or is, if any. */
@@ -829,6 +1167,8 @@ export type FileView = {
   isVideo: boolean
   /** An other file: a row with its name and kind, never a picture. */
   isOther?: boolean
+  /** Music: a music note, never opened. */
+  isMusic?: boolean
   bytes: number
   /** When it was last changed (not taken), in seconds since 1970. */
   modified: number
@@ -843,7 +1183,7 @@ export type FileView = {
 /** The order a folder's files are given in: by name, or by the file's date (not the date taken). */
 export type FilesSort = 'name' | 'newest' | 'oldest'
 /** Which of a folder's files are given. */
-export type FilesShow = 'all' | 'photos' | 'videos' | 'others'
+export type FilesShow = 'all' | 'photos' | 'videos' | 'music' | 'others'
 
 /** Asks for one page of a folder's photos and videos. */
 export type FilesRequest = { place: string; from: number; count: number; sort: FilesSort; only: FilesShow }
@@ -856,6 +1196,7 @@ export type FilesView = {
   photos: number
   videos: number
   others?: number
+  music?: number
   onlineOnly: number
   files: FileView[]
 }
@@ -873,7 +1214,7 @@ export type MapRequest = {
 }
 
 /** What a box on the map holds most of, or an ending is: `carried` for other files a person put on the list, `other` for everything else. */
-export type MapKind = 'photo' | 'video' | 'other' | 'carried'
+export type MapKind = 'photo' | 'video' | 'other' | 'carried' | 'music'
 
 /** One box on the map: a folder, one of the biggest files, or several together. */
 export type MapNode = {
@@ -894,6 +1235,9 @@ export type MapNode = {
   /** Other files a person put on the kinds list, to be carried along. */
   carried?: number
   carriedBytes?: number
+  /** Music, for a backup that is for it. */
+  music?: number
+  musicBytes?: number
   /** Of its bytes, those only in online storage, never opened. */
   onlineOnlyBytes?: number
   /** Folders inside it; for smaller folders together, how many. */
@@ -1027,17 +1371,53 @@ export type ReportRequest = {
   screen: string
 }
 
-/** A report made and not yet sent: `body` is exactly what will go. */
-export type PreparedReport = { body: string }
+/** A report made and not yet sent: `body` is exactly what will go, and `sendTo` where. */
+export type PreparedReport = {
+  body: string
+  sendTo: string
+  /** True when a reporting code kept on this computer goes with it, after `body`. The code is never shown. */
+  withCode?: boolean
+}
+
+/** Whether a reporting code is kept in this computer's keychain. The code itself is never given back. */
+export type ReportingCode = { hasCode: boolean }
+
+/** For the window alone: where reports go, and the newest with what lets it ask after them. */
+export type ReportsAsking = { sendTo: string; reports: { reference: string; token: string }[] }
 
 /** A report sent: its reference, and the thank you to say. */
-export type SentReport = { reference: string; said: string }
+export type SentReport = {
+  reference: string
+  said: string
+  /** Whether the reporting code sent with it was recognised, when one was and the service said. */
+  recognised?: boolean
+  /** That, in a sentence, to say quietly after `said`. */
+  codeSaid?: string
+  /** That Keevoro sends no email, and where to see how it is getting on, said quietly after the rest. */
+  emailSaid: string
+  /** True when a picture went with it. */
+  withPicture?: boolean
+  /** When the report went and its picture did not: that, and why. */
+  pictureSaid?: string
+}
 
 /** One report sent from this computer, as last heard of. */
 export type ReportListed = {
   reference: string
   kind: ReportKind
   firstLine: string
+  /** The person's words in full, as sent, for reports sent from 0.59. */
+  message?: string
+  /** For a report sent before then: that only its first line was kept. */
+  keptSaid?: string
+  /** The Keevoro it was sent from, and the screen the person was on. */
+  appVersion?: string
+  screen?: string
+  /** Only whether the log and a way to reach the person went with it; neither is kept. */
+  withLog?: boolean
+  withContact?: boolean
+  /** Only whether a picture went with it; the picture is never kept. */
+  withPicture?: boolean
   /** When it was sent, in seconds since 1970. */
   sentAt: number
   status?: string
@@ -1045,6 +1425,8 @@ export type ReportListed = {
   statusSaid: string
   note?: string
   shippedIn?: string
+  /** True when it went with a reporting code the service recognised. */
+  recognised?: boolean
 }
 
 /** The reports sent from this computer; `checked` when each was asked after just now. */
@@ -1056,7 +1438,8 @@ export type Update = { version: string; page: string }
 export interface Backend {
   state(): Promise<AppState>
   /** Starts a new backup with this name and opens it. */
-  startBackup(name: string): Promise<AppState>
+  /** Starts a backup for what it is to be for; left out, photos and videos. */
+  startBackup(name: string, wants?: Wants): Promise<AppState>
   /** Opens another backup; the one that was open is left as it was. */
   switchBackup(id: string): Promise<AppState>
   /** One backup in full: its sources, where it goes, what it holds, when it last ran. */
@@ -1073,9 +1456,12 @@ export interface Backend {
   clearAwayBackup(id: string): Promise<RemovedBackup>
   /**
    * Puts Keevoro back as it was when first installed. Sources and anything
-   * already sent are not touched.
+   * already sent are not touched. While a gallery is up, `galleries` says
+   * whether to take it down first or leave it up; without it, it is refused.
    */
-  resetEverything(): Promise<AppState>
+  resetEverything(galleries?: GalleriesOnReset): Promise<AppState>
+  /** Every gallery Keevoro last left up, from what it keeps. Asks Cloudflare nothing. */
+  liveGalleries(): Promise<LiveGallery[]>
   /** What Keevoro is doing now, why, and how hard it has been working. */
   activity(): Promise<Activity>
   /** This backup's earlier sends, newest first. */
@@ -1114,7 +1500,7 @@ export interface Backend {
   changeFileKind(ending: string, change: FileKindChange): Promise<FileKind>
   /** Takes an ending you added off the list. */
   removeFileKind(ending: string): Promise<FileKind>
-  /** Puts back the kinds Keevoro comes with, all on. Your own stay. */
+  /** Puts back the kinds Keevoro comes with, as they came. Your own stay. */
   resetFileKinds(): Promise<FileKind[]>
   /**
    * Clears Keevoro's unfinished copies (its `.keevoro-uploads` working
@@ -1135,6 +1521,9 @@ export interface Backend {
   /** Whether this backup also makes and sends previews for a gallery. */
   previewsWanted(): Promise<boolean>
   setPreviewsWanted(wanted: boolean): Promise<void>
+  /** Whether this backup leaves out tiny pictures (under 300 px) as probably not photos. Off unless the person asks. */
+  tinyImagesLeftOut(): Promise<boolean>
+  setTinyImagesLeftOut(leftOut: boolean): Promise<void>
   /** Shows a folder Keevoro has mentioned (a source, a destination) in the file manager. */
   openPlace(path: string): Promise<void>
   /** Shows the folder this backup sends to, when it sends to a folder. */
@@ -1158,10 +1547,18 @@ export interface Backend {
   schedule(): Promise<ScheduleView>
   setSchedule(request: SetSchedule): Promise<ScheduleView>
   skipNextRun(undo: boolean): Promise<ScheduleView>
-  /** Runs it now as its schedule does; heard as `send` events. */
-  runScheduledNow(): Promise<void>
+  /** Runs it now as its schedule does; heard as `send` events. With `anyway`, without waiting for a good moment. */
+  runScheduledNow(anyway?: boolean): Promise<void>
+  /** How a backup by itself waits for a good moment, and changing it. */
+  backgroundSettings(request?: MannersChange): Promise<MannersView>
   /** The person is using the window, so a backup by itself waits until they have finished. */
   windowUsed(): Promise<void>
+  /** "While you were away": what every backup did by itself since the window was last seen. */
+  away(): Promise<AwayView>
+  /** Whether a source is backed up by itself whenever it is plugged in, and changing it. */
+  setSourceOnArrival(source: number, on: boolean): Promise<OnArrivalView>
+  /** The person has read "While you were away". */
+  awaySeen(): Promise<void>
   /** Looks through one source again, or every one; a source not plugged in is passed over and said, and `differentDrive` answers the question about one. */
   lookAgain(source?: number, differentDrive?: OtherDrive): Promise<void>
   /**
@@ -1172,16 +1569,44 @@ export interface Backend {
   /** Asks a running survey to stop; it answers with what it has so far. */
   stopSurvey(): Promise<void>
   onSurvey(listener: (event: SurveyProgress) => void): () => void
-  /** Asks for a folder to look through. Null if cancelled. */
-  pickPlace(): Promise<string | null>
+  /** Asks for a folder to look through, starting inside `startAt` when given (a disk asked about). Null if cancelled. */
+  pickPlace(startAt?: string): Promise<string | null>
   /** The last few hundred lines of the record of what Keevoro did. */
   logTail(): Promise<string>
   /** Opens the log file in the computer's text editor. */
   openLog(): Promise<void>
   /** A report of a problem or an idea, made exactly as it would be sent. Nothing is sent. */
   prepareReport(request: ReportRequest): Promise<PreparedReport>
-  /** Sends a report exactly as `prepareReport` made it. */
-  sendReport(prepared: string): Promise<SentReport>
+  /**
+   * Sends a report exactly as `prepareReport` made it, and then `picture`,
+   * if the person added one, once the report is accepted. Not sent, it
+   * fails with a `ReportNotSent`, which says whether the service could not
+   * be reached at all, and why. Sent without its picture, it says why in
+   * `pictureSaid`.
+   */
+  sendReport(prepared: string, picture?: Picture): Promise<SentReport>
+  /**
+   * Keeps a report the window sent itself, with the service's answer, as
+   * one sent from here; with whether the window sent its picture after it,
+   * and if not why.
+   */
+  noteReport(
+    prepared: string,
+    reference: string,
+    token: string,
+    recognised?: boolean,
+    picture?: { sent: true } | { sent: false; why: string },
+  ): Promise<SentReport>
+  /**
+   * Whether a reporting code is kept in this computer's keychain; with
+   * `code`, keeps that one instead; with `forget`, forgets it. It is never
+   * given back.
+   */
+  reportingCode(change?: { code?: string; forget?: boolean }): Promise<ReportingCode>
+  /** For the window to ask after reports itself when Keevoro cannot. */
+  reportsAsking(): Promise<ReportsAsking>
+  /** Notes what the window heard of each report; `all` when every one asked about answered. */
+  reportsHeard(heard: { reference: string; answer: unknown }[], all: boolean): Promise<ReportsView>
   /** The reports sent from this computer, as last heard of. Nothing is asked. */
   reports(): Promise<ReportsView>
   /** Asks how each report sent from this computer is getting on. */
@@ -1195,6 +1620,11 @@ export interface Backend {
   openReleasePage(page: string): Promise<void>
   /** Opens a page about cloud storage (Stratus, or a provider it named) in the person's browser. Only https pages. */
   openWebPage(page: string): Promise<void>
+  /**
+   * What cloud storage costs for a size, cheapest first, fetched from Stratus now by Keevoro: of one kind or
+   * both, and from the big four alone when asked. Told only these; nothing is kept.
+   */
+  compareStorage(gigabytes: number, currency: Currency, kind: StorageKind, bigFourOnly: boolean): Promise<Comparison>
   keepCollection(key: string, keep: boolean): Promise<void>
   /** Every file in a collection, in date order. */
   collectionPhotos(key: string): Promise<PhotoChoice[]>
@@ -1242,9 +1672,18 @@ export interface Backend {
   /** Where this backup goes, in words, or null if nowhere yet. */
   destination(): Promise<string | null>
   /** Asks for a folder to back up to. Null if they cancel. */
-  chooseDestinationFolder(): Promise<string | null>
+  /** Asks for a folder to back up to, opening at `startAt` (a drive) when given. */
+  chooseDestinationFolder(startAt?: string): Promise<string | null>
   /** Checks a destination works, then remembers it. Returns it in words. */
   connectDestination(request: ConnectRequest): Promise<string>
+  /** Looks for a Keevoro backup at a folder or in cloud storage, from its notes there. Changes nothing. */
+  findBackupAt(request: ConnectRequest): Promise<FoundBackup>
+  /** Opens that backup on this computer, from its notes, going to that place; one already here is opened instead. */
+  openBackupFrom(request: ConnectRequest): Promise<OpenedBackup>
+  /** Asks for the drive or folder a backup is in. Null if they cancel. */
+  chooseWhereBackupIs(): Promise<string | null>
+  /** Says where a source of a backup opened from its notes is on this computer. */
+  connectSourceAgain(source: number, place: string): Promise<ConnectedAgain>
   /** Adds cloud storage as a source, once its keys can read it. Then look through `root`. */
   addBucketSource(request: BucketSourceRequest): Promise<BucketAdded>
   /**
@@ -1269,6 +1708,25 @@ export interface Backend {
   /** Checks for duplicates now, even after the check was stopped. */
   checkDuplicatesNow(): Promise<void>
   onCheck(listener: (event: CheckEvent) => void): () => void
+  /** The plugins Keevoro has: for now the two built in. */
+  plugins(): Promise<PluginView[]>
+  /** The looks a gallery can have. */
+  galleryTemplates(): Promise<GalleryTemplate[]>
+  /** What a gallery of this backup could show, and the one it has. */
+  galleryLook(): Promise<GalleryLook>
+  /** One collection's photos and videos in the bucket, by id and name, for choosing single ones. */
+  galleryPictures(collection: string): Promise<GalleryPictures>
+  /** Keeps the Cloudflare API token in the keychain, or forgets it. It is never given back. */
+  saveGalleryKey(change: { token?: string; forget?: boolean }): Promise<{ saved: boolean }>
+  /** Starts publishing; the steps and how it ended arrive through onGallery. Refused at once, with the reason, when something is wrong. */
+  publishGallery(request: PublishGalleryRequest): Promise<GalleryJob>
+  /** Asks publishing to stop after the step in hand. */
+  stopPublishing(): Promise<void>
+  onGallery(listener: (event: GalleryEvent) => void): () => void
+  /** Asks Cloudflare whether the gallery is still up. */
+  galleryStatus(): Promise<GalleryStatus>
+  /** Takes the gallery down. The backup is never touched and the choices are kept. */
+  takeDownGallery(): Promise<GalleryTakenDown>
   /** How closing, minimising and starting with the computer are set. */
   keepRunning(): Promise<KeepRunningView>
   setKeepRunning(change: KeepRunningChange): Promise<KeepRunningView>
@@ -1278,6 +1736,8 @@ export interface Backend {
   onWindowAsk(listener: () => void): () => void
   /** The first-close explanation was read: hides the window to the icon, starting with the computer if ticked. */
   hideToTray(startWithComputer: boolean): Promise<void>
+  /** The first-close explanation was put away with Cancel: the window stays, nothing changes, and it is said again next time. */
+  keepWindowOpen(): Promise<void>
   /** Quits Keevoro; with work in hand, answers the question to ask first unless `stop`. */
   quitKeevoro(stop: boolean): Promise<QuitAnswer>
 }
@@ -1295,8 +1755,8 @@ async function tauriBackend(): Promise<Backend> {
     const stop = listen<T>(event, (e) => listener(e.payload))
     return () => void stop.then((unlisten) => unlisten())
   }
-  const pickFolder = async (title: string) => {
-    const picked = await open({ directory: true, multiple: false, title })
+  const pickFolder = async (title: string, defaultPath?: string) => {
+    const picked = await open({ directory: true, multiple: false, title, ...(defaultPath ? { defaultPath } : {}) })
     return typeof picked === 'string' ? picked : null
   }
   // Every small picture goes through one queue: a few at a time, dropped
@@ -1306,7 +1766,7 @@ async function tauriBackend(): Promise<Backend> {
 
   return {
     state: () => invoke('app_state'),
-    startBackup: (name) => invoke('start_backup', { name }),
+    startBackup: (name, wants) => invoke('start_backup', { name, wants }),
     switchBackup: (id) => invoke('switch_backup', { id }),
     backupDetails: (id) => invoke('backup_details', { id }),
     renameBackup: (id, to) => invoke('rename_backup', { id, to }),
@@ -1318,6 +1778,8 @@ async function tauriBackend(): Promise<Backend> {
     room: () => invoke('room'),
     previewsWanted: () => invoke('previews_wanted'),
     setPreviewsWanted: (wanted) => invoke('set_previews_wanted', { wanted }),
+    tinyImagesLeftOut: () => invoke('tiny_images_left_out'),
+    setTinyImagesLeftOut: (leftOut) => invoke('set_tiny_images_left_out', { leftOut }),
     acceleration: () => invoke('acceleration'),
     setAcceleration: (on) => invoke('set_acceleration', { on }),
     agentAccess: () => invoke('agent_access'),
@@ -1350,7 +1812,8 @@ async function tauriBackend(): Promise<Backend> {
     lastBackupSaid: () => invoke('last_backup_said'),
     pauseWork: (paused) => invoke('pause_work', { paused }),
     stopScanning: () => invoke('stop_scanning'),
-    resetEverything: () => invoke('reset_everything'),
+    resetEverything: (galleries) => invoke('reset_everything', galleries ? { galleries } : {}),
+    liveGalleries: () => invoke('live_galleries'),
     stopSending: () => invoke('stop_sending'),
     openPlace: (path) => invoke('open_place', { path }),
     discover: () => invoke('discover'),
@@ -1362,22 +1825,44 @@ async function tauriBackend(): Promise<Backend> {
     schedule: () => invoke('schedule'),
     setSchedule: (request) => invoke('set_schedule', { request }),
     skipNextRun: (undo) => invoke('skip_next_run', { undo }),
-    runScheduledNow: () => invoke('run_scheduled_now'),
+    runScheduledNow: (anyway) => invoke('run_scheduled_now', { anyway }),
+    backgroundSettings: (request) => invoke('background_settings', { request }),
     windowUsed: () => invoke('window_used'),
+    away: () => invoke('away'),
+    setSourceOnArrival: (source, on) => invoke('source_on_arrival', { source, on }),
+    awaySeen: () => invoke('away_seen'),
     surveyPlace: (path) => invoke('survey_place', { path }),
     stopSurvey: () => invoke('stop_survey'),
     onSurvey: (listener) => subscribe('survey', listener),
     logTail: () => invoke('log_tail'),
     openLog: () => invoke('open_log'),
     prepareReport: (request) => invoke('prepare_report', { request }),
-    sendReport: (prepared) => invoke('send_report', { prepared }),
+    sendReport: (prepared, picture) =>
+      invoke<SentReport>('send_report', { prepared, picture: picture ? toBase64(picture.bytes) : null }).catch((said: unknown) => {
+        throw notSent(said)
+      }),
+    noteReport: (prepared, reference, token, recognised, picture) =>
+      invoke('note_report', {
+        request: {
+          prepared,
+          reference,
+          token,
+          recognised: recognised ?? null,
+          withPicture: picture?.sent === true,
+          pictureWhy: picture && !picture.sent ? picture.why : null,
+        },
+      }),
+    reportingCode: (change) => invoke('reporting_code', { request: change ?? {} }),
+    reportsAsking: () => invoke('reports_asking'),
+    reportsHeard: (heard, all) => invoke('reports_heard', { request: { heard, all } }),
     reports: () => invoke('reports'),
     refreshReports: () => invoke('refresh_reports'),
     checkUpdate: () => invoke('check_update'),
     installUpdate: (stopFirst) => invoke('install_update', { stopFirst }),
     openReleasePage: (page) => invoke('open_release_page', { page }),
     openWebPage: (page) => invoke('open_web_page', { page }),
-    pickPlace: () => pickFolder('Choose a source: a drive or folder to look through'),
+    compareStorage: (gigabytes, currency, kind, bigFourOnly) => invoke('compare_storage', { request: { gigabytes, currency, kind, bigFourOnly } }),
+    pickPlace: (startAt) => pickFolder('Choose a source: a drive or folder to look through', startAt),
     keepCollection: (key, keep) => invoke('keep_collection', { key, keep }),
     collectionPhotos: (key) => invoke('collection_photos', { key }),
     duplicates: () => invoke('duplicates'),
@@ -1399,8 +1884,12 @@ async function tauriBackend(): Promise<Backend> {
       pictures.want(fileKey(path), () => invoke<ArrayBuffer>('file_picture', { path, large: false }).then(webp)),
     closerLookAtFile: (path) => invoke<ArrayBuffer>('file_picture', { path, large: true }).then(webp),
     destination: () => invoke('destination'),
-    chooseDestinationFolder: () => pickFolder('Choose a folder to back up to'),
+    chooseDestinationFolder: (startAt) => pickFolder('Choose a folder to back up to', startAt),
     connectDestination: (request) => invoke('connect_destination', { request }),
+    findBackupAt: (request) => invoke('find_backup_at', { request }),
+    openBackupFrom: (request) => invoke('open_backup_from', { request }),
+    chooseWhereBackupIs: () => pickFolder('Choose the drive or folder your backup is in'),
+    connectSourceAgain: (source, place) => invoke('connect_source_again', { source, place }),
     addBucketSource: (request) => invoke('add_bucket_source', { request }),
     disconnectDestination: (at) => invoke('disconnect_destination', { at: at ?? null }),
     send: () => invoke('send'),
@@ -1414,11 +1903,29 @@ async function tauriBackend(): Promise<Backend> {
     stopChecking: () => invoke('stop_checking'),
     checkDuplicatesNow: () => invoke('check_duplicates_now'),
     onCheck: (listener) => subscribe('check', listener),
+    plugins: () => invoke('plugins'),
+    galleryTemplates: () =>
+      invoke<(Omit<GalleryTemplate, 'preview'> & { preview?: { format: string; base64: string } })[]>('gallery_templates').then(
+        (all) =>
+          all.map(({ preview, ...template }) => ({
+            ...template,
+            ...(preview ? { preview: `data:image/${preview.format};base64,${preview.base64}` } : {}),
+          })),
+      ),
+    galleryLook: () => invoke('gallery_look'),
+    galleryPictures: (collection) => invoke('gallery_pictures', { collection }),
+    saveGalleryKey: (change) => invoke('save_gallery_key', { request: change }),
+    publishGallery: (request) => invoke('publish_gallery', { request }),
+    stopPublishing: () => invoke('stop_publishing'),
+    onGallery: (listener) => subscribe('gallery', listener),
+    galleryStatus: () => invoke('gallery_status'),
+    takeDownGallery: () => invoke('take_down_gallery'),
     keepRunning: () => invoke('keep_running'),
     setKeepRunning: (change) => invoke('set_keep_running', { change }),
     windowAsk: () => invoke('window_ask'),
     onWindowAsk: (listener) => subscribe('window_ask', () => listener()),
     hideToTray: (startWithComputer) => invoke('hide_to_tray', { startWithComputer }),
+    keepWindowOpen: () => invoke('keep_window_open'),
     quitKeevoro: (stop) => invoke('quit_keevoro', { stop }),
   }
 }

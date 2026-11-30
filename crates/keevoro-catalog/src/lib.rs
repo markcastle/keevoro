@@ -196,6 +196,12 @@ const MIGRATIONS: &[&str] = &[
     // what lets it carry on without reading again what it has proved.
     // Nothing recorded before was proved this way, so it starts empty.
     "ALTER TABLE uploaded ADD COLUMN proved_at INTEGER;",
+    // 16: when each file found last changed, in nanoseconds since 1970, as
+    // the folder listing said when it was found. Looking again quickly
+    // takes a file whose size and time are both unchanged as it was found,
+    // without opening it. Files found before this have none, so the next
+    // look reads them as ever, and fills it in.
+    "ALTER TABLE items ADD COLUMN modified INTEGER;",
 ];
 
 /// What a look at a destination found of a file Keevoro sent there.
@@ -337,6 +343,10 @@ const LEFT_OUT_FOLDERS: &str = "left_out_folders";
 /// Missing means by date, and not chosen yet.
 const ARRANGE: &str = "arrange";
 
+/// Whether this backup leaves out tiny images, kept in its settings as
+/// `on` or `off`. Missing means they are not left out.
+pub(crate) const TINY_IMAGES: &str = "leave_out_tiny_images";
+
 /// The arrangement the places were last agreed under, so a backup knows
 /// when it has changed.
 const ARRANGED_AS: &str = "arranged_as";
@@ -471,10 +481,10 @@ impl Catalog {
     }
 
     /// Records the result of scanning one source. Scanning the same place
-    /// again replaces what was known about it, and it stays the source it
-    /// was, with the same id and the same place in the list, called `name`
-    /// from now on; the user's keep choices are untouched because they
-    /// belong to the files, not the scan.
+    /// again replaces what was known about it; the user's keep choices are
+    /// untouched because they belong to the files, not the scan. `name` is
+    /// for a place not yet a source: one already a source keeps its own,
+    /// with its id and its place in the list.
     pub fn save_scan(&mut self, name: &str, report: &ScanReport, scanned_at: i64) -> Result<i64> {
         let tx = self.conn.transaction()?;
         let root = path_text(&report.root);
@@ -483,6 +493,10 @@ impl Catalog {
         // still at the same place with the same quick fingerprint has not
         // changed.
         let mut known: std::collections::HashMap<(String, String), String> = std::collections::HashMap::new();
+        // And the other way: a file taken as it was found by a quick look
+        // again comes with its whole fingerprint, and keeps the quick one
+        // it was known by beside it.
+        let mut quick_of: std::collections::HashMap<(String, String), String> = std::collections::HashMap::new();
         {
             let mut q = tx.prepare(
                 "SELECT i.path, i.quick, i.blake3 FROM items i JOIN sources s ON s.id = i.source_id
@@ -490,12 +504,18 @@ impl Catalog {
             )?;
             let mut rows = q.query([&root])?;
             while let Some(r) = rows.next()? {
-                known.insert((r.get(0)?, r.get(1)?), r.get(2)?);
+                let (path, quick, whole): (String, String, String) = (r.get(0)?, r.get(1)?, r.get(2)?);
+                quick_of.insert((path.clone(), whole.clone()), quick.clone());
+                known.insert((path, quick), whole);
             }
         }
-        // A source already there stays the one it was: only what was found
-        // on it is replaced. What kind of source it is, and where a bucket
-        // is, belong to the source, so they are left as they are.
+        // What it is called, what kind of source it is, and where a bucket
+        // is, belong to the source, not to what was found, so they carry
+        // over. A name the person gave is never swapped for one worked out
+        // again from its folder.
+        //
+        // It also stays the source it was: the same row, so the same id and
+        // the same place in the list. Only what was found on it is replaced.
         let before: Option<i64> = tx
             .query_row("SELECT id FROM sources WHERE root = ?1", [&root], |r| r.get(0))
             .optional()?;
@@ -507,12 +527,14 @@ impl Catalog {
             )?;
         }
         let source = if let Some(id) = before {
+            // Everything found on it last time goes, as it did when the row
+            // itself was replaced; its name, kind and place are left alone.
             for table in ["items", "skipped", "unreadable", "online_only"] {
                 tx.execute(&format!("DELETE FROM {table} WHERE source_id = ?1"), [id])?;
             }
             tx.execute(
-                "UPDATE sources SET name = ?2, other_files = ?3, scanned_at = ?4 WHERE id = ?1",
-                params![id, name, to_i64(report.other_files), scanned_at],
+                "UPDATE sources SET other_files = ?2, scanned_at = ?3 WHERE id = ?1",
+                params![id, to_i64(report.other_files), scanned_at],
             )?;
             id
         } else {
@@ -525,16 +547,23 @@ impl Catalog {
         {
             let mut insert = tx.prepare(
                 "INSERT INTO items (source_id, path, kind, mime, bytes, blake3, date, date_source,
-                                    album, folder_date, width, height, junk, hashed, quick)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+                                    album, folder_date, width, height, junk, hashed, quick, modified)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
             )?;
             for i in &report.items {
                 let path = path_text(&i.path);
                 // A quick fingerprint is remembered beside the whole one, so
                 // the next search of this source can recognise the file.
-                let quick = if i.hashed { None } else { i.blake3.clone() };
+                let quick = if i.hashed {
+                    i.blake3
+                        .as_ref()
+                        .and_then(|whole| quick_of.get(&(path.clone(), whole.clone())).cloned())
+                } else {
+                    i.blake3.clone()
+                };
                 let whole = quick
                     .as_ref()
+                    .filter(|_| !i.hashed)
                     .and_then(|q| known.get(&(path.clone(), q.clone())).cloned());
                 let hashed = i.hashed || whole.is_some();
                 insert.execute(params![
@@ -553,6 +582,7 @@ impl Catalog {
                     i.junk.map(JunkReason::as_str),
                     hashed,
                     quick,
+                    i.modified,
                 ])?;
             }
             let mut skipped = tx.prepare("INSERT INTO skipped (source_id, path, reason) VALUES (?1, ?2, ?3)")?;
@@ -747,6 +777,8 @@ impl Catalog {
                 .execute("DELETE FROM settings WHERE key = ?1", [online_only_key(root)])?;
             self.conn
                 .execute("DELETE FROM settings WHERE key = ?1", [mark_key(root)])?;
+            self.conn
+                .execute("DELETE FROM settings WHERE key = ?1", [notes::elsewhere_key(root)])?;
         }
         Ok(self.conn.execute("DELETE FROM sources WHERE id = ?1", [id])? > 0)
     }
@@ -908,7 +940,24 @@ impl Catalog {
         self.set_setting(&left_out_key(&root), &serde_json::to_string(&list).map_err(damaged)?)
     }
 
-    /// Whether this backup wants photos and videos, or only one of them.
+    /// Is music looked for in this backup's sources: because it, or one of
+    /// its sources, is for music, or because it holds music found before?
+    /// Only then is music looked for at all, so a backup that never wanted
+    /// it spends nothing on it, and one that stops wanting it forgets
+    /// nothing it found.
+    pub fn looks_for_music(&self) -> Result<bool> {
+        let choices = self.choices()?;
+        if choices.backup.music || choices.sources.iter().any(|s| s.wants.is_some_and(|w| w.music)) {
+            return Ok(true);
+        }
+        let found = self
+            .conn
+            .query_row("SELECT 1 FROM items WHERE kind = 'music' LIMIT 1", [], |_| Ok(()))
+            .optional()?;
+        Ok(found.is_some())
+    }
+
+    /// What this backup is for: photos and videos unless the person chose.
     pub fn wants(&self) -> Result<keevoro_core::Wants> {
         Ok(self
             .setting(WANTS)?
@@ -1039,6 +1088,24 @@ impl Catalog {
         self.set_setting(ARRANGE, &serde_json::to_string(&arrange).map_err(damaged)?)
     }
 
+    /// Whether this backup leaves out tiny images (under
+    /// [`keevoro_core::junk::TINY_EDGE_PX`] on their longest side) as
+    /// probably not photos. Unless the person has said so, it does not.
+    pub fn tiny_images_left_out(&self) -> Result<bool> {
+        Ok(match self.setting(TINY_IMAGES)?.as_deref() {
+            Some("on") => true,
+            Some("off") => false,
+            _ => keevoro_core::TINY_IMAGES_LEFT_OUT_UNLESS_ASKED,
+        })
+    }
+
+    /// Remembers whether this backup leaves out tiny images. Only what is
+    /// offered changes: what was found, and every keep or skip the person
+    /// made, stay exactly as they were.
+    pub fn set_tiny_images_left_out(&self, left_out: bool) -> Result<()> {
+        self.set_setting(TINY_IMAGES, if left_out { "on" } else { "off" })
+    }
+
     /// A source's own arrangement; `None` when it follows the backup's.
     pub fn source_arrange(&self, source: i64) -> Result<Option<Arrange>> {
         match self.root_of(source)? {
@@ -1150,7 +1217,8 @@ impl Catalog {
         self.reports(true)
     }
 
-    /// As [`Catalog::load_reports`], with every album as it was found:
+    /// As [`Catalog::load_reports`], with every album as it was found, and
+    /// every file found tiny still marked so whatever the person chose:
     /// for what is written back with [`Catalog::save_scan`].
     pub fn load_reports_as_found(&self) -> Result<Vec<ScanReport>> {
         self.reports(false)
@@ -1158,6 +1226,7 @@ impl Catalog {
 
     fn reports(&self, arranged: bool) -> Result<Vec<ScanReport>> {
         let choices = self.choices()?;
+        let tiny_left_out = self.tiny_images_left_out()?;
         let mut sources = self
             .conn
             .prepare("SELECT id, root, other_files, name FROM sources ORDER BY id")?;
@@ -1190,8 +1259,18 @@ impl Catalog {
                             };
                             choices.offered_in(&facts, &root).is_ok()
                         });
+                        if arranged {
+                            // Being tiny is a reason only while the person
+                            // asks for it. Kept as found, so asking again
+                            // sets the same pictures aside.
+                            for item in &mut items {
+                                if item.junk.is_some_and(|r| !r.sets_aside(tiny_left_out)) {
+                                    item.junk = None;
+                                }
+                            }
+                        }
                         if arranged && choices.arrangement_in(&root) == Arrange::Folders {
-                            for item in items.iter_mut().filter(|i| i.kind != keevoro_core::MediaKind::Other) {
+                            for item in items.iter_mut().filter(|i| i.kind.is_media()) {
                                 item.folder = FolderHints {
                                     album: keevoro_core::arrange::kept_folders(&root, &name, &item.path),
                                     // A folder's date only places a file by date.
@@ -1210,6 +1289,7 @@ impl Catalog {
                     online_only_bytes: Vec::new(),
                     stopped: false,
                     gone: false,
+                    unchanged: 0,
                 })
             })
             .collect()
@@ -1224,7 +1304,7 @@ impl Catalog {
     fn items_of(&self, source: i64) -> Result<Vec<FoundItem>> {
         let mut q = self.conn.prepare(
             "SELECT path, kind, mime, bytes, blake3, date, date_source, album, folder_date, width, height, junk,
-                    hashed
+                    hashed, modified
              FROM items WHERE source_id = ?1 ORDER BY id",
         )?;
         let mut rows = q.query([source])?;
@@ -1263,9 +1343,26 @@ impl Catalog {
                     Some(j) => Some(JunkReason::parse(&j).ok_or_else(|| damaged(format!("junk reason {j}")))?),
                     None => None,
                 },
+                modified: r.get(13)?,
             });
         }
         Ok(items)
+    }
+
+    /// Every file the last look through the source at `root` found, exactly
+    /// as it was found (whatever has been chosen since), for looking again
+    /// quickly. Empty when there is no source there.
+    pub fn found_at(&self, root: &Path) -> Result<Vec<FoundItem>> {
+        let id: Option<i64> = self
+            .conn
+            .query_row("SELECT id FROM sources WHERE root = ?1", [path_text(root)], |r| {
+                r.get(0)
+            })
+            .optional()?;
+        match id {
+            Some(id) => self.items_of(id),
+            None => Ok(Vec::new()),
+        }
     }
 
     fn skipped_of(&self, source: i64) -> Result<Vec<SkippedFolder>> {
@@ -1829,6 +1926,12 @@ fn to_name<T: Serialize>(value: &T) -> Result<String> {
 fn from_name<T: DeserializeOwned>(name: &str) -> Result<T> {
     serde_json::from_value(serde_json::Value::String(name.to_string())).map_err(|_| damaged(format!("unknown {name}")))
 }
+
+mod notes;
+pub use notes::{
+    elsewhere_key, Elsewhere, Noted, NotedFile, NotedFound, NotedPreview, NotedSource, NotedVideo, NOTES_ID,
+    SETTINGS_THAT_TRAVEL,
+};
 
 #[cfg(test)]
 mod tests;

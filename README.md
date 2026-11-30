@@ -8,7 +8,7 @@
 <p align="center"><b>Keep things as they were.</b></p>
 
 <p align="center">
-  Find every photo and video on your drives, choose what to keep,<br>
+  Find every photo, video and song on your drives, choose what to keep,<br>
   and back it up somewhere safe. Nothing on a source is ever changed.
 </p>
 
@@ -23,7 +23,7 @@
 <p align="center">
   <a href="https://github.com/markcastle/keevoro/releases/latest/download/Keevoro-windows-x64-setup.exe"><b>⬇️ Download for Windows</b></a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/markcastle/keevoro/releases/download/v0.23.0/Keevoro-macos-universal.dmg"><b>⬇️ Download for Mac</b> (0.23.0)</a>
+  <a href="https://github.com/markcastle/keevoro/releases/download/v0.51.2/Keevoro-macos-universal.dmg"><b>⬇️ Download for Mac</b> (0.51.2)</a>
   &nbsp;·&nbsp;
   <a href="CHANGELOG.md">What’s new</a>
 </p>
@@ -32,7 +32,7 @@
 
 ## 👋 What Keevoro is
 
-Photos pile up in places nobody remembers: an old laptop, three USB sticks, a drone's memory card, a folder called "Backup of backup". Keevoro goes through them, finds the photos and videos, sets the junk aside, spots the exact duplicates, and backs up what you choose to a folder, another disk, or cloud storage of your own.
+Photos pile up in places nobody remembers: an old laptop, three USB sticks, a drone's memory card, a folder called "Backup of backup". Keevoro goes through them, finds the photos and videos (and your music, if you ask), sets the junk aside, spots the exact duplicates, and backs up what you choose to a folder, another disk, or cloud storage of your own.
 
 It is a desktop app for Windows and macOS, with a command-line tool that does the same things. It is written for people who have never heard of a checksum, and built by people who care a great deal about them.
 
@@ -82,14 +82,16 @@ These are rules the code is built around and automated tests guard, not hopes.
 
 - 📂 **Sources:** drives, USB sticks, memory cards, folders, network shares, the folders OneDrive, Dropbox, Google Drive and iCloud Drive keep on your computer, offered by name, and cloud storage (Cloudflare R2, Amazon S3, Google Cloud Storage or anything S3-compatible), only ever read, with what reading it out would cost said first. Several per backup, with duplicates across all of them counted once.
 - ⚡ **Quick survey:** find the folders with photos on a whole disk in seconds, opening no file.
-- 🖼️ **Formats:** JPEG, PNG, HEIC, TIFF, WebP, camera raw (DNG, CR2, CR3, NEF, ARW and more), and MP4, MOV, AVI, MTS and other video. Add any other ending your camera uses, or switch one off, in Settings, Advanced, Kinds of file (or `keevoro kinds`); a kind Keevoro cannot open is still backed up exactly.
-- 🎵 **Other files, if you want them:** add an ending as "other files" (music, documents, project files) and Keevoro carries them along, backed up and checked exactly like your photos, listed by the folders they came from. It never shows them or groups them by date, and nothing of the sort is taken until you ask.
-- 🧹 **Tidying:** app icons, tiny images and leftovers are set aside with a reason. Per source, you can include or leave out whole kinds of file.
+- 🖼️ **Formats:** JPEG, PNG, HEIC, TIFF, WebP, GIF, camera raw (DNG, CR2, CR3, NEF, ARW and more), and MP4, MOV, AVI, MTS and other video, with about a hundred less common kinds looked for too (Photoshop, JPEG 2000, OpenEXR, TGA, older and rarer raw, MXF, RED and Blackmagic raw video, and more). Add any other ending your camera uses, or switch one off, in Settings, Advanced, Kinds of file (or `keevoro kinds --all`); a kind Keevoro cannot open is still backed up exactly.
+- 🎵 **Music too:** say "What do you want to back up?" with Photos, Videos and Music, and a backup can be of just your music. It is found by its name alone and never opened, so a big music folder is quick, kept in its folders (an artist, an album) in a folder called Music, and counted in tracks. A backup that is not for music passes it over, exactly as before.
+- 📄 **Other files, if you want them:** add an ending as "other files" (documents, project files) and Keevoro carries them along, backed up and checked exactly like your photos, listed by the folders they came from. It never shows them or groups them by date, and nothing of the sort is taken until you ask.
+- 🧹 **Tidying:** app icons and leftovers are set aside with a reason, and tiny images too if you choose. Per source, you can include or leave out whole kinds of file.
 - 🗂️ **Collections:** named after your own folders, or by date, with dates read from the camera data, the file name or the folder.
 - 👯 **Duplicates:** found by full-content fingerprint, with a screen showing which copy is kept and which are left out.
 - ☁️ **Destinations:** a folder or drive, Cloudflare R2, Amazon S3, Google Cloud Storage, MinIO or any S3-compatible storage. Keys live in the computer's own keychain.
 - 🖥️ **Previews without extra software:** photos and video stills are decoded by the computer's own codecs on Windows and macOS.
 - 📈 **A good guest on your computer:** a page saying what Keevoro is doing and why, with graphs of its own processor, disk, network and memory use, and one button to pause everything.
+- 🖼️ **Share a gallery:** for a backup in Cloudflare R2, choose collections, or single pictures in them, and publish them as a web page of their own, for anyone with the link or behind a password, with your bucket kept private and your backup never touched. New, so try it on a spare account first; what it makes in your Cloudflare account is in [docs/gallery-cloudflare.md](docs/gallery-cloudflare.md).
 - 🔁 **Incremental:** open a backup again later and it sends only what is new.
 - ⏰ **By itself, on a schedule:** every day, week or month at a time you choose, while Keevoro is open, or from your computer's own scheduler with `keevoro run --unattended`. Anything that needs your say waits for you, it waits while the computer is on battery or busy, and a backup drive that looks wiped or swapped is never filled again without you.
 - 🔄 **Updates itself:** downloads the new version, checks it against the published checksums, and installs it.
@@ -100,7 +102,7 @@ These are rules the code is built around and automated tests guard, not hopes.
 
 ## 💬 Tell us about a problem or an idea
 
-Something went wrong, or you wish Keevoro did something it does not? Choose **Report a problem or idea** at the foot of the window, or **Settings, Help, Report a problem or suggest an idea**, say it in your own words, and press Send. You get a reference, such as K-1042, and the same page shows how each of your reports is getting on: Received, Accepted, Being worked on, "Done in version 0.47.0" or Not planned, with a note if there is one.
+Something went wrong, or you wish Keevoro did something it does not? Choose **Help** at the foot of the side band, then **Report a problem or suggest an idea**, say it in your own words, and press Send. You get a reference, such as K-1042, and the same page shows how each of your reports is getting on: Received, Accepted, Being worked on, "Done in version 0.47.0" or Not planned, with a note if there is one.
 
 **What is sent:** your words, Keevoro's version, which system your computer runs (such as Windows 11) and which screen you were on. Nothing else, unless you switch it on:
 
@@ -118,7 +120,7 @@ Your report goes to a private list that only Keevoro's maker reads. Nothing is s
 | Computer | Download |
 | --- | --- |
 | Windows 10 or 11 | [Keevoro-windows-x64-setup.exe](https://github.com/markcastle/keevoro/releases/latest/download/Keevoro-windows-x64-setup.exe) |
-| Mac (Apple silicon or Intel) | [Keevoro-macos-universal.dmg](https://github.com/markcastle/keevoro/releases/download/v0.23.0/Keevoro-macos-universal.dmg) (version 0.23.0) |
+| Mac (Apple silicon or Intel) | [Keevoro-macos-universal.dmg](https://github.com/markcastle/keevoro/releases/download/v0.51.2/Keevoro-macos-universal.dmg) (version 0.51.2) |
 
 While Keevoro is changing quickly, each release is built for Windows, and the Mac version is brought up to date at bigger milestones. That is why the Mac download is an earlier version.
 
@@ -198,6 +200,7 @@ Honest limits today:
 - Mac and Linux versions are built at milestones, so they trail Windows.
 - The app is not code-signed, hence the one-time trust prompt.
 - Cloud backups are tested against MinIO, which speaks the same language as R2 and S3. Try a spare bucket first.
+- Sharing a gallery needs a backup to Cloudflare R2, and has been checked against Cloudflare's documentation more than against real accounts.
 - An AI agent can use Keevoro only on the computer it runs on. Agents on other machines are for later.
 - A backup on a schedule runs while the Keevoro window is open; running from an icon by the clock, with the window closed, and when a card is plugged in, is next.
 
@@ -241,6 +244,7 @@ npm run ui:dev
 | `keevoro-api` | Everything Keevoro can do, listed once, so the app, the command line and an AI agent can all do the same things. |
 | `keevoro-cli` | The `keevoro` command: every operation in the API, on the same named backups as the app. |
 | `keevoro-mcp` | `keevoro mcp`: a Model Context Protocol server, so an AI agent can do what the person allows, through the same API. |
+| `keevoro-plugin` | What a plugin is on disk and whether it may load: its manifest, its files, its author's signature and the reviewed catalogue. Nothing runs plugins yet. |
 | `src-tauri` and `ui` | The desktop app: a Tauri shell and its screens. |
 | `xtask` | The project's own tooling: the changelog and cutting a release. |
 
@@ -249,6 +253,8 @@ npm run ui:dev
 Changes are welcome. Start with these:
 
 - [docs/developing.md](docs/developing.md): building, testing, how the pieces fit, cutting a release.
+- [docs/plugins.md](docs/plugins.md): the agreed design for plugins, and where building it stands.
+- [docs/research/image-and-video-formats.md](docs/research/image-and-video-formats.md): a survey of photo, raw and video formats, used as leads for the endings Keevoro now knows. Its signatures are not checked against real files.
 - [PLANNING.md](PLANNING.md): the design and the reasons behind it.
 - [TASKS.md](TASKS.md): what is done and what is next.
 - [AI_AGENT_PROMPT.md](AI_AGENT_PROMPT.md): the rules every change follows, whoever writes it. Tests first, plain words, and a changelog entry for anything a person would notice.
@@ -283,7 +289,7 @@ A special thank you to **Adam Sparshott**, for all his help in testing Keevoro a
 - managing your backups;
 - a calmer map of where the space goes.
 
-Keevoro is also built on the work of many open source projects, listed with their licences in the app under About, Open source licences.
+Keevoro is also built on the work of many open source projects, listed with their licences in the app under Help, About Keevoro, Open source licences.
 
 ## ⚖️ Licence
 
@@ -293,6 +299,8 @@ Keevoro's source is open to read, use, change and share under the [Functional So
 - ✅ Read the code, change it, and share your changes.
 - ✅ Each release becomes plain MIT two years after it comes out, for good.
 - ❌ Until then, do not sell it or offer it as a product or service that competes with Keevoro.
+
+One folder is different: Plain, the gallery look in [plugins/templates/plain](plugins/templates/plain), is under the [MIT licence](plugins/templates/plain/LICENSE.md), so anyone may copy it to make, publish or sell a look of their own.
 
 The licence itself is what counts; this is only a summary. The Keevoro name and logo are not part of it: a fork needs its own name and icon, as [TRADEMARKS.md](TRADEMARKS.md) explains.
 

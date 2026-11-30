@@ -29,6 +29,7 @@ mod keep_running;
 mod notices;
 #[cfg(test)]
 mod parity;
+mod placing;
 mod relaunch;
 mod startup;
 mod tray;
@@ -43,6 +44,10 @@ use tauri::{Emitter, Manager, Runtime};
 /// The window event that says a drive arrived or left, where the system
 /// says so; it carries nothing, and the first screen lists the drives again.
 pub const DRIVES: &str = "drives";
+
+/// How often, in seconds, Keevoro looks whether a source asked to be
+/// backed up when it is plugged in has been.
+const ARRIVALS_LOOK_EVERY: u64 = 3;
 
 /// What the running app holds in memory.
 pub struct Shared {
@@ -242,6 +247,27 @@ fn app<R: Runtime>(
                         relaunch::if_updated(&scheduler);
                     }
                 })?;
+            // Sources the person asked to be backed up whenever they are
+            // plugged in: a look every few seconds at whether each one's
+            // place is there, which costs next to nothing, and a notice for
+            // each backup it starts (see `keevoro_api::arrival`).
+            let watcher = app.handle().clone();
+            std::thread::Builder::new()
+                .name("keevoro arrivals".into())
+                .spawn(move || {
+                    let keevoro = &watcher.state::<Shared>().keevoro;
+                    loop {
+                        std::thread::sleep(std::time::Duration::from_secs(ARRIVALS_LOOK_EVERY));
+                        for arrived in keevoro.notice_arrivals() {
+                            notices::tell(
+                                &watcher,
+                                &arrived.backup.id,
+                                &notices::plugged_in(&arrived.source, &arrived.backup.name),
+                            );
+                            tray::nudge(&watcher);
+                        }
+                    }
+                })?;
             // Backups removed over a week ago are cleared away for good,
             // quietly, off the thread that opens the window.
             let handle = app.handle().clone();
@@ -256,6 +282,9 @@ fn app<R: Runtime>(
             commands::switch_backup,
             commands::backup_details,
             commands::rename_backup,
+            commands::find_backup_at,
+            commands::open_backup_from,
+            commands::connect_source_again,
             commands::remove_backup,
             commands::removed_backups,
             commands::put_back_backup,
@@ -264,6 +293,18 @@ fn app<R: Runtime>(
             commands::room,
             commands::previews_wanted,
             commands::set_previews_wanted,
+            commands::tiny_images_left_out,
+            commands::set_tiny_images_left_out,
+            commands::plugins,
+            commands::gallery_templates,
+            commands::gallery_look,
+            commands::gallery_pictures,
+            commands::save_gallery_key,
+            commands::publish_gallery,
+            commands::stop_publishing,
+            commands::gallery_status,
+            commands::take_down_gallery,
+            commands::live_galleries,
             commands::activity,
             commands::duplicates,
             commands::acceleration,
@@ -300,6 +341,10 @@ fn app<R: Runtime>(
             commands::skip_next_run,
             commands::run_scheduled_now,
             commands::window_used,
+            commands::away,
+            commands::away_seen,
+            commands::source_on_arrival,
+            commands::background_settings,
             commands::stop_scanning,
             commands::survey_place,
             commands::stop_survey,
@@ -316,8 +361,13 @@ fn app<R: Runtime>(
             commands::send_report,
             commands::reports,
             commands::refresh_reports,
+            commands::note_report,
+            commands::reports_asking,
+            commands::reports_heard,
+            commands::reporting_code,
             commands::open_release_page,
             commands::open_web_page,
+            commands::compare_storage,
             commands::install_update,
             commands::keep_collection,
             commands::collection_photos,
@@ -345,6 +395,7 @@ fn app<R: Runtime>(
             keep_running::set_keep_running,
             keep_running::window_ask,
             keep_running::hide_to_tray,
+            keep_running::keep_window_open,
             keep_running::quit_keevoro,
         ])
 }

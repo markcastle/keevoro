@@ -893,6 +893,92 @@ fn a_different_card_at_a_sources_place_never_replaces_what_was_found_on_the_sour
     assert_eq!((now.root.as_str(), now.items), (card_a.root.as_str(), 1));
 }
 
+/// A source's name is the person's (one an older Keevoro kept, say), and is
+/// never swapped for its folder's by looking through it again, however that
+/// comes about: Look again, adding its place again, a backup on its
+/// schedule (which looks quickly), one started by plugging it in, or being
+/// set aside for another card and brought back.
+#[test]
+fn a_sources_own_name_is_kept_by_every_way_of_looking_through_it_again() {
+    use keevoro_core::recognise::Mark;
+    let _turn = one_at_a_time();
+    let dir = tempfile::tempdir().unwrap();
+    let keevoro = keevoro(dir.path()).with_signals(plugged_in_and_quiet());
+    let named = keevoro.start_backup("Family photos").unwrap();
+    let card = card_in(dir.path());
+    let catalog = || Catalog::open_in_library(&named.home).unwrap();
+    keevoro_engine::scan_into(&mut catalog(), &card, Some("Mum's card"), &mut |_| {}).unwrap();
+    let sources = || Backup::open(&named.home).unwrap().sources().unwrap();
+    let names = || sources().into_iter().map(|s| s.name).collect::<Vec<_>>();
+
+    let last = last_scan(&keevoro, &keevoro.look_again(&named, None, None, None).unwrap());
+    assert_eq!(
+        (last.name.as_str(), names()),
+        ("Mum's card", vec!["Mum's card".to_string()])
+    );
+    let id = sources()[0].id;
+    let last = last_scan(&keevoro, &keevoro.look_again(&named, Some(id), None, None).unwrap());
+    assert_eq!(
+        (last.name.as_str(), names()),
+        ("Mum's card", vec!["Mum's card".to_string()])
+    );
+    let last = last_scan(&keevoro, &keevoro.look(&named, &card, None).unwrap());
+    assert_eq!(
+        (last.name.as_str(), names()),
+        ("Mum's card", vec!["Mum's card".to_string()])
+    );
+
+    // By itself, on its schedule and when plugged in.
+    keevoro
+        .add_destination(&Backup::open(&named.home).unwrap(), &folder(&dir.path().join("USB")))
+        .unwrap();
+    catalog().set_arrange(keevoro_core::Arrange::ByDate).unwrap();
+    let last = by_itself(&keevoro, &named);
+    assert_eq!(last.outcome, Some(Outcome::Worked), "{last:?}");
+    assert_eq!(last_by_itself(&named).looked_again, ["Mum's card"]);
+    assert!(keevoro.log().tail(400).contains("quickly"), "a quick look");
+    assert_eq!(names(), ["Mum's card"]);
+    let job = keevoro.run_by_itself_for_source(&named, sources()[0].id, 0).unwrap();
+    keevoro.wait(job.id);
+    keevoro.wait_for_jobs();
+    assert_eq!(last_by_itself(&named).looked_again, ["Mum's card"]);
+    assert_eq!(names(), ["Mum's card"]);
+
+    // Another card in the reader, added as a new source: the card is set
+    // aside under its own name, and brought back under it.
+    let root = std::fs::canonicalize(&card).unwrap();
+    let mark = catalog().source_mark(&root).unwrap().unwrap();
+    let elsewhere = Mark {
+        volume: Some("another drive".into()),
+        ..mark
+    };
+    catalog().set_source_mark(&root, &elsewhere).unwrap();
+    let in_a_drawer = dir.path().join("Mum's card, in a drawer");
+    std::fs::rename(&card, &in_a_drawer).unwrap();
+    std::fs::create_dir_all(card.join("DCIM")).unwrap();
+    std::fs::write(card.join("DCIM/IMG_20210101_120000.jpg"), large_photo(60)).unwrap();
+    let id = sources()[0].id;
+    last_scan(
+        &keevoro,
+        &keevoro
+            .look_again(&named, Some(id), Some(OtherDrive::AddAsNew), None)
+            .unwrap(),
+    );
+    let aside = sources().into_iter().find(|s| s.id == id).unwrap();
+    assert_eq!(
+        (aside.name.as_str(), aside.set_aside_from.is_some()),
+        ("Mum's card", true)
+    );
+    std::fs::rename(&card, dir.path().join("The other card")).unwrap();
+    std::fs::rename(&in_a_drawer, &card).unwrap();
+    last_scan(&keevoro, &keevoro.look_again(&named, None, None, None).unwrap());
+    let back = sources().into_iter().find(|s| s.set_aside_from.is_none()).unwrap();
+    assert_eq!(
+        (back.name.as_str(), back.root.as_str()),
+        ("Mum's card", aside.set_aside_from.as_deref().unwrap())
+    );
+}
+
 #[test]
 fn the_check_after_an_agents_search_reads_only_the_folders_that_agent_may_look_in() {
     let _turn = one_at_a_time();
@@ -1749,6 +1835,10 @@ fn a_person_who_adds_no_kind_of_other_file_sees_nothing_new_anywhere() {
         "isOther",
         "offersOthers",
         "changed",
+        "music",
+        "musicBytes",
+        "isMusic",
+        "looksAgain",
     ] {
         assert!(!seen.contains(new), "{new} is said to a person who added nothing");
     }
@@ -1774,6 +1864,143 @@ fn a_person_who_adds_no_kind_of_other_file_sees_nothing_new_anywhere() {
         }),
         "the guide reads as it always did, saying it is arranged by date"
     );
+}
+
+#[test]
+fn a_backup_of_music_alone_finds_only_music_keeps_its_folders_and_says_tracks() {
+    let _turn = one_at_a_time();
+    let dir = tempfile::tempdir().unwrap();
+    let keevoro = keevoro(dir.path());
+    let music = dir.path().join("Music");
+    let album = ["The Made-Up Band", "Pretend Songs"];
+    for (rel, bytes) in [
+        (
+            vec!["The Made-Up Band", "Pretend Songs", "Track 01.mp3"],
+            vec![1u8; 3_000],
+        ),
+        (
+            vec!["The Made-Up Band", "Pretend Songs", "Track 02.flac"],
+            vec![2u8; 4_000],
+        ),
+        (
+            vec!["The Made-Up Band", "Pretend Songs", "album.m3u"],
+            b"Track 01.mp3".to_vec(),
+        ),
+        // The same song twice: left out once, as any exact copy is.
+        (
+            vec!["Willow Street Trio", "Kitchen Sessions", "Track 01.mp3"],
+            vec![1u8; 3_000],
+        ),
+        (vec!["IMG_20190601_120000.jpg"], large_photo(40)),
+    ] {
+        let path = rel.iter().fold(music.clone(), |p, part| p.join(part));
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, bytes).unwrap();
+    }
+    let started = call(
+        &keevoro,
+        crate::Op::BackupsStart,
+        None,
+        json!({ "name": "Music", "wants": ["music"] }),
+    )
+    .unwrap();
+    assert_eq!(started["name"], "Music");
+    let named = keevoro.backups().named_or_open(Some("Music")).unwrap();
+    let arrange = call(&keevoro, crate::Op::BackupArrange, Some("Music"), json!({})).unwrap();
+    assert_eq!(
+        arrange["arrange"], "folders",
+        "music alone keeps its folders: {arrange}"
+    );
+
+    let last = look_and_wait(&keevoro, &named, &music);
+    assert_eq!(last.music, 4, "{last:?}");
+    let found = Backup::open(&named.home).unwrap().found().unwrap();
+    assert_eq!((found.music, found.photos), (3, 0), "one copy left out");
+    let collections = call(&keevoro, crate::Op::CollectionsList, Some("Music"), json!({})).unwrap();
+    let boats = collections
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["title"] == "Pretend Songs")
+        .unwrap_or_else(|| panic!("an album is its folder: {collections}"));
+    assert_eq!((&boats["music"], &boats["byFolder"]), (&json!(3), &json!(true)));
+    assert_eq!(boats["summary"], "3 tracks");
+
+    let usb = dir.path().join("USB");
+    keevoro
+        .add_destination(&Backup::open(&named.home).unwrap(), &folder(&usb))
+        .unwrap();
+    let job = keevoro.run_backup(&named, None).unwrap();
+    keevoro.wait(job.id);
+    keevoro.wait_for_jobs();
+    let there = album
+        .iter()
+        .fold(usb.join("originals").join(keevoro_core::MUSIC), |p, part| p.join(part));
+    for name in ["Track 01.mp3", "Track 02.flac", "album.m3u"] {
+        assert!(there.join(name).is_file(), "{name} in Music, in its folders");
+    }
+    assert!(
+        !usb.join("originals").join("Music").join("Music").exists(),
+        "never Music inside Music"
+    );
+    assert!(!usb.join("originals").join("By date").exists(), "nothing by date");
+    let guide = std::fs::read_to_string(usb.join(keevoro_core::BACKUP_GUIDE)).unwrap();
+    assert!(guide.contains("your music is in \"originals\""), "{guide}");
+    assert_eq!(
+        keevoro_core::words::Tally {
+            music: found.music,
+            ..keevoro_core::words::Tally::default()
+        }
+        .said_in_full(),
+        "3 tracks"
+    );
+}
+
+#[test]
+fn a_backup_for_photos_and_music_keeps_music_in_its_folders_beside_the_photos_by_date() {
+    let _turn = one_at_a_time();
+    let dir = tempfile::tempdir().unwrap();
+    let keevoro = keevoro(dir.path());
+    let home = dir.path().join("Laptop");
+    for (rel, bytes) in [
+        (
+            vec!["Music", "The Made-Up Band", "Pretend Songs", "Track 01.mp3"],
+            vec![1u8; 3_000],
+        ),
+        (vec!["Pictures", "IMG_20190601_120000.jpg"], large_photo(40)),
+    ] {
+        let path = rel.iter().fold(home.clone(), |p, part| p.join(part));
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, bytes).unwrap();
+    }
+    call(
+        &keevoro,
+        crate::Op::BackupsStart,
+        None,
+        json!({ "name": "Laptop", "wants": ["photos", "videos", "music"], "arrange": "byDate" }),
+    )
+    .unwrap();
+    let named = keevoro.backups().named_or_open(Some("Laptop")).unwrap();
+    let last = look_and_wait(&keevoro, &named, &home);
+    assert_eq!((last.photos, last.music), (1, 1), "{last:?}");
+    let usb = dir.path().join("USB");
+    keevoro
+        .add_destination(&Backup::open(&named.home).unwrap(), &folder(&usb))
+        .unwrap();
+    let job = keevoro.run_backup(&named, None).unwrap();
+    keevoro.wait(job.id);
+    keevoro.wait_for_jobs();
+    let originals = usb.join("originals");
+    let song = ["Laptop", "Music", "The Made-Up Band", "Pretend Songs", "Track 01.mp3"]
+        .iter()
+        .fold(originals.join(keevoro_core::MUSIC), |p, part| p.join(part));
+    assert!(
+        song.is_file(),
+        "music under Music, starting with the source's own folder"
+    );
+    assert!(originals.join("Pictures").exists() || originals.join("By date").exists());
+    let guide = std::fs::read_to_string(usb.join(keevoro_core::BACKUP_GUIDE)).unwrap();
+    assert!(guide.contains("\"Music\" inside \"originals\""), "{guide}");
 }
 
 #[test]
@@ -2961,4 +3188,283 @@ fn what_check_they_all_arrived_finds_wrong_one_press_puts_right_and_the_screen_a
     assert!(usb.join(keevoro_core::SET_ASIDE_FOLDER).is_dir());
     // An agent may not do it.
     assert!(crate::call_for_agent(&keevoro, Op::BackupPutRight, None, json!({})).is_err());
+}
+
+/// A clock a test moves by hand.
+#[derive(Clone)]
+struct HandClock(Arc<Mutex<jiff::Timestamp>>);
+
+impl crate::schedule::Clock for HandClock {
+    fn now(&self) -> jiff::Timestamp {
+        *lock(&self.0)
+    }
+    fn zone(&self) -> jiff::tz::TimeZone {
+        jiff::tz::TimeZone::UTC
+    }
+}
+
+#[test]
+fn a_backup_by_itself_looks_again_quickly_and_reads_every_file_again_once_a_month() {
+    let _turn = one_at_a_time();
+    let dir = tempfile::tempdir().unwrap();
+    let clock = HandClock(Arc::new(Mutex::new(
+        jiff::Timestamp::from_second(1_780_000_000).unwrap(),
+    )));
+    let keevoro = keevoro(dir.path())
+        .with_signals(plugged_in_and_quiet())
+        .with_clock(clock.clone());
+    let (named, card, _usb) = card_going_to_usb(dir.path(), &keevoro);
+    Catalog::open_in_library(&named.home)
+        .unwrap()
+        .set_arrange(keevoro_core::Arrange::ByDate)
+        .unwrap();
+    let photo = card.join("DCIM/100CANON/IMG_20120304_153012.jpg");
+    let hash_now = || {
+        Catalog::open_in_library(&named.home)
+            .unwrap()
+            .load_reports_as_found()
+            .unwrap()
+            .into_iter()
+            .flat_map(|r| r.items)
+            .find(|i| i.path.ends_with("IMG_20120304_153012.jpg"))
+            .unwrap()
+            .blake3
+    };
+    // Other bytes, the same length and the same modified time: only a
+    // look that opens the file can tell.
+    let change_inside_only = || {
+        let when = std::fs::metadata(&photo).unwrap().modified().unwrap();
+        let mut bytes = std::fs::read(&photo).unwrap();
+        let middle = bytes.len() / 2;
+        bytes[middle] = bytes[middle].wrapping_add(1);
+        std::fs::write(&photo, bytes).unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(&photo)
+            .unwrap()
+            .set_modified(when)
+            .unwrap();
+    };
+
+    // Never read in full by a backup by itself: every file is read.
+    change_inside_only();
+    let before = hash_now();
+    by_itself(&keevoro, &named);
+    let first = hash_now();
+    assert_ne!(first, before, "read in full");
+
+    // A week later: the quick look takes it as it was found, unopened.
+    change_inside_only();
+    *lock(&clock.0) = jiff::Timestamp::from_second(1_780_000_000 + 7 * 86_400).unwrap();
+    by_itself(&keevoro, &named);
+    assert_eq!(hash_now(), first, "taken as found");
+    let log = keevoro.log().tail(400);
+    assert!(log.contains("quickly: 5 files were the same size"), "{log}");
+
+    // A month after every file was read: every file is read again.
+    *lock(&clock.0) = jiff::Timestamp::from_second(1_780_000_000 + 31 * 86_400).unwrap();
+    by_itself(&keevoro, &named);
+    assert_ne!(hash_now(), first, "read again in full");
+}
+
+#[test]
+fn back_up_now_anyway_starts_on_battery_and_outside_the_hours_chosen() {
+    let _turn = one_at_a_time();
+    let dir = tempfile::tempdir().unwrap();
+    let keevoro = keevoro(dir.path()).with_signals(on_battery());
+    let (named, _card, usb) = card_going_to_usb(dir.path(), &keevoro);
+    Catalog::open_in_library(&named.home)
+        .unwrap()
+        .set_arrange(keevoro_core::Arrange::ByDate)
+        .unwrap();
+    // As it comes, it waits on battery.
+    let waited = by_itself(&keevoro, &named);
+    assert_eq!(
+        waited.not_now.as_deref(),
+        Some("Waiting while this computer is on battery")
+    );
+    // Allowed on battery, it runs; asked anyway, it runs whatever.
+    keevoro
+        .background_settings(&crate::manners::MannersRequest {
+            wait_on_battery: Some(false),
+            ..Default::default()
+        })
+        .unwrap();
+    let ran = by_itself(&keevoro, &named);
+    assert_eq!(ran.not_now, None, "{ran:?}");
+    keevoro
+        .background_settings(&crate::manners::MannersRequest {
+            wait_on_battery: Some(true),
+            ..Default::default()
+        })
+        .unwrap();
+    std::fs::write(
+        walk_files(&dir.path().join("Card"))[0].with_file_name("IMG_20240601_100000.jpg"),
+        large_photo(30),
+    )
+    .unwrap();
+    let job = keevoro
+        .run_by_itself_anyway(&named, keevoro_core::unattended::Occasion::RunNow)
+        .unwrap();
+    let Some(Said::Send(last)) = keevoro.wait(job.id) else {
+        panic!("a backup ends with how it went")
+    };
+    keevoro.wait_for_jobs();
+    assert_eq!((last.not_now, last.outcome), (None, Some(Outcome::Worked)));
+    assert!(usb.join("originals").is_dir());
+}
+
+/// A backup the person starts, and what it said at the end.
+fn pressed(keevoro: &Keevoro, named: &Named, listener: Option<Listener>) -> SendEvent {
+    let job = keevoro.run_backup(named, listener).unwrap();
+    let Some(Said::Send(last)) = keevoro.wait(job.id) else {
+        panic!("a backup ends with what it said")
+    };
+    keevoro.wait_for_jobs();
+    last
+}
+
+fn found_lines(last: &SendEvent) -> Vec<&String> {
+    last.summary.iter().filter(|l| l.starts_with("Found ")).collect()
+}
+
+#[test]
+fn backing_up_looks_through_the_sources_first_and_backs_up_what_is_new_even_on_battery() {
+    let _turn = one_at_a_time();
+    let dir = tempfile::tempdir().unwrap();
+    // On battery, with Keevoro set to wait then: a backup the person
+    // starts never waits.
+    let keevoro = keevoro(dir.path()).with_signals(on_battery());
+    let (named, card, usb) = card_going_to_usb(dir.path(), &keevoro);
+    let originals = || walk_files(&usb.join("originals")).len();
+
+    // Nothing new: nothing extra is said.
+    let last = pressed(&keevoro, &named, None);
+    assert_eq!(last.outcome, Some(Outcome::Worked), "{last:?}");
+    assert!(found_lines(&last).is_empty(), "{last:?}");
+    assert_eq!(originals(), 3);
+
+    // A photo copied onto the source since: found, said and backed up.
+    std::fs::write(card.join("DCIM/IMG_0048.jpg"), crate::backup::tests::real_jpeg(42)).unwrap();
+    let heard = Heard::default();
+    let last = pressed(&keevoro, &named, heard.listener());
+    assert_eq!(last.outcome, Some(Outcome::Worked), "{last:?}");
+    assert_eq!(found_lines(&last), ["Found 1 new photo in Card."], "{last:?}");
+    assert!(
+        last.summary.iter().any(|l| l.starts_with("Safely backed up 1 file")),
+        "{last:?}"
+    );
+    assert_eq!(originals(), 4, "the new photo is at the destination");
+    assert_eq!(there(&named), 4);
+    let lines = heard.lines();
+    let looking = lines
+        .iter()
+        .position(|l| l == "Looking for anything new in Card\u{2026}")
+        .unwrap_or_else(|| panic!("it says it is looking: {lines:?}"));
+    let sending = lines
+        .iter()
+        .position(|l| l.contains(" safely backed up\t"))
+        .unwrap_or_else(|| panic!("{lines:?}"));
+    assert!(looking < sending, "it looks first, then backs up: {lines:?}");
+
+    // Nothing new again: nothing is said, and nothing is sent twice.
+    let last = pressed(&keevoro, &named, None);
+    assert!(found_lines(&last).is_empty(), "{last:?}");
+    assert!(
+        !last.summary.iter().any(|l| l.starts_with("Safely backed up")),
+        "{last:?}"
+    );
+    assert_eq!(originals(), 4);
+}
+
+#[test]
+fn backing_up_passes_over_a_source_that_is_not_there_says_so_and_backs_up_the_rest() {
+    let _turn = one_at_a_time();
+    let dir = tempfile::tempdir().unwrap();
+    let keevoro = keevoro(dir.path());
+    let (named, card, usb) = card_going_to_usb(dir.path(), &keevoro);
+    let holiday = dir.path().join("Holiday videos");
+    std::fs::create_dir_all(&holiday).unwrap();
+    std::fs::write(holiday.join("IMG_0049.jpg"), crate::backup::tests::real_jpeg(60)).unwrap();
+    let looked = keevoro.look(&named, &holiday, None).unwrap();
+    keevoro.wait(looked.id);
+    keevoro.wait_for_jobs();
+    let found_before = Backup::open(&named.home).unwrap().found().unwrap().photos;
+
+    // The second source in a drawer, and a new photo on the first.
+    let drawer = dir.path().join("In a drawer");
+    std::fs::rename(&holiday, &drawer).unwrap();
+    std::fs::write(card.join("DCIM/IMG_0048.jpg"), crate::backup::tests::real_jpeg(42)).unwrap();
+    let last = pressed(&keevoro, &named, None);
+    assert!(last.problem.is_none(), "it never fails the whole backup: {last:?}");
+    assert!(
+        last.summary.iter().any(|l| l.ends_with(
+            "Holiday videos can't be found, so it was not looked through. Is its drive plugged in? What was found in it before is kept."
+        )),
+        "{last:?}"
+    );
+    assert_eq!(found_lines(&last), ["Found 1 new photo in Card."], "{last:?}");
+    let sent: Vec<String> = walk_files(&usb.join("originals"))
+        .iter()
+        .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+        .collect();
+    assert!(sent.iter().any(|n| n == "IMG_0048.jpg"), "{sent:?}");
+    assert_eq!(sent.len(), 4, "the card's photos, new one too: {sent:?}");
+    assert_eq!(
+        Backup::open(&named.home).unwrap().found().unwrap().photos,
+        found_before + 1,
+        "nothing found on the source in a drawer is forgotten"
+    );
+    std::fs::rename(&drawer, &holiday).unwrap();
+}
+
+#[test]
+fn backing_up_keeps_what_the_person_chose_not_to_keep_unkept_after_looking_again() {
+    let _turn = one_at_a_time();
+    let dir = tempfile::tempdir().unwrap();
+    let keevoro = keevoro(dir.path());
+    let (named, card, usb) = card_going_to_usb(dir.path(), &keevoro);
+    let catalog = Catalog::open_in_library(&named.home).unwrap();
+    keevoro_engine::set_collection_kept(&catalog, "Holidays / Cornwall", false).unwrap();
+
+    std::fs::write(card.join("DCIM/IMG_0048.jpg"), crate::backup::tests::real_jpeg(42)).unwrap();
+    let last = pressed(&keevoro, &named, None);
+    assert_eq!(found_lines(&last), ["Found 1 new photo in Card."], "{last:?}");
+    let mut sent: Vec<String> = walk_files(&usb.join("originals"))
+        .iter()
+        .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+        .collect();
+    sent.sort();
+    assert_eq!(
+        sent,
+        ["IMG_0048.jpg", "IMG_20120304_153012.jpg"],
+        "the collection not kept stays not kept; the new photo is kept"
+    );
+}
+
+#[test]
+fn stopping_a_backup_while_it_looks_leaves_everything_as_it_was() {
+    let _turn = one_at_a_time();
+    let dir = tempfile::tempdir().unwrap();
+    let keevoro = keevoro(dir.path());
+    let (named, card, usb) = card_going_to_usb(dir.path(), &keevoro);
+    let before = Backup::open(&named.home).unwrap().sources().unwrap()[0].items;
+    std::fs::write(card.join("DCIM/IMG_0048.jpg"), crate::backup::tests::real_jpeg(42)).unwrap();
+
+    // Stopped the moment the look says how far it has got.
+    let (jobs, log) = (keevoro.jobs.clone(), keevoro.log_shared());
+    let stopper: Listener = Arc::new(move |event: &Event| {
+        if matches!(&event.said, Said::Scan(e) if !e.finished) {
+            jobs.stop(Which::Job(event.job), &log);
+        }
+    });
+    let last = pressed(&keevoro, &named, Some(stopper));
+    assert_eq!(last.outcome, Some(Outcome::Stopped), "{last:?}");
+    assert!(found_lines(&last).is_empty(), "{last:?}");
+    assert!(!usb.join("originals").exists(), "nothing was sent");
+    assert_eq!(
+        Backup::open(&named.home).unwrap().sources().unwrap()[0].items,
+        before,
+        "what was found is as it was"
+    );
 }

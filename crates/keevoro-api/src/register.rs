@@ -103,6 +103,12 @@ register! {
     BackupsStart = "backups.start",
         "Starts a new, empty backup with a name",
         changes: Always, job: false, command_line: true, agents: Agents::Yes, implemented: true;
+    BackupsFindAt = "backups.find_at",
+        "Looks for a Keevoro backup in a folder or in cloud storage, and says what it holds. Changes nothing",
+        changes: Never, job: false, command_line: true, agents: Agents::Yes, implemented: true;
+    BackupsOpenFrom = "backups.open_from",
+        "Opens a backup that is already somewhere, from Keevoro's notes there, as a backup on this computer",
+        changes: Always, job: false, command_line: true, agents: Agents::Yes, implemented: true;
     BackupsRename = "backups.rename",
         "Gives a backup a new name",
         changes: Always, job: false, command_line: true, agents: Agents::Yes, implemented: true;
@@ -150,12 +156,18 @@ register! {
     SourcesLookAgain = "sources.look_again",
         "Looks through one source, or all of them, for what is new",
         changes: Always, job: true, command_line: true, agents: Agents::Yes, implemented: true;
+    SourcesConnectAgain = "sources.connect_again",
+        "Says where a source of a backup opened from its notes is on this computer",
+        changes: Always, job: false, command_line: true, agents: Agents::No, implemented: true;
     SourcesForget = "sources.forget",
         "Takes a source off the backup. Nothing on it is touched",
         changes: Always, job: false, command_line: true, agents: Agents::Yes, implemented: true;
     SourcesWants = "sources.wants",
-        "What one source is for: its backup's choice of photos, videos and other files, or its own",
+        "What one source is for: its backup's choice of photos, videos, music and other files, or its own",
         changes: OnlyWhenAsked, job: false, command_line: true, agents: Agents::Yes, implemented: true;
+    SourcesOnArrival = "sources.on_arrival",
+        "Whether a source is backed up by itself whenever it is plugged in, and changing it",
+        changes: OnlyWhenAsked, job: false, command_line: true, agents: Agents::No, implemented: true;
     SourcesArrange = "sources.arrange",
         "How one source's files are arranged: as its backup does, by date, or keeping its folders",
         changes: OnlyWhenAsked, job: false, command_line: true, agents: Agents::Yes, implemented: true;
@@ -239,6 +251,9 @@ register! {
         changes: Never, job: false, command_line: true, agents: Agents::Yes, implemented: true;
 
     // Backing up by itself
+    BackgroundSettings = "background.settings",
+        "How a backup by itself waits: on battery, on a metered connection, and the hours it may start in",
+        changes: OnlyWhenAsked, job: false, command_line: true, agents: Agents::No, implemented: true;
     ScheduleShow = "schedule.show",
         "When a backup runs by itself, when it runs next, and its last few runs",
         changes: Never, job: false, command_line: true, agents: Agents::Yes, implemented: true;
@@ -251,14 +266,20 @@ register! {
     ScheduleRun = "schedule.run",
         "Backs up by itself: looks through sources again, holds back what needs your say, sends what is new",
         changes: Always, job: true, command_line: true, agents: Agents::No, implemented: true;
+    ScheduleAway = "schedule.away",
+        "What every backup did by itself since a time, what it caught up, and what waits for your say",
+        changes: Never, job: false, command_line: true, agents: Agents::Yes, implemented: true;
     BackupWants = "backup.wants",
-        "What a backup is for: photos, videos, other files, or some of them, and changing it",
+        "What a backup is for: photos, videos, music, other files, or some of them, and changing it",
         changes: OnlyWhenAsked, job: false, command_line: true, agents: Agents::Yes, implemented: true;
     BackupArrange = "backup.arrange",
         "How a backup arranges what it sends: by date, or keeping the folders as they are, and changing it",
         changes: OnlyWhenAsked, job: false, command_line: true, agents: Agents::Yes, implemented: true;
     BackupPreviews = "backup.previews",
         "Whether previews are made, and switching that on or off",
+        changes: OnlyWhenAsked, job: false, command_line: true, agents: Agents::Yes, implemented: true;
+    BackupTinyImages = "backup.tiny_images",
+        "Whether tiny pictures, under 300 px, are left out as probably not photos, and changing it",
         changes: OnlyWhenAsked, job: false, command_line: true, agents: Agents::Yes, implemented: true;
 
     // Jobs
@@ -306,7 +327,7 @@ register! {
         "Makes a report of a problem or an idea, exactly as it would be sent. Changes nothing",
         changes: Never, job: false, command_line: true, agents: Agents::No, implemented: true;
     ReportsSend = "reports.send",
-        "Sends a report of a problem or an idea to Keevoro's maker, exactly as it was made",
+        "Sends a report of a problem or an idea to Keevoro's maker as it was made, and any picture after it",
         changes: Always, job: false, command_line: true, agents: Agents::No, implemented: true;
     ReportsList = "reports.list",
         "The reports sent from this computer, with what was last heard of each",
@@ -314,23 +335,69 @@ register! {
     ReportsRefresh = "reports.refresh",
         "Asks how each report sent from this computer is getting on",
         changes: Always, job: false, command_line: true, agents: Agents::No, implemented: true;
+    ReportsNote = "reports.note",
+        "Keeps a report the app's window sent itself, when Keevoro could not, as one sent from here",
+        changes: Always, job: false, command_line: false, agents: Agents::No, implemented: true;
+    ReportsAsking = "reports.asking",
+        "Where reports go, and what lets the app's window ask after the newest itself",
+        changes: Never, job: false, command_line: false, agents: Agents::No, implemented: true;
+    ReportsHeard = "reports.heard",
+        "Notes how each report is getting on, as the app's window heard when Keevoro could not ask",
+        changes: Always, job: false, command_line: false, agents: Agents::No, implemented: true;
+    ReportsCode = "reports.code",
+        "Whether a reporting code is kept in the keychain, and keeping or forgetting one, never reading it",
+        changes: OnlyWhenAsked, job: false, command_line: true, agents: Agents::Yes, implemented: true;
+
+    // Where to buy cloud storage
+    StorageCompare = "storage.compare",
+        "Fetches what cloud storage costs for a size, cheapest first, from Stratus. Changes nothing",
+        changes: Never, job: false, command_line: false, agents: Agents::No, implemented: true;
 
     // The kinds of file looked for
     FileKindsList = "file_kinds.list",
-        "The kinds of file Keevoro looks for, by ending: photo, video or other, built in or added, on or off",
+        "The kinds of file Keevoro looks for by ending: photo, video, music or other, usual or less common",
         changes: Never, job: false, command_line: true, agents: Agents::Yes, implemented: true;
     FileKindsAdd = "file_kinds.add",
-        "Adds an ending for Keevoro to look for, as a photo, a video or an other file",
+        "Adds an ending for Keevoro to look for, as a photo, a video, music or an other file",
         changes: Always, job: false, command_line: true, agents: Agents::No, implemented: true;
     FileKindsChange = "file_kinds.change",
-        "Switches a kind of file on or off, makes it a photo, video or other file, or renames yours",
+        "Switches a kind of file on or off, makes it a photo, video, music or other file, or renames yours",
         changes: Always, job: false, command_line: true, agents: Agents::No, implemented: true;
     FileKindsRemove = "file_kinds.remove",
         "Takes an ending you added off the list. Nothing already found is taken away",
         changes: Always, job: false, command_line: true, agents: Agents::No, implemented: true;
     FileKindsReset = "file_kinds.reset",
-        "Puts back the kinds of file Keevoro comes with, all on. Your own stay",
+        "Puts back the kinds of file Keevoro comes with, as they came. Your own stay",
         changes: Always, job: false, command_line: true, agents: Agents::No, implemented: true;
+
+    // Plugins, and a backup's gallery
+    PluginsList = "plugins.list",
+        "The plugins Keevoro has, what each may reach and the keys it asks for, never a key itself",
+        changes: Never, job: false, command_line: true, agents: Agents::Yes, implemented: true;
+    GalleryTemplates = "gallery.templates",
+        "The looks a gallery can have, each with its settings and a preview picture",
+        changes: Never, job: false, command_line: true, agents: Agents::No, implemented: true;
+    GalleryLook = "gallery.look",
+        "What a gallery of a backup could show, what isn't ready and why, and the gallery it has",
+        changes: Never, job: false, command_line: true, agents: Agents::Yes, implemented: true;
+    GalleryPictures = "gallery.pictures",
+        "One collection's photos and videos in a backup's bucket, by id and name, to choose single ones",
+        changes: Never, job: false, command_line: true, agents: Agents::Yes, implemented: true;
+    GallerySaveKey = "gallery.save_key",
+        "Keeps or forgets the Cloudflare API token galleries are published with, never reading it",
+        changes: Always, job: false, command_line: true, agents: Agents::No, implemented: true;
+    GalleryPublish = "gallery.publish",
+        "Publishes a backup's gallery, or updates it, so anyone with its link can see what was chosen",
+        changes: Always, job: true, command_line: true, agents: Agents::Yes, implemented: true;
+    GalleryStatus = "gallery.status",
+        "Asks Cloudflare whether a backup's gallery is still up. Changes nothing",
+        changes: Never, job: false, command_line: true, agents: Agents::Yes, implemented: true;
+    GalleryTakeDown = "gallery.take_down",
+        "Takes a backup's gallery down, keeping its choices. The backup is never touched",
+        changes: Always, job: false, command_line: true, agents: Agents::Yes, implemented: true;
+    GalleryLive = "gallery.live",
+        "Every gallery Keevoro last left up, from what it keeps here. Asks Cloudflare nothing",
+        changes: Never, job: false, command_line: true, agents: Agents::No, implemented: true;
 }
 
 impl Op {
@@ -369,6 +436,8 @@ impl Op {
             self,
             Op::BackupsList
                 | Op::BackupsStart
+                | Op::BackupsFindAt
+                | Op::BackupsOpenFrom
                 | Op::BackupsRename
                 | Op::BackupsForget
                 | Op::BackupsRemoved
@@ -380,6 +449,8 @@ impl Op {
                 | Op::JobsCarryOn
                 | Op::KeevoroAbout
                 | Op::KeevoroActivity
+                | Op::ScheduleAway
+                | Op::BackgroundSettings
                 | Op::KeevoroLog
                 | Op::KeevoroSettings
                 | Op::KeevoroUpdate
@@ -389,12 +460,21 @@ impl Op {
                 | Op::ReportsSend
                 | Op::ReportsList
                 | Op::ReportsRefresh
+                | Op::ReportsNote
+                | Op::ReportsAsking
+                | Op::ReportsHeard
+                | Op::ReportsCode
+                | Op::StorageCompare
                 | Op::DestinationsTidy
                 | Op::FileKindsList
                 | Op::FileKindsAdd
                 | Op::FileKindsChange
                 | Op::FileKindsRemove
                 | Op::FileKindsReset
+                | Op::PluginsList
+                | Op::GalleryTemplates
+                | Op::GallerySaveKey
+                | Op::GalleryLive
         )
     }
 
@@ -419,14 +499,22 @@ impl Op {
             Changes::Always => true,
             Changes::OnlyWhenAsked => match self {
                 Op::BackupPreviews => given("wanted"),
+                Op::BackupTinyImages => given("leftOut"),
                 Op::BackupWants | Op::SourcesWants => given("wants"),
                 Op::BackupArrange | Op::SourcesArrange => given("arrange"),
+                Op::SourcesOnArrival => given("on"),
+                Op::BackgroundSettings => {
+                    given("waitOnBattery") || given("waitOnMetered") || given("between") || given("anyHour")
+                }
                 Op::KeevoroSettings => given("ownCodecs"),
                 // Asked only what it would clear, it clears nothing.
                 Op::DestinationsTidy | Op::BackupsForget => {
                     request.get("dryRun").and_then(serde_json::Value::as_bool) != Some(true)
                 }
                 Op::AgentsAccess => given("lookIn") || given("backUpTo") || given("mayChange"),
+                Op::ReportsCode => {
+                    given("code") || request.get("forget").and_then(serde_json::Value::as_bool) == Some(true)
+                }
                 // Through the API, only the check: installing is the app's.
                 Op::KeevoroUpdate => false,
                 // Anything else that may change is taken to change.
@@ -448,7 +536,7 @@ impl Op {
         use crate::picture::PictureRequest;
         use crate::{
             CollectionRequest, HistoryRequest, IncludeTypeRequest, JobRequest, KeepCollectionRequest, KeepPhotoRequest,
-            LookAgainRequest, Nothing, PlaceRequest, PreviewsRequest, SourceRequest, StatusRequest,
+            LookAgainRequest, Nothing, PlaceRequest, PreviewsRequest, SourceRequest, StatusRequest, TinyImagesRequest,
         };
         match self {
             Op::BackupsStart => schema::<StartBackupRequest>(),
@@ -466,15 +554,21 @@ impl Op {
             Op::CollectionsKeep => schema::<KeepCollectionRequest>(),
             Op::PhotosKeep => schema::<KeepPhotoRequest>(),
             Op::PhotosPicture => schema::<PictureRequest>(),
-            Op::DestinationsAdd => schema::<Add>(),
+            Op::DestinationsAdd | Op::BackupsFindAt | Op::BackupsOpenFrom => schema::<Add>(),
+            Op::SourcesConnectAgain => schema::<crate::opening::ConnectAgainRequest>(),
             Op::SourcesAddBucket => schema::<crate::bucket_sources::AddBucketRequest>(),
             Op::DestinationsRemove => schema::<Remove>(),
             Op::BackupPreviews => schema::<PreviewsRequest>(),
+            Op::BackupTinyImages => schema::<TinyImagesRequest>(),
             Op::JobsStatus => schema::<StatusRequest>(),
             Op::JobsFollow | Op::JobsStop | Op::JobsPause | Op::JobsCarryOn => schema::<JobRequest>(),
             Op::KeevoroLog => schema::<LogRequest>(),
             Op::ReportsPrepare => schema::<crate::reports::PrepareReportRequest>(),
             Op::ReportsSend => schema::<crate::reports::SendReportRequest>(),
+            Op::ReportsNote => schema::<crate::reports::NoteReportRequest>(),
+            Op::ReportsHeard => schema::<crate::reports::HeardRequest>(),
+            Op::ReportsCode => schema::<crate::reports::ReportingCodeRequest>(),
+            Op::StorageCompare => schema::<crate::compare::CompareRequest>(),
             Op::KeevoroSettings => schema::<SettingsRequest>(),
             Op::AgentsAccess => schema::<Agents>(),
             Op::BackupHistory => schema::<HistoryRequest>(),
@@ -482,14 +576,21 @@ impl Op {
             Op::ScheduleRun => schema::<crate::RunByItselfRequest>(),
             Op::ScheduleSet => schema::<crate::schedule::SetScheduleRequest>(),
             Op::ScheduleSkipNext => schema::<crate::schedule::SkipNextRequest>(),
+            Op::ScheduleAway => schema::<crate::schedule::AwayRequest>(),
             Op::BackupWants => schema::<crate::wants::BackupWantsRequest>(),
             Op::BackupArrange => schema::<crate::arrange::BackupArrangeRequest>(),
             Op::SourcesArrange => schema::<crate::arrange::SourceArrangeRequest>(),
+            Op::SourcesOnArrival => schema::<crate::arrival::OnArrivalRequest>(),
+            Op::BackgroundSettings => schema::<crate::manners::MannersRequest>(),
             Op::SourcesWants => schema::<crate::wants::SourceWantsRequest>(),
             Op::DestinationsTidy => schema::<crate::keevoro::TidyRequest>(),
             Op::FileKindsAdd => schema::<AddFileKindRequest>(),
             Op::FileKindsChange => schema::<ChangeFileKindRequest>(),
             Op::FileKindsRemove => schema::<FileKindRequest>(),
+            Op::GallerySaveKey => schema::<crate::galleries::SaveGalleryKeyRequest>(),
+            Op::KeevoroReset => schema::<crate::reset::ResetRequest>(),
+            Op::GalleryPublish => schema::<crate::galleries::PublishGalleryRequest>(),
+            Op::GalleryPictures => schema::<crate::galleries::GalleryPicturesRequest>(),
             Op::BackupsList
             | Op::BackupsRemoved
             | Op::PlacesList
@@ -510,11 +611,17 @@ impl Op {
             | Op::KeevoroAbout
             | Op::KeevoroActivity
             | Op::KeevoroUpdate
-            | Op::KeevoroReset
             | Op::FileKindsList
             | Op::FileKindsReset
             | Op::ReportsList
             | Op::ReportsRefresh
+            | Op::ReportsAsking
+            | Op::PluginsList
+            | Op::GalleryTemplates
+            | Op::GalleryLook
+            | Op::GalleryStatus
+            | Op::GalleryTakeDown
+            | Op::GalleryLive
             | Op::PlacesForgetMaps => schema::<Nothing>(),
         }
     }
@@ -531,8 +638,27 @@ impl Op {
             ),
             Op::BackupsStart => (
                 "start_backup",
-                "Starts a new, empty backup with the name given, and gives back its name and id. It has no sources \
-                 or destinations yet: add them with look_through and add_destination.",
+                "Starts a new, empty backup with the name given, and gives back its name and id. Give wants (one or \
+                 more of photos, videos and music) to say what it is for; left out, photos and videos. A backup for \
+                 music alone keeps its folders as they are. It has no sources or destinations yet: add them with \
+                 look_through and add_destination.",
+            ),
+            Op::BackupsFindAt => (
+                "find_backup_at",
+                "Looks for a Keevoro backup in a folder (kind \"folder\", place the folder) or in cloud storage \
+                 (kind \"r2\", \"s3\", \"gcs\" or \"endpoint\", with bucket and keys), from the notes Keevoro \
+                 keeps beside every backup, and says what it holds: its name, how many files and how big, when it \
+                 was last backed up and proved, which Keevoro wrote its notes, its sources as they were on the \
+                 computer that made it, and whether it is already on this computer. Changes nothing. A folder must \
+                 be one the person has allowed (see my_access).",
+            ),
+            Op::BackupsOpenFrom => (
+                "open_backup_from",
+                "Opens a backup find_backup_at found, as a backup on this computer, from Keevoro's notes there, with \
+                 that place as its destination: it then knows every file there and sends none of them again. Its \
+                 sources must be connected again by the person, who knows where the photos are on this computer. \
+                 One already on this computer is opened instead of a second. Takes the same place as \
+                 find_backup_at. A folder must be one the person has allowed to back up to (see my_access).",
             ),
             Op::BackupsRename => (
                 "rename_backup",
@@ -563,9 +689,10 @@ impl Op {
                 "files_in_folder",
                 "Lists the photos and videos directly in one folder, a page at a time (from and count, at most \
                  500), by name or by the file's date (sort: name, newest or oldest; the date is when the file last \
-                 changed, not when it was taken), all or only photos, videos or others (only): each one's path, \
-                 size, whether it is a video (or an other file) and how many seconds it lasts, and whether it is only \
-                 in online storage. Other files the person put on the kinds list are listed too. \
+                 changed, not when it was taken), all or only photos, videos, music or others (only): each one's \
+                 path, size, whether it is a video (or music, or an other file) and how many seconds it lasts, and \
+                 whether it is only in online storage. Music is listed only for a backup that is for music; other \
+                 files the person put on the kinds list are listed too. \
                  Give a path to show_picture as file to see one. Reads the folder's listing only; changes nothing \
                  and adds nothing to a backup. Only works in folders the person has allowed (see my_access).",
             ),
@@ -593,8 +720,8 @@ impl Op {
             ),
             Op::SourcesLookAgain => (
                 "look_again",
-                "Looks through a backup's sources again, or just one, to find photos added since last time. Only \
-                 reads the sources. It starts a job and gives back its id at once; follow it with job_status.",
+                "Looks through a backup's sources again, or just one, to find what was added since last time, and \
+                 music once a backup is for it. Only reads the sources. It starts a job and gives back its id at once; follow it with job_status.",
             ),
             Op::SourcesAddBucket => (
                 "add_bucket_source",
@@ -614,9 +741,11 @@ impl Op {
             Op::SourcesWants => (
                 "source_wants",
                 "Says what one source, by the id list_sources gives, is for: its backup's choice, or its own of \
-                 photos, videos and other files. Give wants (backup, or a list of one or more of photos, videos and \
-                 others) to change it. It counts at once on what was found, with no new search. Leaving a kind out \
-                 only means they are not offered or backed up from now on; nothing already backed up is touched.",
+                 photos, videos, music and other files. Give wants (backup, or a list of one or more of photos, \
+                 videos, music and others) to change it. It counts at once on what was found, with no new search, \
+                 except that music asked for where none was looked for before needs the sources looked through \
+                 again (looksAgain): use look_again. Leaving a kind out only means they are not offered or \
+                 backed up from now on; nothing already backed up is touched.",
             ),
             Op::SourcesArrange => (
                 "source_arrange",
@@ -646,15 +775,16 @@ impl Op {
             ),
             Op::FoundSummary => (
                 "summarise_backup",
-                "Says what a backup holds: how many photos and videos (and other files, when the person asked for \
-                 any), their size, the duplicates left out and the room that saves, and how many pictures were set \
+                "Says what a backup holds: how many photos and videos (and tracks of music and other files, when the \
+                 person asked for any), their size, the duplicates left out and the room that saves, and how many pictures were set \
                  aside as probably not photos. Changes nothing.",
             ),
             Op::CollectionsList => (
                 "list_collections",
                 "Lists a backup's collections (the folders and moments its photos fall into), newest first, with \
-                 each one's key, how many files it holds, and whether it is being kept. Other files the person asked \
-                 Keevoro to carry along come last, one per folder they came from (byFolder), each kept or left out \
+                 each one's key, how many files it holds, and whether it is being kept. Music (an album is its \
+                 folder) and other files the person asked Keevoro to carry along come last, one per folder they \
+                 came from (byFolder), each kept or left out \
                  as a whole with keep_collection. Changes nothing.",
             ),
             Op::CollectionsPhotos => (
@@ -674,8 +804,9 @@ impl Op {
             ),
             Op::SetAsideList => (
                 "list_set_aside",
-                "Lists pictures Keevoro set aside as probably not photos (screenshots, icons, tiny images), each with \
-                 the reason. Any of them can be kept after all with keep_photo. Changes nothing.",
+                "Lists pictures Keevoro set aside as probably not photos (icons, browser and game leftovers, and \
+                 tiny images when the backup leaves them out, see tiny_images), each with the reason. Any of them \
+                 can be kept after all with keep_photo. Changes nothing.",
             ),
             Op::DuplicatesList => (
                 "list_duplicates",
@@ -720,11 +851,13 @@ impl Op {
             ),
             Op::BackupRun => (
                 "run_backup",
-                "Backs up everything being kept to every destination, originals first, and proves each copy exact. \
-                 It can take hours, so it starts a job and gives back its id at once; follow it with job_status, and \
-                 read last_summary when it ends. Never changes or deletes anything on a source, and never replaces \
-                 or removes anything already backed up. Safe to stop and run again. Every folder it backs up to must \
-                 be one the person has allowed (see my_access).",
+                "Looks through the backup's sources for anything new or changed (passing over, and saying, any \
+                 that are not there), then backs up everything being kept to every destination, originals first, \
+                 and proves each copy exact. It can take hours, so it starts a job and gives back its id at once; \
+                 follow it with job_status, and read last_summary when it ends. Never changes or deletes anything \
+                 on a source, and never replaces or removes anything already backed up. Safe to stop and run \
+                 again. Every source it looks through and every folder it backs up to must be one the person has \
+                 allowed (see my_access).",
             ),
             Op::BackupCheck => (
                 "check_arrived",
@@ -746,10 +879,12 @@ impl Op {
             ),
             Op::BackupWants => (
                 "backup_wants",
-                "Says what a backup is for: photos, videos, and other files once the person has put a kind of them \
-                 on the list (offersOthers). Give wants (a list of one or more of photos, videos and others) to \
-                 change it. It counts at once on what was found, with no new search, and a \
-                 source can have its own choice (see source_wants). Nothing already backed up is touched.",
+                "Says what a backup is for: photos, videos, music, and other files once the person has put a kind \
+                 of them on the list (offersOthers). Give wants (a list of one or more of photos, videos, music and \
+                 others) to change it. It counts at once on what was found, with no new search, and a source can \
+                 have its own choice (see source_wants). Music is looked for only in a backup that is for it: \
+                 asked for where none was looked for before, the answer says looksAgain, and the sources are to be \
+                 looked through again (look_again) to find it. Nothing already backed up is touched.",
             ),
             Op::BackupArrange => (
                 "backup_arrange",
@@ -762,6 +897,14 @@ impl Op {
                 "set_previews",
                 "Says whether a backup also makes previews for a gallery, or sends the originals alone. Give wanted \
                  to change it; leave it out to only ask.",
+            ),
+            Op::BackupTinyImages => (
+                "tiny_images",
+                "Says whether a backup leaves out tiny pictures, under 300 pixels on their longest side, as \
+                 probably not photos (leftOut). They are not left out unless the person asks; they are then set \
+                 aside, listed by list_set_aside, and not backed up. Give leftOut to change it; leave it out to \
+                 only ask. A picture the person kept or left out themselves stays as they chose either way, and \
+                 nothing already backed up is touched. Icons, caches and game artwork are set aside as before.",
             ),
             Op::JobsStatus => (
                 "job_status",
@@ -812,14 +955,67 @@ impl Op {
                 "Says which folders you may look through and back up to, and whether you may make changes. If \
                  something is refused, this explains why; only the person can change it.",
             ),
+            Op::ReportsCode => (
+                "reporting_code",
+                "Says whether a reporting code is kept in this computer's keychain (hasCode). If Keevoro's maker gave \
+                 the person one, their reports are recognised as theirs. Give code to keep one the person gives you, \
+                 or forget as true to forget it; either is a change. The code is never given back, to you or anyone. \
+                 You cannot send a report; the person can.",
+            ),
             Op::FileKindsList => (
                 "list_file_kinds",
                 "Lists the kinds of file Keevoro looks for on every source, by ending (such as jpg or mov): whether \
-                 each is a photo, a video or an other file carried along, whether it came with Keevoro or the person \
+                 each is a photo, a video, music or an other file carried along, whether it came with Keevoro or the person \
                  added it, and whether it is \
                  switched on. A search only finds files of kinds switched on, and a survey only counts them. You \
                  cannot change the list; the person can, in Settings, Advanced, Kinds of file, or with the keevoro \
                  command. Changes nothing.",
+            ),
+            Op::PluginsList => (
+                "list_plugins",
+                "Lists the plugins Keevoro has: for now the two built in, the Plain look for a gallery and the \
+                 Cloudflare gallery that publishes one. Each with its name, what it is for, its version, whether it \
+                 runs in Keevoro's sandbox, the only internet addresses it may reach, and the keys it asks for, \
+                 with whether the person has given each. Never a key itself. Changes nothing.",
+            ),
+            Op::GalleryLook => (
+                "look_at_gallery",
+                "Says what a gallery of a backup could show: whether the backup goes to Cloudflare R2 (galleries \
+                 need it for now), whether the Cloudflare API token is saved, each collection in the bucket with \
+                 how many photos and videos can be shown and how many have no previews there yet \
+                 (look_at_gallery_pictures lists one collection's pictures by name), what a gallery \
+                 may cost, and the gallery the backup has, if any (its address, when it was published, what was \
+                 chosen, who can see it, whether originals can be downloaded). Changes nothing.",
+            ),
+            Op::GalleryPictures => (
+                "look_at_gallery_pictures",
+                "Lists the photos and videos of one collection a gallery could show, by the collection id \
+                 look_at_gallery gives: each with its id, its file name, whether it is a video, and whether its \
+                 preview has reached the bucket (one without can't be shown yet). Give publish_gallery some of \
+                 these ids as a collection's pictures to show only those. Changes nothing.",
+            ),
+            Op::GalleryPublish => (
+                "publish_gallery",
+                "Publishes a backup's gallery on the internet, or updates it: the pictures chosen become visible to \
+                 anyone who has the link, and with who password, to anyone with the link and the password. Only do \
+                 this when the person has asked for it in this conversation and agreed to what will be shown. Give \
+                 chosen (collections from look_at_gallery, each with all its pictures, or with pictures, the ids \
+                 look_at_gallery_pictures lists, to show only those); anything left \
+                 out is as it was last published, so {} publishes it again. Originals stay off unless the person \
+                 asks. Chosen pictures with no previews in the bucket are refused, saying how many, unless \
+                 leaveOutUnready is true. It runs for a while: job_status follows it, and its last word gives the \
+                 address. Needs changes allowed.",
+            ),
+            Op::GalleryStatus => (
+                "gallery_status",
+                "Asks Cloudflare whether a backup's gallery is still up, and gives its address if it is. Changes \
+                 nothing.",
+            ),
+            Op::GalleryTakeDown => (
+                "take_down_gallery",
+                "Takes a backup's gallery off the internet: its address stops showing anything. The backup and \
+                 everything in its bucket are never touched, and the choices are kept so it can be published again \
+                 with publish_gallery. Needs changes allowed.",
             ),
             Op::ScheduleShow => (
                 "backup_schedule",
@@ -828,12 +1024,22 @@ impl Op {
                  schedule, or start a run by itself: a run by itself happens long after this conversation, with \
                  nobody watching, so only the person sets one up. Changes nothing.",
             ),
+            Op::ScheduleAway => (
+                "while_you_were_away",
+                "Says what every backup did by itself since a time (since, in seconds since 1970, or the last days \
+                 days, a week unless given): each run, what it backed up or why it could not, runs that were \
+                 missed because the computer was off and caught up, and what waits for the person's say. Changes \
+                 nothing.",
+            ),
             Op::DuplicatesCheck
             | Op::BackupPutRight
             | Op::BackupPutRightPlan
             | Op::ScheduleRun
             | Op::ScheduleSet
             | Op::ScheduleSkipNext
+            | Op::SourcesOnArrival
+            | Op::SourcesConnectAgain
+            | Op::BackgroundSettings
             | Op::BackupsForget
             | Op::BackupsRemoved
             | Op::BackupsPutBack
@@ -850,6 +1056,13 @@ impl Op {
             | Op::ReportsSend
             | Op::ReportsList
             | Op::ReportsRefresh
+            | Op::ReportsNote
+            | Op::ReportsAsking
+            | Op::ReportsHeard
+            | Op::StorageCompare
+            | Op::GalleryTemplates
+            | Op::GallerySaveKey
+            | Op::GalleryLive
             | Op::PlacesForgetMaps => return None,
         };
         Some(Tool { name, tells })
@@ -902,7 +1115,7 @@ mod tests {
 
     #[test]
     fn the_register_has_every_operation_in_the_plan() {
-        assert_eq!(Op::ALL.len(), 72);
+        assert_eq!(Op::ALL.len(), 93);
         // Each entry is the one for its own operation.
         for op in Op::ALL {
             assert_eq!(op.entry().op, *op);
@@ -986,12 +1199,33 @@ mod tests {
             Op::ScheduleRun,
             Op::ScheduleSet,
             Op::ScheduleSkipNext,
+            // Backing up when a source is plugged in is the same promise,
+            // and so is when a backup by itself may start.
+            Op::SourcesOnArrival,
+            Op::BackgroundSettings,
+            // Where a backup's photos are on this computer is the person's
+            // to say: it is never assumed.
+            Op::SourcesConnectAgain,
             // A report goes to Keevoro's maker in the person's own words, so
             // only the person makes, sends or asks after one, never an agent.
             Op::ReportsPrepare,
             Op::ReportsSend,
             Op::ReportsList,
             Op::ReportsRefresh,
+            Op::ReportsNote,
+            Op::ReportsAsking,
+            Op::ReportsHeard,
+            // The comparison of cloud storage is for a person choosing where to buy.
+            Op::StorageCompare,
+            // The Cloudflare token is typed by the person into Keevoro's own
+            // form, like every other key an agent never handles, and the
+            // template sheet is a form for a person.
+            Op::GallerySaveKey,
+            Op::GalleryTemplates,
+            // Which galleries are up, across every backup, is what Reset
+            // asks before starting again, and resetting is the person's. An
+            // agent asks after one backup's gallery with look_at_gallery.
+            Op::GalleryLive,
         ]
         .into();
         assert_eq!(kept_from_agents, plan);
@@ -1019,8 +1253,18 @@ mod tests {
 
     #[test]
     fn the_command_line_offers_everything() {
+        // Except what only the app's window can do: reaching the reports
+        // service through the system's own network settings when Keevoro
+        // cannot. The command line has no window to send through. And the
+        // comparison of cloud storage, which is a sheet for a person choosing.
+        let window_only = [Op::ReportsNote, Op::ReportsAsking, Op::ReportsHeard, Op::StorageCompare];
         for entry in entries() {
-            assert!(entry.command_line, "{} is missing from the command line", entry.name);
+            assert_eq!(
+                entry.command_line,
+                !window_only.contains(&entry.op),
+                "{} is missing from the command line",
+                entry.name
+            );
         }
     }
 
@@ -1036,6 +1280,7 @@ mod tests {
             "backup.check",
             "backup.put_right",
             "duplicates.check",
+            "gallery.publish",
         ]
         .into();
         assert_eq!(jobs, plan);
@@ -1045,6 +1290,8 @@ mod tests {
     const PLANNED_TOOLS: &[&str] = &[
         "list_backups",
         "start_backup",
+        "find_backup_at",
+        "open_backup_from",
         "rename_backup",
         "list_places",
         "survey_place",
@@ -1079,9 +1326,11 @@ mod tests {
         "backup_history",
         "last_summary",
         "backup_schedule",
+        "while_you_were_away",
         "backup_wants",
         "backup_arrange",
         "set_previews",
+        "tiny_images",
         "job_status",
         "pause_jobs",
         "carry_on",
@@ -1091,7 +1340,14 @@ mod tests {
         "read_settings",
         "check_for_update",
         "my_access",
+        "reporting_code",
         "list_file_kinds",
+        "list_plugins",
+        "look_at_gallery",
+        "look_at_gallery_pictures",
+        "publish_gallery",
+        "gallery_status",
+        "take_down_gallery",
     ];
 
     #[test]
@@ -1201,6 +1457,8 @@ mod tests {
         assert!(!Op::BackupPreviews.changes_with(&json!({})));
         assert!(!Op::BackupPreviews.changes_with(&json!({ "wanted": null })));
         assert!(Op::BackupPreviews.changes_with(&json!({ "wanted": false })));
+        assert!(!Op::BackupTinyImages.changes_with(&json!({})));
+        assert!(Op::BackupTinyImages.changes_with(&json!({ "leftOut": true })));
         assert!(!Op::KeevoroSettings.changes_with(&Value::Null));
         assert!(Op::KeevoroSettings.changes_with(&json!({ "ownCodecs": true })));
         assert!(!Op::AgentsAccess.changes_with(&json!({})));

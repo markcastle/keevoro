@@ -55,11 +55,18 @@ pub fn tool_for(op: Op) -> Option<Tool> {
     let read_only = look_only || entry.changes == Changes::Never;
     let mut annotations = ToolAnnotations::new()
         .read_only(read_only)
-        // Only cloud storage, and GitHub for updates, are outside this
-        // computer.
+        // Only cloud storage, GitHub for updates and Cloudflare for a
+        // gallery are outside this computer.
         .open_world(matches!(
             op,
-            Op::DestinationsAdd | Op::SourcesAddBucket | Op::BackupRun | Op::BackupCheck | Op::KeevoroUpdate
+            Op::DestinationsAdd
+                | Op::SourcesAddBucket
+                | Op::BackupRun
+                | Op::BackupCheck
+                | Op::KeevoroUpdate
+                | Op::GalleryPublish
+                | Op::GalleryStatus
+                | Op::GalleryTakeDown
         ));
     if !read_only {
         annotations = annotations.destructive(op.loses_something());
@@ -138,10 +145,23 @@ mod tests {
             "install_update",
             "add_file_kind",
             "change_file_kind",
+            // A report is the person's own; an agent may only keep or
+            // forget a reporting code for them.
+            "send_report",
+            "prepare_report",
         ] {
             assert!(op_named(kept).is_none(), "{kept}");
         }
-        assert_eq!(tools.len(), 49);
+        assert_eq!(tools.len(), 60);
+        // Publishing makes pictures public, and says so to the agent.
+        let publish = tools.iter().find(|t| t.name == "publish_gallery").unwrap();
+        assert!(publish
+            .description
+            .as_deref()
+            .unwrap_or_default()
+            .contains("visible to anyone who has the link"));
+        let hints = publish.annotations.as_ref().unwrap();
+        assert_eq!((hints.read_only_hint, hints.open_world_hint), (Some(false), Some(true)));
         assert_eq!(title("run_backup"), "Run backup");
         assert_eq!(title("about_keevoro"), "About Keevoro");
     }

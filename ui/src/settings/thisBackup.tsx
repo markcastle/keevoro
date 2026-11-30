@@ -3,7 +3,7 @@
 // here is the open backup's own; another backup has its own.
 
 import { useEffect, useState } from 'react'
-import type { AppState, ArrangeView, Backend } from '../backend'
+import type { AppState, ArrangeView, Backend, WantsView } from '../backend'
 import { BackupArrange } from '../arrange'
 import { BackupWants } from '../wants'
 import { Group, OpenRow, Row, RowButton, RowSwitch, Said } from './parts'
@@ -16,6 +16,7 @@ export function ThisBackupSection(props: {
   kindsChanged: number
   onLibrary: (state: AppState) => void
   onArranged: (view: ArrangeView) => void
+  onWantsChanged: (view: WantsView) => void
   /** Goes to the step that chooses where it backs up to. */
   onSend: () => void
   onBackups: () => void
@@ -24,11 +25,14 @@ export function ThisBackupSection(props: {
   const { api, state, onProblem } = props
   // Whether this backup also makes previews, or sends the originals alone.
   const [previews, setPreviews] = useState<boolean | null>(null)
+  // Whether this backup leaves out tiny pictures; off unless the person asks.
+  const [tinyLeftOut, setTinyLeftOut] = useState<boolean | null>(null)
   // What a change to what it backs up, or to how it is arranged, means, said under its panel.
   const [wantsSaid, setWantsSaid] = useState('')
   const [arrangeSaid, setArrangeSaid] = useState('')
   useEffect(() => {
     api.previewsWanted().then(setPreviews).catch(onProblem)
+    api.tinyImagesLeftOut().then(setTinyLeftOut).catch(onProblem)
   }, [api, onProblem])
 
   return (
@@ -43,11 +47,8 @@ export function ThisBackupSection(props: {
         {state.library && (
           <Row
             id="notes"
-            about={
-              <>
-                <span className="where">{state.library}</span>, on this computer. Your photos are not copied there.
-              </>
-            }
+            about={<span className="where">{state.library}</span>}
+            tip="On this computer. Your photos are not copied there; they go only where it backs up to."
             control={<RowButton onClick={() => api.openPlace(state.library ?? '').catch(onProblem)}>Show</RowButton>}
           />
         )}
@@ -56,19 +57,18 @@ export function ThisBackupSection(props: {
       <Group
         title="What it backs up"
         className="kv-wants"
-        footnote={
-          <>
-            <p>A source can have its own choice, and its own way of arranging, under File types beside it on the first step.</p>
-            <Said>{wantsSaid}</Said>
-          </>
-        }
+        tip="A source can have its own choice, and its own way of arranging, under File types beside it on the first step."
+        footnote={<Said>{wantsSaid}</Said>}
       >
         <div id="setting-wants">
           <BackupWants
             key={props.kindsChanged}
             load={() => api.backupWants()}
             choose={(wants) => api.setBackupWants(wants)}
-            onChanged={() => props.onLibrary(state)}
+            onChanged={(view) => {
+              props.onWantsChanged(view)
+              props.onLibrary(state)
+            }}
             onSaid={setWantsSaid}
             onProblem={onProblem}
           />
@@ -76,7 +76,8 @@ export function ThisBackupSection(props: {
         {previews !== null && (
           <Row
             id="previews"
-            about="Small and screen-sized versions of each photo and a still of each video, made gently while your files are backed up and sent once they are safe. Off, only the originals are backed up, which is quicker; switched on again, they are added on the next backup."
+            about="Small copies for looking through. Off is quicker."
+            tip="Small and screen-sized versions of each photo and a still of each video, made gently while your files are backed up and sent once they are safe. Off, only the originals are backed up, which is quicker; switched on again, they are added on the next backup."
             control={
               <RowSwitch
                 on={previews}
@@ -88,17 +89,32 @@ export function ThisBackupSection(props: {
             }
           />
         )}
+        {tinyLeftOut !== null && (
+          <Row
+            id="tinyImages"
+            about="Thumbnails and icon-sized pictures, under 300 px. Off, they are backed up like any photo."
+            tip="On, pictures smaller than 300 pixels on their longest side are set aside and not backed up. You can still keep any of them under Set aside. Off, they are kept, which suits a small scan of an old print that may be the only copy. A picture you kept or left out yourself stays as you chose, and app icons and leftovers are set aside either way."
+            control={
+              <RowSwitch
+                on={tinyLeftOut}
+                onChange={(leftOut) => {
+                  setTinyLeftOut(leftOut)
+                  api
+                    .setTinyImagesLeftOut(leftOut)
+                    .then(() => props.onLibrary(state))
+                    .catch(onProblem)
+                }}
+              />
+            }
+          />
+        )}
       </Group>
 
       <Group
         title="How files are arranged"
         className="kv-arrange"
-        footnote={
-          <>
-            <p>Changing this only changes where files go from now on. Files already backed up stay where they are.</p>
-            <Said>{arrangeSaid}</Said>
-          </>
-        }
+        tip="Changing this only changes where files go from now on. Files already backed up stay where they are."
+        footnote={<Said>{arrangeSaid}</Said>}
       >
         <div id="setting-arrange">
           <BackupArrange
@@ -115,7 +131,7 @@ export function ThisBackupSection(props: {
       </Group>
 
       <Group>
-        <OpenRow id="backups" about="Rename, open or remove a backup, or put back one removed in the last week." onOpen={props.onBackups} />
+        <OpenRow id="backups" about="Rename, open, remove or put one back." onOpen={props.onBackups} />
       </Group>
     </>
   )

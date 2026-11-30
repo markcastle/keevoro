@@ -82,6 +82,17 @@ pub struct SourceView {
     /// The same in words.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub set_aside_said: Option<String>,
+    /// True when it is backed up by itself whenever it is plugged in.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub on_arrival: bool,
+    /// For a source of a backup opened from its notes, not yet connected
+    /// on this computer: where it was on the computer the backup came
+    /// from, as that computer wrote it. History only, never looked at.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub waiting_from: Option<String>,
+    /// The same in words, with what to do.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub waiting_said: Option<String>,
 }
 
 /// What is said of a source set aside, kept until its own drive is back.
@@ -134,6 +145,9 @@ pub struct PhotoView {
     /// An other file: shown as its name and kind, never as a picture.
     #[serde(skip_serializing_if = "is_false")]
     pub is_other: bool,
+    /// Music: shown with a music note, never opened for a picture.
+    #[serde(skip_serializing_if = "is_false")]
+    pub is_music: bool,
     pub name: String,
     /// Where it is on its source. The app asks for a preview by `id`,
     /// never by this path; it is here for showing, not for reading.
@@ -158,7 +172,10 @@ pub struct CollectionView {
     /// Other files in it. Only a folder of other files has any.
     #[serde(skip_serializing_if = "is_none_of_them")]
     pub others: usize,
-    /// A folder of other files, listed under "Other files" by the folder
+    /// Tracks of music in it: an album's folder. Never said when none.
+    #[serde(skip_serializing_if = "is_none_of_them")]
+    pub music: usize,
+    /// A folder of music or other files, listed under "Other files" by the folder
     /// it came from rather than shown as photos.
     #[serde(skip_serializing_if = "is_false")]
     pub by_folder: bool,
@@ -225,6 +242,10 @@ pub struct Discover {
     /// there are none.
     #[serde(skip_serializing_if = "is_none_of_them")]
     pub others: usize,
+    /// Tracks of music, for a backup that is for it. Never said when there
+    /// are none.
+    #[serde(skip_serializing_if = "is_none_of_them")]
+    pub music: usize,
     pub bytes: u64,
     /// Extra copies that will be kept once.
     pub duplicates: usize,
@@ -303,16 +324,19 @@ fn photo_view(library: &Path, catalog: &Catalog, item: &FoundItem) -> Result<Pho
     let id = hash[..hash.len().min(16)].to_string();
     let is_video = item.kind == MediaKind::Video;
     let is_other = item.kind == MediaKind::Other;
+    let is_music = item.kind == MediaKind::Music;
     // A thumbnail exists once a backup has made the file's previews.
     let kind = if is_video { Rendition::Poster } else { Rendition::Thumb };
     let relative = rendition_path(kind, &id);
     let on_disk = relative.split('/').fold(library.to_path_buf(), |p, s| p.join(s));
-    let thumbnail = (!is_other && !id.is_empty() && catalog.collected_path(hash)?.is_some() && on_disk.is_file())
-        .then_some(relative);
+    let thumbnail =
+        (item.kind.is_media() && !id.is_empty() && catalog.collected_path(hash)?.is_some() && on_disk.is_file())
+            .then_some(relative);
     Ok(PhotoView {
         id,
         is_video,
         is_other,
+        is_music,
         name: item
             .path
             .file_name()
@@ -500,6 +524,7 @@ pub fn discover(library: &Path, catalog: &Catalog) -> Result<Discover> {
             photos: c.photos,
             videos: c.videos,
             others: c.others,
+            music: c.music,
             by_folder: c.by_folder,
             kept_folders: c.kept_folders,
             bytes: if c.by_folder {
@@ -529,7 +554,15 @@ pub fn discover(library: &Path, catalog: &Catalog) -> Result<Discover> {
                 .flatten()
                 .and_then(|m| m.was_at)
                 .map(|at| friendly_path(Path::new(&at)));
+            let waiting_from = catalog.elsewhere(&s.root).ok().flatten().map(|e| e.was_at);
             SourceView {
+                waiting_said: waiting_from.as_deref().map(crate::notes::waiting_words),
+                waiting_from,
+                on_arrival: catalog
+                    .setting(&keevoro_core::arrival::key(&s.root))
+                    .ok()
+                    .flatten()
+                    .is_some_and(|v| v.trim() == "go"),
                 set_aside_said: set_aside_from.as_deref().map(set_aside_words),
                 set_aside_from,
                 arrange: choices
@@ -567,6 +600,7 @@ pub fn discover(library: &Path, catalog: &Catalog) -> Result<Discover> {
         photos: summary.photos,
         videos: summary.videos,
         others: summary.others,
+        music: summary.music,
         bytes: summary.bytes,
         duplicates: summary.duplicates.as_ref().map_or(0, |d| d.copies),
         duplicate_bytes: summary.duplicates.as_ref().map_or(0, |d| d.bytes),
@@ -649,7 +683,8 @@ pub struct PhotoChoice {
 }
 
 fn choice(library: &Path, catalog: &Catalog, item: &FoundItem) -> Result<PhotoChoice> {
-    let other = item.kind == MediaKind::Other;
+    // Music and other files are dated by the file itself, and listed by size.
+    let other = item.kind.by_ending_alone();
     Ok(PhotoChoice {
         photo: photo_view(library, catalog, item)?,
         taken: item.date.filter(|_| !other).map(|d| d.date.to_string()),
@@ -869,6 +904,7 @@ pub(crate) mod tests {
             photos: 1,
             videos: 0,
             others: 0,
+            music: 0,
             by_folder: false,
             kept_folders: false,
             cover,
@@ -1011,6 +1047,7 @@ pub(crate) mod tests {
         tiny.save(drive.join("Grandad/1952.png")).unwrap();
         let library = dir.path().join("library");
         let mut catalog = Catalog::open_in_library(&library).unwrap();
+        catalog.set_tiny_images_left_out(true).unwrap();
         scan_into(&mut catalog, &drive, None, &mut |_| {}).unwrap();
 
         assert_eq!(discover(&library, &catalog).unwrap().junk, 1);
@@ -1025,6 +1062,59 @@ pub(crate) mod tests {
         let d = discover(&library, &catalog).unwrap();
         assert_eq!((d.junk, d.photos), (0, 2), "it is back among the photos");
         assert_eq!(collection_photos(&library, &catalog, "Grandad").unwrap().len(), 2);
+    }
+
+    #[test]
+    fn tiny_images_are_kept_unless_asked_and_asking_never_overrules_what_the_person_chose() {
+        let dir = tempfile::tempdir().unwrap();
+        let drive = dir.path().join("drive");
+        fs::create_dir_all(drive.join("Grandad")).unwrap();
+        fs::write(drive.join("Grandad/portrait.jpg"), real_jpeg(30)).unwrap();
+        for (name, shade) in [("IMG_0048.png", 40), ("IMG_0049.png", 80), ("IMG_0050.png", 120)] {
+            let tiny = image::RgbImage::from_pixel(240, 180, image::Rgb([shade, shade, shade]));
+            tiny.save(drive.join("Grandad").join(name)).unwrap();
+        }
+        let library = dir.path().join("library");
+        let mut catalog = Catalog::open_in_library(&library).unwrap();
+        scan_into(&mut catalog, &drive, None, &mut |_| {}).unwrap();
+
+        // Nobody has asked, so tiny images are photos like any other.
+        let d = discover(&library, &catalog).unwrap();
+        assert_eq!((d.junk, d.photos), (0, 4), "{d:?}");
+        assert!(set_aside(&library, &catalog).unwrap().is_empty());
+        let photos = collection_photos(&library, &catalog, "Grandad").unwrap();
+        assert!(photos.iter().all(|p| p.kept && p.junk_reason.is_none()));
+        let id = |name: &str| photos.iter().find(|p| p.photo.name == name).unwrap().photo.id.clone();
+        // The person leaves one out by hand and keeps another by hand.
+        set_photo_kept(&catalog, &id("IMG_0049.png"), false).unwrap();
+        set_photo_kept(&catalog, &id("IMG_0050.png"), true).unwrap();
+
+        // Asked, the tiny one nobody chose about is set aside, and so is the
+        // one left out; the one kept by hand stays kept.
+        catalog.set_tiny_images_left_out(true).unwrap();
+        let aside = set_aside(&library, &catalog).unwrap();
+        let mut names: Vec<&str> = aside.iter().map(|p| p.photo.name.as_str()).collect();
+        names.sort_unstable();
+        assert_eq!(names, ["IMG_0048.png", "IMG_0049.png"]);
+        assert!(aside.iter().all(|p| !p.kept));
+        assert_eq!(aside[0].junk_reason.as_deref(), Some("Tiny images (under 300 px)"));
+
+        // Asked no longer, they come back, and each choice is as it was made.
+        catalog.set_tiny_images_left_out(false).unwrap();
+        assert!(set_aside(&library, &catalog).unwrap().is_empty());
+        let kept: Vec<(String, bool)> = collection_photos(&library, &catalog, "Grandad")
+            .unwrap()
+            .into_iter()
+            .map(|p| (p.photo.name, p.kept))
+            .collect();
+        for (name, keep) in [
+            ("portrait.jpg", true),
+            ("IMG_0048.png", true),
+            ("IMG_0049.png", false),
+            ("IMG_0050.png", true),
+        ] {
+            assert!(kept.contains(&(name.to_string(), keep)), "{name}: {kept:?}");
+        }
     }
 
     #[test]

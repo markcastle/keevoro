@@ -1,5 +1,5 @@
 // The background check for duplicates, in a line of its own, wherever it
-// shows: the foot of the window and "What Keevoro is doing".
+// shows: the foot of the side band and "What Keevoro is doing".
 //
 // The first tester stopped a search and found the check that follows it
 // still running, with nothing to say how to stop it and "You can carry on"
@@ -29,9 +29,13 @@ export function CheckLine(props: {
   check: CheckEvent
   pausedAlone: boolean
   onPausedAlone: (paused: boolean) => void
+  /** For the narrow foot of the side band: what Pause and Stop each do waits behind their names. */
+  brief?: boolean
   onProblem: (error: unknown) => void
 }) {
   const { api, check, pausedAlone, onProblem } = props
+  const pauseSaid = 'Holds the check where it is, to carry on later.'
+  const stopSaid = 'Ends the check. It starts again with the next search or backup.'
   return (
     <div className="checking" role="status">
       <p>
@@ -48,6 +52,7 @@ export function CheckLine(props: {
               .catch(onProblem)
           }
           aria-label={pausedAlone ? 'Carry on checking for duplicates' : 'Pause checking for duplicates'}
+          title={props.brief && !pausedAlone ? pauseSaid : undefined}
         >
           {pausedAlone ? 'Carry on' : 'Pause'}
         </button>
@@ -55,10 +60,16 @@ export function CheckLine(props: {
           className="button small"
           onClick={() => api.stopChecking().catch(onProblem)}
           aria-label="Stop checking for duplicates"
+          title={props.brief ? stopSaid : undefined}
         >
           Stop
         </button>
       </p>
+      {!props.brief && (
+        <p className="quiet small check-said">
+          Pause holds the check where it is. Stop ends it until the next search or backup.
+        </p>
+      )}
     </div>
   )
 }
@@ -66,7 +77,7 @@ export function CheckLine(props: {
 /**
  * The check, stopped by the person, with files left to read: what that
  * means and when it starts again, and "Check for duplicates now". `brief`
- * says only the first sentence, for the narrow foot of the window.
+ * says only the first sentence, for the narrow foot of the side band.
  */
 export function CheckStopped(props: {
   api: Backend

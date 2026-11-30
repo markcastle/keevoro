@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/*", "src-tauri"]
 
 [workspace.package]
-version = "0.48.0"
+version = "0.68.0"
 edition = "2021"
 rust-version = "1.82"
 license = "FSL-1.1-MIT"
@@ -18,6 +18,8 @@ keevoro-engine = { path = "crates/keevoro-engine" }
 keevoro-frame = { path = "crates/keevoro-frame" }
 keevoro-index = { path = "crates/keevoro-index" }
 keevoro-mcp = { path = "crates/keevoro-mcp" }
+keevoro-plugin = { path = "crates/keevoro-plugin" }
+keevoro-plugin-host = { path = "crates/keevoro-plugin-host" }
 keevoro-media = { path = "crates/keevoro-media" }
 keevoro-publish = { path = "crates/keevoro-publish" }
 keevoro-scan = { path = "crates/keevoro-scan" }
@@ -29,12 +31,24 @@ keevoro-update = { path = "crates/keevoro-update" }
 anyhow = "1"
 async-trait = "0.1"
 aws-sdk-s3 = { version = "1", default-features = false, features = ["default-https-client", "rt-tokio", "sigv4a"] }
+# The client aws-sdk-s3 already uses, named so it can be given a proxy:
+# the same version and TLS as its default, nothing new in the tree.
+aws-smithy-http-client = { version = "1.5", default-features = false, features = ["rustls-aws-lc"] }
 blake3 = "1"
 blurhash = { version = "0.2", default-features = false }
 dirs = "7"
+# Signs and checks plugins: the dalek project's Ed25519, sharing the SHA-2
+# and random-number crates already in the tree.
+ed25519-dalek = "3"
 clap = { version = "4", features = ["derive"] }
 fs4 = "1"
+# Keevoro's notes at each destination are a gzip file: already in the tree
+# through the image crates.
+flate2 = "1"
 getrandom = "0.3"
+# Scrambles a gallery's shared password (PBKDF2 over HMAC-SHA-256):
+# already in the tree, with the SHA-2 the updater uses.
+hmac = "0.13"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "bmp", "tiff", "webp"] }
 imagesize = "0.14"
 infer = "0.19"
@@ -48,6 +62,7 @@ regex = "1"
 # transport, nothing that opens a network connection.
 rmcp = { version = "3.11", default-features = false, features = ["server", "transport-io"] }
 schemars = "1"
+semver = "1"
 rpassword = "7"
 rusqlite = { version = "0.43", features = ["bundled"] }
 self-replace = "1"
@@ -57,11 +72,24 @@ sha2 = "0.11"
 sysinfo = { version = "0.37", default-features = false, features = ["disk", "system"] }
 tempfile = "3"
 thiserror = "2"
+# A plugin's plugin.toml and its list of files: already in the tree through
+# the desktop app's build.
+toml = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "io-util"] }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 ureq = { version = "3", features = ["platform-verifier"] }
+# Reads the web addresses a plugin asks Keevoro to reach, with the same
+# parser the app's HTTP client uses: already in the tree through it.
+url = "2"
 walkdir = "2"
+# Runs sandboxed plugins. Only what that needs: the component model, the
+# Cranelift compiler and the runtime. No WASI, no cache, no async, no
+# profiling, no threads, no garbage-collected types.
+# Only for tests: small hand-written WebAssembly for the sandbox to refuse.
+wat = "1"
+wasmtime = { version = "51", default-features = false, features = ["runtime", "cranelift", "component-model", "std"] }
 webp = { version = "0.3", default-features = false }
+zeroize = "1"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

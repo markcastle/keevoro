@@ -1,0 +1,39 @@
+# Every file in this plugin, with its size in bytes and its BLAKE3 hash.
+# Made by `keevoro plugin pack`. Keevoro refuses the plugin if any file
+# is missing, added or changed.
+format = 1
+
+[[file]]
+path = "LICENSE.md"
+size = 1066
+blake3 = "6fc5503946c29517ea8ee4174eedbaf98ac50786273e6d197752781d38b324ba"
+
+[[file]]
+path = "README.md"
+size = 838
+blake3 = "e0adb08be561b98d4083ea5079635c464732bbda37dbea2f5f410558d25dd887"
+
+[[file]]
+path = "icon.svg"
+size = 398
+blake3 = "01338a99c42d5404517a61391d5e70b2a4188e9cb3af8767816cd4d737f7e161"
+
+[[file]]
+path = "index.html"
+size = 3618
+blake3 = "017f34779688f84d64847911cb2ec5c9eade99021a738677c127c15753cf2bf0"
+
+[[file]]
+path = "plain.css"
+size = 9369
+blake3 = "9fe068c208a19c912cc1f57342657b8769e533daf1a1c1035446f67266874e1d"
+
+[[file]]
+path = "plain.js"
+size = 16926
+blake3 = "9cae0cc6ded513ba73096c52ac79d278d716a6f222bcf4f0e047f7bd00b71901"
+
+[[file]]
+path = "preview.png"
+size = 52733
+blake3 = "497f7e1fdd08cc3b4ac4977c9178e1feb0c5298ec0ce23e4f4db8c7944830b94"

@@ -47,11 +47,16 @@ mod by_itself;
 mod duplicates;
 mod looking;
 pub mod own;
+mod publishing;
 mod putting_right;
 pub mod said;
 mod surveying;
 #[cfg(test)]
 pub(crate) mod tests;
+#[cfg(test)]
+pub(crate) use tests::{
+    card_going_to_usb_for as card_going_to_usb_for_tests, one_at_a_time as one_at_a_time_for_tests,
+};
 
 use crate::backups::Named;
 use crate::error::{Error, Result};
@@ -69,11 +74,19 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
 pub use by_itself::{Signals, ThisComputer, LOCK as BY_ITSELF_LOCK, ONE_AT_A_TIME};
+
+/// Whether the source `source` is plugged in and is the drive it was
+/// looked through on: what looking again would look through.
+pub(crate) fn there_as_itself(backup: &crate::backups::Named, source: i64) -> Result<bool> {
+    let (to_look, _) = looking::what_to_look_again(backup, Some(source), None)?;
+    Ok(!to_look.steps.is_empty())
+}
 pub use duplicates::DuplicatesLeft;
 pub use keevoro_core::background::StartFacts;
 pub use looking::OtherDrive;
 pub use said::{
-    CheckEvent, DifferentDrive, HintView, Outcome, Said, ScanEvent, SendEvent, SurveyEvent, SurveyView, TopView,
+    CheckEvent, DifferentDrive, GalleryEvent, HintView, Outcome, Said, ScanEvent, SendEvent, SurveyEvent, SurveyView,
+    TopView,
 };
 
 /// How often a running job says how it is getting on. Often enough to feel
@@ -137,6 +150,10 @@ pub enum JobKind {
     /// sampled, so that true duplicates are known. Keevoro starts it
     /// itself after a search or a backup.
     Duplicates,
+    /// `gallery.publish`. Run only in the program that started it, and
+    /// never written into what other programs read (`across`), so an older
+    /// Keevoro never meets a kind of job it does not know.
+    Publish,
 }
 
 /// The two things only one of which may run on a backup at once.
@@ -164,6 +181,7 @@ impl JobKind {
             JobKind::LookAgain => Some(Op::SourcesLookAgain),
             JobKind::BackUp => Some(Op::BackupRun),
             JobKind::Check => Some(Op::BackupCheck),
+            JobKind::Publish => Some(Op::GalleryPublish),
             JobKind::Duplicates => None,
         }
     }
@@ -172,7 +190,7 @@ impl JobKind {
         match self {
             JobKind::Look | JobKind::LookAgain => Some(Slot::Looking),
             JobKind::BackUp | JobKind::Check => Some(Slot::BackingUp),
-            JobKind::Survey | JobKind::Duplicates => None,
+            JobKind::Survey | JobKind::Duplicates | JobKind::Publish => None,
         }
     }
 
@@ -190,6 +208,7 @@ impl JobKind {
             JobKind::Look | JobKind::LookAgain => Some("Asked to stop the search"),
             JobKind::BackUp => Some("Asked to stop sending after the file in hand"),
             JobKind::Check => Some("Asked to stop checking after the destination in hand"),
+            JobKind::Publish => Some("Asked to stop publishing the gallery after the step in hand"),
             JobKind::Survey | JobKind::Duplicates => None,
         }
     }
@@ -234,9 +253,31 @@ pub struct JobHandle {
     pub started_by: FrontEnd,
     /// For a backup that runs by itself, why it started. A field of its
     /// own, never a new word in `job` or `startedBy`, so older programs
-    /// still read the file this is shared in.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// still read the file this is shared in. A word added since the
+    /// field was (a source plugged in) is written as one they know, with
+    /// `pluggedIn` beside it (see [`shared_occasion`]).
+    #[serde(default, skip_serializing_if = "Option::is_none", serialize_with = "shared_occasion")]
     pub by_itself: Option<keevoro_core::unattended::Occasion>,
+    /// True for a backup that started because its source was plugged in,
+    /// which `byItself` says as `runNow` for older programs.
+    #[serde(rename = "pluggedIn", skip_serializing_if = "std::ops::Not::not")]
+    #[serde(default)]
+    plugged_in: bool,
+}
+
+/// Writes why a backup by itself started in words every Keevoro since 0.42
+/// reads: one that does not know a word cannot read the whole job, and
+/// would take its lock for garbled.
+fn shared_occasion<S: serde::Serializer>(
+    occasion: &Option<keevoro_core::unattended::Occasion>,
+    s: S,
+) -> std::result::Result<S::Ok, S::Error> {
+    use keevoro_core::unattended::Occasion;
+    let known = occasion.map(|o| match o {
+        Occasion::SourceArrived => Occasion::RunNow,
+        other => other,
+    });
+    serde::Serialize::serialize(&known, s)
 }
 
 /// A [`JobHandle`] as another program wrote it down.
@@ -251,6 +292,8 @@ struct HandleRead {
     started_by: FrontEnd,
     #[serde(default)]
     by_itself: Option<keevoro_core::unattended::Occasion>,
+    #[serde(default)]
+    plugged_in: bool,
 }
 
 impl<'de> Deserialize<'de> for JobHandle {
@@ -265,7 +308,13 @@ impl<'de> Deserialize<'de> for JobHandle {
             backup: read.backup,
             started_at: read.started_at,
             started_by: read.started_by,
-            by_itself: read.by_itself,
+            by_itself: match read.by_itself {
+                Some(keevoro_core::unattended::Occasion::RunNow) if read.plugged_in => {
+                    Some(keevoro_core::unattended::Occasion::SourceArrived)
+                }
+                other => other,
+            },
+            plugged_in: read.plugged_in,
         })
     }
 }
@@ -412,9 +461,21 @@ pub(crate) struct Job {
     /// True once a person, or another program for one, asked it to stop:
     /// not when it gives way, or its program closes.
     asked_to_stop: AtomicBool,
-    /// True for a backup that runs by itself, which looks through the
-    /// sources again first: no search may start beside it.
+    /// True for a backup that looks through the sources again first (one
+    /// that runs by itself, or one the person started with no search of
+    /// that backup running): no search may start beside it.
     also_looks: bool,
+}
+
+/// Whether a job looks through its backup's sources too, and so holds the
+/// looking slot on that backup as well as its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Looks {
+    No,
+    /// Always: refused while a search of that backup runs.
+    First,
+    /// Only when no search of that backup is running.
+    IfFree,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -459,6 +520,12 @@ impl Job {
 
     fn on_backup(&self, id: &str) -> bool {
         self.backup_id() == Some(id)
+    }
+
+    /// False for a job other programs are never told of: publishing a
+    /// gallery, which an older Keevoro could not read.
+    fn shared(&self) -> bool {
+        self.kind() != JobKind::Publish
     }
 
     fn backup_id(&self) -> Option<&str> {
@@ -590,7 +657,21 @@ impl Jobs {
     /// Registers a new job, unless another already holds the slot it needs
     /// on that backup, here or in another program.
     fn begin(self: &Arc<Self>, kind: JobKind, backup: Option<&Named>, listener: Option<Listener>) -> Result<Arc<Job>> {
-        self.begin_unless(kind, backup, listener, false, None, None)
+        self.begin_unless(kind, backup, listener, false, None, None, Looks::No)
+    }
+
+    /// As [`Jobs::begin`], for a backup the person started, which looks
+    /// through the sources first, holding the looking slot too, unless a
+    /// search of that backup is running already: then it only sends, as it
+    /// always could beside a search, and the search finds what is new.
+    /// Whether it looks is the job's `also_looks`.
+    fn begin_looking_first_if_free(
+        self: &Arc<Self>,
+        kind: JobKind,
+        backup: &Named,
+        listener: Option<Listener>,
+    ) -> Result<Arc<Job>> {
+        self.begin_unless(kind, Some(backup), listener, false, None, None, Looks::IfFree)
     }
 
     /// As [`Jobs::begin`], for a job of `kind` that `op` starts: putting a
@@ -603,7 +684,7 @@ impl Jobs {
         backup: &Named,
         listener: Option<Listener>,
     ) -> Result<Arc<Job>> {
-        self.begin_unless(kind, Some(backup), listener, false, None, Some(op))
+        self.begin_unless(kind, Some(backup), listener, false, None, Some(op), Looks::No)
     }
 
     /// Registers a backup that runs by itself, which looks through the
@@ -614,11 +695,21 @@ impl Jobs {
         occasion: keevoro_core::unattended::Occasion,
         listener: Option<Listener>,
     ) -> Result<Arc<Job>> {
-        self.begin_unless(JobKind::BackUp, Some(backup), listener, false, Some(occasion), None)
+        self.begin_unless(
+            JobKind::BackUp,
+            Some(backup),
+            listener,
+            false,
+            Some(occasion),
+            None,
+            Looks::First,
+        )
     }
 
     /// As [`Jobs::begin`]; with `only_one`, refused too while another job
-    /// of the same kind is running anywhere in this program.
+    /// of the same kind is running anywhere in this program. `looks` says
+    /// whether it looks through the sources too.
+    #[allow(clippy::too_many_arguments)]
     fn begin_unless(
         self: &Arc<Self>,
         kind: JobKind,
@@ -627,9 +718,10 @@ impl Jobs {
         only_one: bool,
         by_itself: Option<keevoro_core::unattended::Occasion>,
         op: Option<Op>,
+        looks: Looks,
     ) -> Result<Arc<Job>> {
         let _starting = lock(&self.starting);
-        {
+        let also_looks = {
             let registry = lock(&self.registry);
             if only_one
                 && registry
@@ -639,23 +731,30 @@ impl Jobs {
             {
                 return Err(Error::busy("That is running already."));
             }
-            if let (Some(slot), Some(backup)) = (kind.slot(), backup) {
-                let needs = if by_itself.is_some() {
+            let taken = |slot: Slot| {
+                backup.is_some_and(|backup| {
+                    registry
+                        .running
+                        .iter()
+                        .any(|job| job.on_backup(&backup.id) && job.holds(slot))
+                })
+            };
+            if let Some(slot) = kind.slot() {
+                let needs = if looks == Looks::First {
                     vec![Slot::Looking, slot]
                 } else {
                     vec![slot]
                 };
-                for slot in needs {
-                    let taken = registry
-                        .running
-                        .iter()
-                        .any(|job| job.on_backup(&backup.id) && job.holds(slot));
-                    if taken {
-                        return Err(Error::busy(slot.refusal()));
-                    }
+                if let Some(slot) = needs.into_iter().find(|slot| taken(*slot)) {
+                    return Err(Error::busy(slot.refusal()));
                 }
             }
-        }
+            match looks {
+                Looks::No => false,
+                Looks::First => true,
+                Looks::IfFree => !taken(Slot::Looking),
+            }
+        };
         if let (Some(backup), Some(across)) = (backup, self.across()) {
             if kind.slot().is_some() {
                 let work: Arc<dyn Work> = self.clone();
@@ -687,6 +786,7 @@ impl Jobs {
                     (None, None) => kind.op().map(Op::name),
                 },
                 by_itself,
+                plugged_in: by_itself == Some(keevoro_core::unattended::Occasion::SourceArrived),
                 backup: backup.map(|b| JobBackup {
                     id: b.id.clone(),
                     name: b.name.clone(),
@@ -703,7 +803,7 @@ impl Jobs {
             gone: AtomicBool::new(false),
             held: AtomicBool::new(false),
             asked_to_stop: AtomicBool::new(false),
-            also_looks: by_itself.is_some(),
+            also_looks,
         });
         lock(&self.registry).running.push(job.clone());
         self.changed.notify_all();
@@ -714,7 +814,8 @@ impl Jobs {
     /// Registers the background check, unless one is running already, or
     /// another program is working on that backup.
     fn begin_only_one(self: &Arc<Self>, kind: JobKind, backup: &Named) -> Option<Arc<Job>> {
-        self.begin_unless(kind, Some(backup), None, true, None, None).ok()
+        self.begin_unless(kind, Some(backup), None, true, None, None, Looks::No)
+            .ok()
     }
 
     /// Writes what this program's jobs on `job`'s backup are doing for
@@ -924,6 +1025,10 @@ impl Jobs {
             Some(Said::Check(e)) => {
                 counts.done = Some(e.done as u64);
                 counts.total = Some(e.total as u64);
+            }
+            Some(Said::Gallery(e)) => {
+                counts.done = Some(u64::from(e.done));
+                counts.total = Some(u64::from(e.total));
             }
             Some(Said::Send(_) | Said::Surveyed(_)) | None => {}
         }
@@ -1217,14 +1322,14 @@ impl Work for Jobs {
             let running: Vec<Arc<Job>> = registry
                 .running
                 .iter()
-                .filter(|j| j.on_backup(backup) && !j.gone.load(Ordering::SeqCst))
+                .filter(|j| j.on_backup(backup) && !j.gone.load(Ordering::SeqCst) && j.shared())
                 .cloned()
                 .collect();
             let mut ended: Vec<across::status::Ended> = registry
                 .ended
                 .iter()
                 .rev()
-                .filter(|e| e.backup.as_deref() == Some(backup))
+                .filter(|e| e.backup.as_deref() == Some(backup) && e.status.handle.job != JobKind::Publish)
                 .take(across::status::ENDED_KEPT)
                 .map(|e| across::status::Ended {
                     job: e.job,
@@ -1335,6 +1440,8 @@ pub(crate) struct Context {
     /// What the computer says about itself, for work done by itself to be
     /// a good guest.
     pub(crate) signals: Arc<dyn Signals>,
+    /// The time, the computer's own or a test's.
+    pub(crate) clock: Arc<dyn crate::schedule::Clock>,
 }
 
 /// Ends a job however its thread ends, even by a panic, so its slot is
@@ -1404,6 +1511,7 @@ impl Keevoro {
             rates: self.rates_file(),
             cache: self.cache_folder(),
             signals: self.signals.clone(),
+            clock: self.clock.clone(),
         }
     }
 
@@ -1434,7 +1542,7 @@ impl Keevoro {
     pub fn survey(&self, place: &Path, backup: Option<&Named>, listener: Option<Listener>) -> Result<JobHandle> {
         must_be_there(place)?;
         // A backup for photos only, say, is offered only those.
-        let mut kinds = self.kinds_to_look_for();
+        let mut kinds = self.kinds_for(backup);
         let wants = backup
             .and_then(|b| crate::backup::Backup::open_existing(&b.home))
             .and_then(|b| b.catalog().wants().ok());
@@ -1503,21 +1611,30 @@ impl Keevoro {
     /// agent may look in when it asks.
     pub(in crate::jobs) fn how_to_look(&self, backup: &Named) -> looking::HowToLook {
         looking::HowToLook {
-            kinds: self.kinds_to_look_for(),
+            kinds: self.kinds_for(Some(backup)),
             skip: self.skip_rules_for(Some(backup)),
             for_agent: (self.jobs.by() == FrontEnd::Agent).then(|| self.agent_access()),
         }
     }
 
-    /// `backup.run`: backs up to every destination, originals first, and
-    /// records how it went.
+    /// `backup.run`: looks through the backup's sources for anything new or
+    /// changed, then backs up to every destination, originals first, and
+    /// records how it went. A source that is not there is passed over and
+    /// said; what was found on it is kept and backed up as known. It never
+    /// waits for a good moment: the person asked for it now.
     pub fn run_backup(&self, backup: &Named, listener: Option<Listener>) -> Result<JobHandle> {
-        backing_up::start(&self.context(), backup, JobKind::BackUp, listener)
+        backing_up::start(
+            &self.context(),
+            backup,
+            JobKind::BackUp,
+            Some(self.how_to_look(backup)),
+            listener,
+        )
     }
 
     /// `backup.check`: confirms what is at each destination.
     pub fn check_backup(&self, backup: &Named, listener: Option<Listener>) -> Result<JobHandle> {
-        backing_up::start(&self.context(), backup, JobKind::Check, listener)
+        backing_up::start(&self.context(), backup, JobKind::Check, None, listener)
     }
 
     /// `backup.put_right`: puts each destination right, reading copies

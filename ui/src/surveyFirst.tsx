@@ -92,14 +92,14 @@ export function SurveyingPanel(props: { name: string; surveying: Surveying; onSt
         {progress ? files(progress.photos, progress.videos, progress.others ?? 0) : 'Starting…'}
       </p>
       <p className="quiet">
-        spotted so far, by name. This only reads the list of what is in each folder. No file is opened, and nothing is
-        added or changed.
+        spotted so far, by name. Only the list of what is in each folder is read; no file is opened, and nothing is
+        changed.
       </p>
       <LiveMap name={props.name} top={progress?.top} />
       {progress?.sizing && (
         <p className="quiet">
-          Every photo and video is found. Now measuring the folders Keevoro never looks through, such as system and app
-          folders, so you can see what takes the room.
+          Every photo and video is found. Now measuring the rest, such as system and app folders, so you can see what
+          takes the room.
         </p>
       )}
       {progress && (

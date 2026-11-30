@@ -38,6 +38,9 @@ pub struct Found {
     /// Other files carried along. Never said when there are none.
     #[serde(default, skip_serializing_if = "is_none_of_them")]
     pub others: usize,
+    /// Tracks of music. Never said when there are none.
+    #[serde(default, skip_serializing_if = "is_none_of_them")]
+    pub music: usize,
     /// The size of everything found, in bytes.
     pub bytes: u64,
     /// Extra copies of files that are kept once.
@@ -77,6 +80,9 @@ pub struct FileTypeView {
     /// The same, in words: "this backup is for photos only".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub why: Option<String>,
+    /// What a built-in kind is, in a sentence (`keevoro_core::kinds::about`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub about: Option<&'static str>,
 }
 
 impl Backup {
@@ -106,6 +112,10 @@ impl Backup {
         &self.catalog
     }
 
+    pub(crate) fn catalog_mut(&mut self) -> &mut Catalog {
+        &mut self.catalog
+    }
+
     /// Everything the Discover screen shows, read in one go: what
     /// `found.summary`, `sources.list`, `destinations.list` and
     /// `collections.list` give separately.
@@ -121,6 +131,7 @@ impl Backup {
             photos: d.photos,
             videos: d.videos,
             others: d.others,
+            music: d.music,
             bytes: d.bytes,
             duplicates: d.duplicates,
             duplicate_bytes: d.duplicate_bytes,
@@ -151,6 +162,7 @@ impl Backup {
             .file_types(source)?
             .into_iter()
             .map(|kind| FileTypeView {
+                about: keevoro_core::kinds::about(&kind.ending),
                 why: kind.left_out_by.map(|by| by.why(others_listed)),
                 left_out_by: kind.left_out_by,
                 ending: kind.ending,
@@ -220,6 +232,19 @@ impl Backup {
     /// `backup.previews`, set.
     pub fn set_previews(&self, wanted: bool) -> Result<()> {
         Ok(keevoro_engine::send::set_wants_previews(&self.catalog, wanted)?)
+    }
+
+    /// `backup.tiny_images`, read: whether this backup leaves out tiny
+    /// images (under 300 px) as probably not photos. It does not unless
+    /// the person asks.
+    pub fn tiny_images_left_out(&self) -> Result<bool> {
+        Ok(self.catalog.tiny_images_left_out()?)
+    }
+
+    /// `backup.tiny_images`, set. Only what is offered changes: a picture
+    /// the person kept or left out themselves stays as they chose.
+    pub fn set_tiny_images_left_out(&self, left_out: bool) -> Result<()> {
+        Ok(self.catalog.set_tiny_images_left_out(left_out)?)
     }
 
     /// `backup.last_summary`: what the last backup said when it ended, or
@@ -293,8 +318,9 @@ pub(crate) mod tests {
             fs::create_dir_all(p.parent().unwrap()).unwrap();
             fs::write(p, real_jpeg(shade)).unwrap();
         }
-        let tiny = image::RgbImage::from_pixel(240, 180, image::Rgb([90, 90, 90]));
-        tiny.save(card.join("DCIM/1952.png")).unwrap();
+        // Set aside whatever the backup says about tiny images.
+        let icon = image::RgbImage::from_pixel(32, 32, image::Rgb([90, 90, 90]));
+        icon.save(card.join("DCIM/favicon.png")).unwrap();
         card
     }
 
@@ -359,7 +385,7 @@ pub(crate) mod tests {
         assert!(backup.sources().unwrap().is_empty());
         assert_eq!(backup.found().unwrap().photos, 0);
         assert!(card.join("Holidays/Cornwall/IMG_20080812_101500.jpg").is_file());
-        assert!(card.join("DCIM/1952.png").is_file());
+        assert!(card.join("DCIM/favicon.png").is_file());
         assert!(
             !backup.forget_source(sources[0].id).unwrap(),
             "asking twice is harmless"
@@ -435,10 +461,18 @@ pub(crate) mod tests {
     #[test]
     fn pictures_set_aside_are_listed_with_the_reason() {
         let (_dir, _card, backup) = one_backup();
+        // Tiny images are not left out unless the person asks; an icon is
+        // set aside either way.
+        assert!(!backup.tiny_images_left_out().unwrap());
+        for left_out in [true, false] {
+            backup.set_tiny_images_left_out(left_out).unwrap();
+            assert_eq!(backup.tiny_images_left_out().unwrap(), left_out);
+            let aside = backup.set_aside().unwrap();
+            assert_eq!(aside.len(), 1);
+            assert_eq!(aside[0].photo.name, "favicon.png");
+            assert_eq!(aside[0].junk_reason.as_deref(), Some("Looks like app icons"));
+        }
         let aside = backup.set_aside().unwrap();
-        assert_eq!(aside.len(), 1);
-        assert_eq!(aside[0].photo.name, "1952.png");
-        assert_eq!(aside[0].junk_reason.as_deref(), Some("Tiny images (under 300 px)"));
         backup.keep_photo(&aside[0].photo.id, true).unwrap();
         assert!(backup.set_aside().unwrap().is_empty());
     }

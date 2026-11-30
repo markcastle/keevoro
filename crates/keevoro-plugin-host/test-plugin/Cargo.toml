@@ -1,0 +1,30 @@
+# A tiny publisher plugin that exists only to test Keevoro's sandbox. It
+# does whatever its `behaviour` setting says, from publishing properly to
+# misbehaving on purpose. Built with `cargo xtask test-plugin`, which
+# writes `../tests/test-plugin.wasm`; nothing else uses it.
+#
+# It is its own workspace, so the rest of Keevoro never builds it and it
+# never joins the app's dependencies.
+
+[package]
+name = "keevoro-test-publisher"
+version = "1.0.0"
+edition = "2021"
+publish = false
+license = "MIT OR Apache-2.0"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+wit-bindgen = { version = "=0.63.0", default-features = false, features = ["macros", "realloc"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+debug = false
+
+[workspace]

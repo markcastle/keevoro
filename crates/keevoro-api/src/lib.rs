@@ -29,21 +29,28 @@
 pub mod activity;
 pub mod agents;
 pub mod arrange;
+pub mod arrival;
 pub mod backup;
 pub mod backups;
 pub mod bucket_sources;
+pub mod compare;
 pub mod destinations;
 pub mod error;
 pub mod file_kinds;
 pub mod for_agents;
+pub mod galleries;
+pub mod gallery;
 pub mod glance;
 pub mod inside;
 pub mod jobs;
 pub mod keevoro;
 pub mod leave_out;
 pub mod log;
+pub mod manners;
+pub mod opening;
 pub mod picture;
 pub mod places;
+pub mod plugins;
 mod rates;
 pub mod register;
 pub mod removing;
@@ -54,6 +61,7 @@ pub mod space;
 pub mod synced;
 pub mod wants;
 pub mod window;
+pub mod window_place;
 pub mod words;
 
 pub use agents::{AgentAccess, AgentsAccessRequest};
@@ -198,6 +206,17 @@ pub struct PreviewsRequest {
     pub wanted: Option<bool>,
 }
 
+/// `backup.tiny_images`: without `leftOut` it only reads.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TinyImagesRequest {
+    /// True to leave out pictures under 300 pixels on their longest side as
+    /// probably not photos, false to back them up like any other photo.
+    /// Left out, nothing changes.
+    #[serde(default)]
+    pub left_out: Option<bool>,
+}
+
 /// `places.survey`, `sources.look`
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -239,6 +258,10 @@ pub struct RunByItselfRequest {
     /// and the Keevoro app never both run it.
     #[serde(default)]
     pub if_due: bool,
+    /// Start now, without waiting for a good moment: not on battery, a
+    /// metered connection, a busy computer or the hours chosen.
+    #[serde(default)]
+    pub anyway: bool,
 }
 
 /// `jobs.follow`, `jobs.stop`: one job by its id, or every one running on
@@ -315,6 +338,27 @@ fn read_with_keys<T: DeserializeOwned>(request: Value) -> Result<T> {
     })
 }
 
+/// Reads a request that may carry a secret in one of `fields` (a token, a
+/// password). If it cannot be read, the secret is taken out of the reason
+/// before it is said.
+fn read_hiding<T: DeserializeOwned>(request: Value, fields: &[&str]) -> Result<T> {
+    let secrets: Vec<String> = fields
+        .iter()
+        .filter_map(|field| request.get(*field))
+        .map(|value| match value {
+            Value::String(text) => text.clone(),
+            other => other.to_string(),
+        })
+        .filter(|text| !text.trim().is_empty())
+        .collect();
+    read(request).map_err(|mut e| {
+        for secret in &secrets {
+            e.message = e.message.replace(secret.as_str(), "[hidden]");
+        }
+        e
+    })
+}
+
 fn answer(value: impl Serialize) -> Result<Value> {
     Ok(serde_json::to_value(value)?)
 }
@@ -345,14 +389,23 @@ pub fn call(keevoro: &Keevoro, op: Op, backup: Option<&str>, request: Value) -> 
             let r: StartBackupRequest = read(request)?;
             // What it is for is checked before anything is started.
             let wants = r.wants.as_deref().map(wants::wants_of).transpose()?;
-            let started = keevoro.start_backup(&r.name)?;
-            if let Some(wants) = wants {
-                keevoro.set_backup_wants(&Backup::open(&started.home)?, wants)?;
-            }
-            if let Some(word) = r.arrange {
-                keevoro.set_arrangement(&Backup::open(&started.home)?, word.arrange())?;
-            }
-            answer(started)
+            answer(keevoro.start_backup_for(&r.name, wants, r.arrange.map(|w| w.arrange()))?)
+        }
+        Op::BackupsFindAt => {
+            let r: AddDestinationRequest = read_with_keys(request)?;
+            answer(keevoro.find_backup_at(&r)?)
+        }
+        Op::BackupsOpenFrom => {
+            let r: AddDestinationRequest = read_with_keys(request)?;
+            answer(keevoro.open_backup_from(&r)?)
+        }
+        Op::SourcesConnectAgain => {
+            let r: opening::ConnectAgainRequest = read(request)?;
+            let answered = open()?.connect_again(&r)?;
+            keevoro
+                .log()
+                .say(&format!("Connected {} again, at {}", answered.name, answered.place));
+            answer(answered)
         }
         Op::BackupsRename => {
             let r: RenameBackupRequest = read(request)?;
@@ -531,6 +584,14 @@ pub fn call(keevoro: &Keevoro, op: Op, backup: Option<&str>, request: Value) -> 
                 None => answer(backup.source_arrangement(r.source)?),
             }
         }
+        Op::BackgroundSettings => {
+            let r: manners::MannersRequest = read(request)?;
+            answer(keevoro.background_settings(&r)?)
+        }
+        Op::SourcesOnArrival => {
+            let r: arrival::OnArrivalRequest = read(request)?;
+            answer(keevoro.on_arrival(&named()?, r.source, r.on)?)
+        }
         Op::SourcesWants => {
             let r: wants::SourceWantsRequest = read(request)?;
             let backup = open()?;
@@ -546,6 +607,14 @@ pub fn call(keevoro: &Keevoro, op: Op, backup: Option<&str>, request: Value) -> 
                 backup.set_previews(wanted)?;
             }
             answer(backup.previews()?)
+        }
+        Op::BackupTinyImages => {
+            let r: TinyImagesRequest = read(request)?;
+            let backup = open()?;
+            if let Some(left_out) = r.left_out {
+                backup.set_tiny_images_left_out(left_out)?;
+            }
+            answer(backup.tiny_images_left_out()?)
         }
         Op::KeevoroAbout => {
             read::<Nothing>(request)?;
@@ -565,7 +634,12 @@ pub fn call(keevoro: &Keevoro, op: Op, backup: Option<&str>, request: Value) -> 
         }
         Op::ReportsSend => {
             let r: reports::SendReportRequest = read(request)?;
-            answer(keevoro.send_report(&r.prepared)?)
+            let picture = r.picture.as_deref().map(reports::picture_from_base64).transpose()?;
+            answer(keevoro.send_report_with_picture(&r.prepared, r.code.as_deref(), picture.as_deref())?)
+        }
+        Op::ReportsCode => {
+            let r: reports::ReportingCodeRequest = read(request)?;
+            answer(keevoro.reporting_code(&r)?)
         }
         Op::ReportsList => {
             read::<Nothing>(request)?;
@@ -574,6 +648,22 @@ pub fn call(keevoro: &Keevoro, op: Op, backup: Option<&str>, request: Value) -> 
         Op::ReportsRefresh => {
             read::<Nothing>(request)?;
             answer(keevoro.refresh_reports())
+        }
+        Op::ReportsNote => {
+            let r: reports::NoteReportRequest = read(request)?;
+            answer(keevoro.note_report(&r)?)
+        }
+        Op::ReportsAsking => {
+            read::<Nothing>(request)?;
+            answer(keevoro.reports_asking())
+        }
+        Op::ReportsHeard => {
+            let r: reports::HeardRequest = read(request)?;
+            answer(keevoro.reports_heard(&r))
+        }
+        Op::StorageCompare => {
+            let r: compare::CompareRequest = read(request)?;
+            answer(keevoro.compare_storage(&r)?)
         }
         Op::KeevoroSettings => {
             let r: SettingsRequest = read(request)?;
@@ -589,8 +679,8 @@ pub fn call(keevoro: &Keevoro, op: Op, backup: Option<&str>, request: Value) -> 
             answer(keevoro.update_offer())
         }
         Op::KeevoroReset => {
-            read::<Nothing>(request)?;
-            answer(keevoro.reset()?)
+            let r: reset::ResetRequest = read(request)?;
+            answer(keevoro.reset_with(r.galleries)?)
         }
         Op::FileKindsList => {
             read::<Nothing>(request)?;
@@ -650,13 +740,22 @@ pub fn call(keevoro: &Keevoro, op: Op, backup: Option<&str>, request: Value) -> 
         }
         Op::ScheduleRun => {
             let r: RunByItselfRequest = read(request)?;
-            answer(keevoro.run_by_itself_if_due(
-                &named()?,
-                keevoro_core::unattended::Occasion::CommandLine,
-                r.wait_minutes.unwrap_or(0),
-                r.if_due,
-                None,
-            )?)
+            let named = named()?;
+            if r.anyway {
+                answer(keevoro.run_by_itself_anyway(&named, keevoro_core::unattended::Occasion::CommandLine)?)
+            } else {
+                answer(keevoro.run_by_itself_if_due(
+                    &named,
+                    keevoro_core::unattended::Occasion::CommandLine,
+                    r.wait_minutes.unwrap_or(0),
+                    r.if_due,
+                    None,
+                )?)
+            }
+        }
+        Op::ScheduleAway => {
+            let r: schedule::AwayRequest = read(request)?;
+            answer(keevoro.away(&r))
         }
         Op::ScheduleShow => {
             read::<Nothing>(request)?;
@@ -681,6 +780,46 @@ pub fn call(keevoro: &Keevoro, op: Op, backup: Option<&str>, request: Value) -> 
         Op::BackupPutRightPlan => {
             read::<Nothing>(request)?;
             answer(open()?.put_right_plan()?)
+        }
+        Op::PluginsList => {
+            read::<Nothing>(request)?;
+            answer(crate::plugins::list(
+                &keevoro.data,
+                keevoro.secrets(),
+                Some(keevoro.log()),
+            ))
+        }
+        Op::GalleryTemplates => {
+            read::<Nothing>(request)?;
+            answer(keevoro.gallery_templates())
+        }
+        Op::GalleryLook => {
+            read::<Nothing>(request)?;
+            answer(keevoro.gallery_look(&named()?)?)
+        }
+        Op::GalleryPictures => {
+            let r: galleries::GalleryPicturesRequest = read(request)?;
+            answer(keevoro.gallery_pictures(&named()?, &r)?)
+        }
+        Op::GallerySaveKey => {
+            let r: galleries::SaveGalleryKeyRequest = read_hiding(request, &["token"])?;
+            answer(keevoro.save_gallery_key(&r)?)
+        }
+        Op::GalleryPublish => {
+            let r: galleries::PublishGalleryRequest = read_hiding(request, &["password"])?;
+            answer(keevoro.publish_gallery(&named()?, r, None)?)
+        }
+        Op::GalleryStatus => {
+            read::<Nothing>(request)?;
+            answer(keevoro.gallery_status(&named()?)?)
+        }
+        Op::GalleryLive => {
+            read::<Nothing>(request)?;
+            answer(keevoro.live_galleries()?)
+        }
+        Op::GalleryTakeDown => {
+            read::<Nothing>(request)?;
+            answer(keevoro.take_down_gallery(&named()?)?)
         }
         Op::JobsStatus => {
             let r: StatusRequest = read(request)?;

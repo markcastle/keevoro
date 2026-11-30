@@ -39,7 +39,7 @@ fn each(v: &Value) -> impl Iterator<Item = &Value> {
 /// "30 photos and 2 videos", with any other files carried along after:
 /// what was found in `v`, said the one way (`keevoro_api::words`).
 fn found_in(v: &Value) -> String {
-    keevoro_api::words::photos_and_videos(n(v, "photos"), n(v, "videos"), n(v, "others"))
+    keevoro_api::words::in_full(n(v, "photos"), n(v, "videos"), n(v, "music"), n(v, "others"))
 }
 
 /// For answers that a job says as it goes, so nothing more is needed.
@@ -197,6 +197,58 @@ pub fn sources(io: &mut Io<'_>, _: &ArgMatches, list: &Value) -> Said_ {
 /// An answer that says what happened in its own words, as `said`.
 pub fn said(io: &mut Io<'_>, _: &ArgMatches, answer: &Value) -> Said_ {
     writeln!(io.out, "{}", s(answer, "said"))?;
+    Ok(Code::Worked)
+}
+
+/// Each sentence of `said`, a line each.
+fn said_lines(io: &mut Io<'_>, answer: &Value) -> std::io::Result<()> {
+    for line in each(answer.get("said").unwrap_or(&Value::Null)).filter_map(Value::as_str) {
+        writeln!(io.out, "{line}")?;
+    }
+    Ok(())
+}
+
+pub fn found_at(io: &mut Io<'_>, _: &ArgMatches, found: &Value) -> Said_ {
+    said_lines(io, found)?;
+    let sources: Vec<&Value> = each(found.get("sources").unwrap_or(&Value::Null)).collect();
+    if !sources.is_empty() {
+        writeln!(io.out, "Its sources, on the computer it came from:")?;
+        for source in sources {
+            writeln!(io.out, "  {} ({})", s(source, "name"), s(source, "wasAt"))?;
+        }
+    }
+    if matches!(s(found, "found"), "notes" | "earlierNotes") {
+        writeln!(
+            io.out,
+            "To open it on this computer: keevoro backups open-from, with the same place."
+        )?;
+    }
+    Ok(Code::Worked)
+}
+
+pub fn opened_from(io: &mut Io<'_>, _: &ArgMatches, opened: &Value) -> Said_ {
+    said_lines(io, opened)?;
+    for source in each(opened.get("waiting").unwrap_or(&Value::Null)) {
+        writeln!(
+            io.out,
+            "{} was in {} there. To connect it here: keevoro sources connect-again {} <folder> --backup \"{}\"",
+            s(source, "name"),
+            s(source, "wasAt"),
+            source.get("id").and_then(Value::as_i64).unwrap_or_default(),
+            s(opened, "name")
+        )?;
+    }
+    Ok(Code::Worked)
+}
+
+pub fn connected_again(io: &mut Io<'_>, _: &ArgMatches, connected: &Value) -> Said_ {
+    writeln!(
+        io.out,
+        "{} is now {} on this computer.",
+        s(connected, "name"),
+        s(connected, "place")
+    )?;
+    writeln!(io.out, "{}", s(connected, "said"))?;
     Ok(Code::Worked)
 }
 
@@ -818,6 +870,9 @@ pub fn last_backup(io: &mut Io<'_>, _: &ArgMatches, said: &Value) -> Said_ {
 
 pub fn wants(io: &mut Io<'_>, _: &ArgMatches, view: &Value) -> Said_ {
     writeln!(io.out, "{}", s(view, "said"))?;
+    if yes(view, "looksAgain") {
+        writeln!(io.out, "To find it now: keevoro look --again")?;
+    }
     Ok(Code::Worked)
 }
 
@@ -849,6 +904,21 @@ pub fn previews(io: &mut Io<'_>, _: &ArgMatches, wanted: &Value) -> Said_ {
         writeln!(io.out, "This backup also makes previews, for a gallery to show.")?;
     } else {
         writeln!(io.out, "This backup sends the originals alone, with no previews.")?;
+    }
+    Ok(Code::Worked)
+}
+
+pub fn tiny_images(io: &mut Io<'_>, _: &ArgMatches, left_out: &Value) -> Said_ {
+    if left_out.as_bool().unwrap_or(false) {
+        writeln!(
+            io.out,
+            "This backup leaves out tiny pictures, under 300 px, as probably not photos. `keevoro set-aside` lists them."
+        )?;
+    } else {
+        writeln!(
+            io.out,
+            "This backup keeps tiny pictures, under 300 px, like any other photo."
+        )?;
     }
     Ok(Code::Worked)
 }
@@ -1008,13 +1078,39 @@ pub fn log(io: &mut Io<'_>, _: &ArgMatches, text: &Value) -> Said_ {
 
 /// What `keevoro report` made or sent: with --dry-run the report exactly as
 /// it would go, otherwise the reference to quote.
-pub fn report(io: &mut Io<'_>, _: &ArgMatches, answer: &Value) -> Said_ {
+pub fn report(io: &mut Io<'_>, m: &ArgMatches, answer: &Value) -> Said_ {
     match answer.get("body").and_then(Value::as_str) {
         Some(body) => {
             writeln!(io.out, "This is exactly what would be sent. Nothing has been sent.")?;
             writeln!(io.out, "{body}")?;
+            // The code itself is never shown, only that it goes.
+            let typed = m.try_get_one::<bool>("code-from-stdin").ok().flatten() == Some(&true);
+            if typed || yes(answer, "withCode") {
+                writeln!(io.out, "Your reporting code")?;
+            }
+            // The picture was read and checked before this was made.
+            let picture = m.try_get_one::<std::path::PathBuf>("picture").ok().flatten();
+            if let Some(size) = picture.and_then(|p| std::fs::metadata(p).ok()).map(|m| m.len()) {
+                writeln!(io.out, "{}", keevoro_api::reports::picture_line(size))?;
+            }
         }
-        None => writeln!(io.out, "{}", s(answer, "said"))?,
+        None => {
+            writeln!(io.out, "{}", s(answer, "said"))?;
+            for quietly in ["codeSaid", "pictureSaid"] {
+                if let Some(said) = answer.get(quietly).and_then(Value::as_str) {
+                    writeln!(io.out, "{said}")?;
+                }
+            }
+        }
+    }
+    Ok(Code::Worked)
+}
+
+pub fn reporting_code(io: &mut Io<'_>, _: &ArgMatches, answer: &Value) -> Said_ {
+    if yes(answer, "hasCode") {
+        writeln!(io.out, "A reporting code is kept on this computer.")?;
+    } else {
+        writeln!(io.out, "No reporting code is kept on this computer.")?;
     }
     Ok(Code::Worked)
 }
@@ -1113,24 +1209,63 @@ pub fn reset(io: &mut Io<'_>, _: &ArgMatches, done: &Value) -> Said_ {
     for folder in each(done.get("leftAlone").unwrap_or(&Value::Null)).filter_map(Value::as_str) {
         writeln!(io.out, "Left alone, because it is not Keevoro's own: {folder}")?;
     }
+    for backup in each(done.get("galleriesTakenDown").unwrap_or(&Value::Null)).filter_map(Value::as_str) {
+        writeln!(io.out, "Took down your gallery for {backup} first.")?;
+    }
+    for gallery in each(done.get("galleriesLeftUp").unwrap_or(&Value::Null)) {
+        writeln!(
+            io.out,
+            "{}. You chose to leave it up, so anyone with the link can still see it. To take it down yourself, delete the Worker named {} in Cloudflare's dashboard, under Workers & Pages.",
+            s(gallery, "said"),
+            s(gallery, "worker")
+        )?;
+    }
     Ok(Code::Worked)
 }
 
-/// One line of the list of kinds, as `keevoro kinds` shows it.
-fn kind_line(kind: &Value) -> String {
-    format!(
+/// One line of the list of kinds, as `keevoro kinds` shows it; with
+/// `about`, what a built-in kind is goes on the line under it.
+fn kind_line(kind: &Value, about: bool) -> String {
+    let line = format!(
         ".{:<10} {:<6} {:<9} {}",
         s(kind, "ending"),
         s(kind, "kind"),
         if yes(kind, "builtIn") { "built in" } else { "yours" },
         if yes(kind, "on") { "on" } else { "off" }
-    )
+    );
+    let line = match (yes(kind, "unsure"), s(kind, "kind")) {
+        (true, "music") => format!("{line}  (often something else)"),
+        (true, _) => format!("{line}  (often not a photo or video)"),
+        _ => line,
+    };
+    match kind.get("about").and_then(Value::as_str) {
+        Some(said) if about => format!("{line}\n            {said}"),
+        _ => line,
+    }
 }
 
-pub fn kinds(io: &mut Io<'_>, _: &ArgMatches, list: &Value) -> Said_ {
+/// The list of kinds: the usual ones and your own, or with `--all` every
+/// one. The less common kinds are looked for all the same, so how many
+/// there are is said.
+pub fn kinds(io: &mut Io<'_>, m: &ArgMatches, list: &Value) -> Said_ {
+    let all = matches!(m.try_get_one::<bool>("all"), Ok(Some(true)));
+    let about = matches!(m.try_get_one::<bool>("about"), Ok(Some(true)));
     writeln!(io.out, "{:<11} {:<6} {:<9} looked for", "ending", "kind", "from")?;
-    for kind in each(list) {
-        writeln!(io.out, "{}", kind_line(kind))?;
+    let (shown, hidden): (Vec<&Value>, Vec<&Value>) = each(list).partition(|k| all || yes(k, "usual"));
+    for kind in shown {
+        writeln!(io.out, "{}", kind_line(kind, about))?;
+    }
+    if !hidden.is_empty() {
+        let off = hidden.iter().filter(|k| !yes(k, "on")).count();
+        writeln!(
+            io.out,
+            "And {}, looked for too{}: keevoro kinds --all lists them.",
+            count(hidden.len(), "less common kind"),
+            match off {
+                0 => String::new(),
+                off => format!(" but {off} switched off"),
+            }
+        )?;
     }
     writeln!(
         io.out,
@@ -1144,6 +1279,7 @@ pub fn kind_changed(io: &mut Io<'_>, _: &ArgMatches, kind: &Value) -> Said_ {
     let what = match s(kind, "kind") {
         "video" => "videos",
         "other" => "other files",
+        "music" => "music",
         _ => "photos",
     };
     if yes(kind, "on") {
@@ -1268,9 +1404,10 @@ pub fn last_word(io: &mut Io<'_>, last: Option<&Said>) -> std::io::Result<()> {
                     io.out,
                     "Looked through {}: found {}.",
                     e.name,
-                    keevoro_api::words::photos_and_videos(
+                    keevoro_api::words::in_full(
                         usize::try_from(e.photos).unwrap_or(usize::MAX),
                         usize::try_from(e.videos).unwrap_or(usize::MAX),
+                        usize::try_from(e.music).unwrap_or(usize::MAX),
                         usize::try_from(e.others).unwrap_or(usize::MAX),
                     )
                 )?;
@@ -1325,7 +1462,7 @@ pub fn last_word(io: &mut Io<'_>, last: Option<&Said>) -> std::io::Result<()> {
                     io.out,
                     "{:>9}  {}  {}{note}",
                     bytes(hint.bytes),
-                    keevoro_api::words::photos_and_videos(hint.photos, hint.videos, hint.others),
+                    keevoro_api::words::in_full(hint.photos, hint.videos, hint.music, hint.others),
                     hint.folder
                 )?;
                 if let Some(online) = &hint.online_only_said {
@@ -1354,6 +1491,21 @@ pub fn last_word(io: &mut Io<'_>, last: Option<&Said>) -> std::io::Result<()> {
         Some(Said::Check(e)) => {
             writeln!(io.out, "Checked {} for duplicates.", count(e.done, "file"))?;
         }
+        Some(Said::Gallery(e)) => {
+            if let Some(address) = &e.address {
+                writeln!(
+                    io.out,
+                    "Published, showing {}. Anyone with this address can see it:",
+                    count(e.shown.unwrap_or_default(), "picture")
+                )?;
+                writeln!(io.out, "{address}")?;
+            } else if e.stopped {
+                writeln!(io.out, "Stopped, as you asked. The gallery was not published.")?;
+            }
+            if let Some(problem) = e.problem.as_ref().filter(|_| !e.stopped) {
+                writeln!(io.err, "{problem}")?;
+            }
+        }
         Some(Said::Survey(_)) => {}
         None => writeln!(
             io.err,
@@ -1364,6 +1516,75 @@ pub fn last_word(io: &mut Io<'_>, last: Option<&Said>) -> std::io::Result<()> {
 }
 
 /// When a backup backs up by itself, when next, and its last few runs.
+/// `keevoro background`: how a backup by itself waits for a good moment.
+pub fn background(io: &mut Io<'_>, _: &ArgMatches, view: &Value) -> Said_ {
+    let on = |name: &str| view.get(name).and_then(Value::as_bool) == Some(true);
+    writeln!(
+        io.out,
+        "{}",
+        if on("waitOnBattery") {
+            "Waits while this computer is on battery and less than half charged."
+        } else {
+            "Runs on battery too."
+        }
+    )?;
+    let metered = match (on("meteredKnown"), on("waitOnMetered")) {
+        (false, _) => "This computer can't say whether its connection is metered, so a backup to cloud storage doesn't wait for one.",
+        (true, true) => "A backup to cloud storage waits while the connection is metered.",
+        (true, false) => "A backup to cloud storage runs on a metered connection too.",
+    };
+    writeln!(io.out, "{metered}")?;
+    match view.get("betweenSaid").and_then(Value::as_str) {
+        Some(hours) => writeln!(io.out, "Starts by itself only {hours}.")?,
+        None => writeln!(io.out, "Starts by itself at any hour.")?,
+    }
+    Ok(Code::Worked)
+}
+
+/// `keevoro sources on-arrival`.
+pub fn on_arrival(io: &mut Io<'_>, _: &ArgMatches, view: &Value) -> Said_ {
+    if view.get("on").and_then(Value::as_bool) == Some(true) {
+        writeln!(
+            io.out,
+            "Backed up by itself whenever it is plugged in, while the Keevoro app is running."
+        )?;
+    } else {
+        writeln!(io.out, "Not backed up by itself when it is plugged in.")?;
+    }
+    Ok(Code::Worked)
+}
+
+/// `keevoro away`: what every backup did by itself, as "While you were
+/// away" says it.
+pub fn away(io: &mut Io<'_>, _: &ArgMatches, view: &Value) -> Said_ {
+    let list = |name: &str| view.get(name).and_then(Value::as_array).cloned().unwrap_or_default();
+    let words = |v: &Value, name: &str| v.get(name).and_then(Value::as_str).unwrap_or_default().to_string();
+    let (backups, waiting) = (list("backups"), list("waiting"));
+    if backups.is_empty() && waiting.is_empty() {
+        writeln!(io.out, "Nothing ran by itself in that time.")?;
+        return Ok(Code::Worked);
+    }
+    for backup in &backups {
+        writeln!(io.out, "{}", words(backup, "backup"))?;
+        for run in backup.get("runs").and_then(Value::as_array).into_iter().flatten() {
+            writeln!(io.out, "  {}: {}", words(run, "when"), words(run, "said"))?;
+            if let Some(caught_up) = run.get("caughtUp").and_then(Value::as_str) {
+                writeln!(io.out, "    {caught_up}")?;
+            }
+        }
+        if let Some(missed) = backup.get("missed").and_then(Value::as_str) {
+            writeln!(io.out, "  {missed}")?;
+        }
+    }
+    if !waiting.is_empty() {
+        writeln!(io.out, "Waiting for your say:")?;
+        for wait in &waiting {
+            writeln!(io.out, "  {}: {}", words(wait, "backup"), words(wait, "said"))?;
+        }
+    }
+    Ok(Code::Worked)
+}
+
 pub fn schedule(io: &mut Io<'_>, _: &ArgMatches, view: &Value) -> Said_ {
     let Some(every) = view.get("every").and_then(Value::as_str) else {
         if view.get("unreadable").and_then(Value::as_bool) == Some(true) {
@@ -1406,6 +1627,224 @@ pub fn schedule(io: &mut Io<'_>, _: &ArgMatches, view: &Value) -> Said_ {
                 run.get("said").and_then(Value::as_str).unwrap_or_default()
             )?;
         }
+    }
+    Ok(Code::Worked)
+}
+
+/// `keevoro plugins`
+pub fn plugins(io: &mut Io<'_>, _: &ArgMatches, list: &Value) -> Said_ {
+    for plugin in each(list) {
+        writeln!(
+            io.out,
+            "{} {}  ({}, {})",
+            s(plugin, "name"),
+            s(plugin, "version"),
+            s(plugin, "mark"),
+            if yes(plugin, "sandboxed") {
+                "sandboxed"
+            } else {
+                "not sandboxed"
+            }
+        )?;
+        writeln!(io.out, "  {}", s(plugin, "purpose"))?;
+        let hosts: Vec<&str> = each(&plugin["hosts"]).filter_map(Value::as_str).collect();
+        if hosts.is_empty() {
+            writeln!(io.out, "  Reaches nothing on the internet.")?;
+        } else {
+            writeln!(io.out, "  May reach only {}.", hosts.join(", "))?;
+        }
+        for key in each(&plugin["keys"]) {
+            writeln!(
+                io.out,
+                "  Asks for: {} ({})",
+                s(key, "label"),
+                if yes(key, "saved") {
+                    "kept in the keychain"
+                } else {
+                    "not given yet"
+                }
+            )?;
+        }
+        if let Some(problem) = plugin.get("problem").and_then(Value::as_str) {
+            writeln!(io.err, "{problem}")?;
+        }
+    }
+    Ok(Code::Worked)
+}
+
+/// `keevoro gallery templates`
+pub fn gallery_templates(io: &mut Io<'_>, _: &ArgMatches, list: &Value) -> Said_ {
+    for template in each(list) {
+        writeln!(io.out, "{} ({})", s(template, "name"), s(template, "id"))?;
+        writeln!(io.out, "  {}", s(template, "purpose"))?;
+        for setting in each(&template["settings"]) {
+            let choices: Vec<&str> = each(&setting["choices"]).filter_map(Value::as_str).collect();
+            let default = match &setting["default"] {
+                Value::Bool(true) => "on".to_string(),
+                Value::Bool(false) => "off".to_string(),
+                other => other.as_str().unwrap_or_default().to_string(),
+            };
+            let can = if choices.is_empty() {
+                String::new()
+            } else {
+                format!(": {}", choices.join(", "))
+            };
+            writeln!(
+                io.out,
+                "  --setting {}=...  {}{can} (unless you say, {default})",
+                s(setting, "name"),
+                s(setting, "label")
+            )?;
+        }
+    }
+    Ok(Code::Worked)
+}
+
+/// `keevoro gallery`
+pub fn gallery_look(io: &mut Io<'_>, _: &ArgMatches, look: &Value) -> Said_ {
+    if let Some(published) = look.get("published").filter(|p| p.is_object()) {
+        if yes(published, "live") {
+            writeln!(io.out, "Published: {}", s(published, "said"))?;
+            writeln!(io.out, "{}", s(published, "address"))?;
+        } else {
+            writeln!(
+                io.out,
+                "Not up now. Last published with {} `keevoro gallery publish` puts it back as it was.",
+                s(published, "said").to_lowercase()
+            )?;
+        }
+    }
+    if !yes(look, "suits") {
+        writeln!(io.out, "{}", s(look, "notSuited"))?;
+        return Ok(Code::Worked);
+    }
+    writeln!(io.out, "A gallery shows pictures from {}.", s(look, "destination"))?;
+    if !yes(look, "tokenSaved") {
+        writeln!(
+            io.out,
+            "It needs your Cloudflare API token first: `keevoro gallery key`."
+        )?;
+    }
+    for c in each(&look["collections"]) {
+        let within: Vec<&str> = each(&c["within"]).filter_map(Value::as_str).collect();
+        let name = if within.is_empty() {
+            s(c, "title").to_string()
+        } else {
+            format!("{} / {}", within.join(" / "), s(c, "title"))
+        };
+        let not_ready = n(c, "notReady");
+        writeln!(
+            io.out,
+            "  {name}  {}{}  (--collection {})",
+            keevoro_api::words::in_full(n(c, "photos"), n(c, "videos"), 0, 0),
+            if not_ready > 0 {
+                format!(", {} without previews yet", count(not_ready, "picture"))
+            } else {
+                String::new()
+            },
+            s(c, "id")
+        )?;
+    }
+    if each(&look["collections"]).next().is_some() {
+        writeln!(
+            io.out,
+            "To show only some pictures of a collection, `keevoro gallery pictures COLLECTION` lists them with their ids."
+        )?;
+    }
+    if let Some(said) = look.get("notReadySaid").and_then(Value::as_str) {
+        writeln!(io.out, "{said}")?;
+    }
+    if n(look, "notSent") > 0 {
+        let waiting = n(look, "notSent");
+        writeln!(
+            io.out,
+            "{} being kept {} not backed up there yet, so a gallery can't show {} until the next backup.",
+            if waiting == 1 {
+                "1 photo or video".to_string()
+            } else {
+                format!("{} photos and videos", thousands(waiting))
+            },
+            if waiting == 1 { "is" } else { "are" },
+            if waiting == 1 { "it" } else { "them" }
+        )?;
+    }
+    if look.get("published").is_none_or(Value::is_null) {
+        writeln!(io.out, "What it may cost:")?;
+        for line in each(&look["cost"]).filter_map(Value::as_str) {
+            writeln!(io.out, "  {line}")?;
+        }
+        writeln!(io.out, "  Cloudflare's own prices: {}", s(look, "pricing"))?;
+    }
+    Ok(Code::Worked)
+}
+
+/// `keevoro gallery pictures`
+pub fn gallery_pictures(io: &mut Io<'_>, _: &ArgMatches, answer: &Value) -> Said_ {
+    let all: Vec<&Value> = each(&answer["pictures"]).collect();
+    let not_ready = all.iter().filter(|p| !yes(p, "ready")).count();
+    writeln!(io.out, "{}: {}", s(answer, "title"), count(all.len(), "picture"))?;
+    for p in &all {
+        let mut about = Vec::new();
+        if yes(p, "video") {
+            about.push("video");
+        }
+        if !yes(p, "ready") {
+            about.push("no preview in the bucket yet");
+        }
+        let about = if about.is_empty() {
+            String::new()
+        } else {
+            format!("  ({})", about.join(", "))
+        };
+        writeln!(io.out, "  {}  {}{about}", s(p, "id"), s(p, "name"))?;
+    }
+    if not_ready > 0 {
+        writeln!(
+            io.out,
+            "{} {} no preview in the bucket yet, so {} can't be shown until a backup sends {}.",
+            count(not_ready, "picture"),
+            if not_ready == 1 { "has" } else { "have" },
+            if not_ready == 1 { "it" } else { "they" },
+            if not_ready == 1 {
+                "its preview"
+            } else {
+                "their previews"
+            }
+        )?;
+    }
+    if !all.is_empty() {
+        writeln!(
+            io.out,
+            "To show only some: keevoro gallery publish --pictures \"{}=ID,ID\"",
+            s(answer, "collection")
+        )?;
+    }
+    Ok(Code::Worked)
+}
+
+/// `keevoro gallery key`
+pub fn gallery_key(io: &mut Io<'_>, _: &ArgMatches, answer: &Value) -> Said_ {
+    if yes(answer, "saved") {
+        writeln!(
+            io.out,
+            "Your Cloudflare API token is kept in this computer's keychain. It is never shown again."
+        )?;
+    } else {
+        writeln!(io.out, "No Cloudflare API token is kept on this computer.")?;
+    }
+    Ok(Code::Worked)
+}
+
+/// `keevoro gallery status`
+pub fn gallery_status(io: &mut Io<'_>, _: &ArgMatches, answer: &Value) -> Said_ {
+    writeln!(io.out, "{}", s(answer, "said"))?;
+    Ok(Code::Worked)
+}
+
+/// `keevoro gallery take-down`
+pub fn gallery_taken_down(io: &mut Io<'_>, _: &ArgMatches, answer: &Value) -> Said_ {
+    for line in each(&answer["said"]).filter_map(Value::as_str) {
+        writeln!(io.out, "{line}")?;
     }
     Ok(Code::Worked)
 }

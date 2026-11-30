@@ -16,6 +16,10 @@
 //! - **v1** ([`GalleryV1`]) is the older `gallery.json` that the existing
 //!   gallery site reads. It is produced from a v2 index so both always agree.
 //!
+//! A gallery template does not read either. It reads a list made from the
+//! index that holds only what its owner chose ([`gallery`]), so that it
+//! cannot give away anything that was left out.
+//!
 //! This crate only builds data. It never reads a disk or a network; the
 //! caller decides what goes in and where the result is written.
 //!
@@ -29,6 +33,14 @@ use keevoro_core::{DateGuess, DateSource, MediaKind};
 use schemars::JsonSchema;
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
+
+pub mod gallery;
+
+pub use gallery::{
+    build_gallery, gallery_list_schema_json, gallery_schema_json, shows_in_a_gallery, Chosen, Gallery,
+    GalleryCollection, GalleryDateSource, GalleryInput, GalleryItem, GalleryKind, GalleryPart, GalleryPaths,
+    SettingValue, GALLERY_CONTRACT, ITEMS_PER_PART,
+};
 
 pub const SCHEMA_NAME: &str = "keevoro.index/2";
 
@@ -62,9 +74,12 @@ pub struct RenditionRule {
 pub enum ItemType {
     Photo,
     Video,
-    /// A file the person asked Keevoro to carry along (music, a document):
-    /// kept exactly, with no renditions, in an album named after its folder.
+    /// A file the person asked Keevoro to carry along (a document): kept
+    /// exactly, with no renditions, in an album named after its folder.
     Other,
+    /// A song, a recording or a playlist: kept exactly, with no
+    /// renditions, in an album named after its folder.
+    Music,
 }
 
 /// Where an item's date came from, so a gallery can show a weak guess as
@@ -91,7 +106,7 @@ impl From<DateSource> for IndexDateSource {
     }
 }
 
-/// One photo, video or other file.
+/// One photo, video, track of music or other file.
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Item {
@@ -225,6 +240,7 @@ pub fn build_index(base_url: &str, generated_at_unix: i64, albums: &[AlbumInput]
                     MediaKind::Photo => ItemType::Photo,
                     MediaKind::Video => ItemType::Video,
                     MediaKind::Other => ItemType::Other,
+                    MediaKind::Music => ItemType::Music,
                 },
                 path: i.path,
                 taken: i.date.map(|d| d.date.to_string()),
@@ -449,3 +465,6 @@ fn utc_timestamp(unix: i64) -> String {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod gallery_tests;

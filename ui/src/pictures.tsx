@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { kindWords } from './fileKindWords'
 import { length } from './format'
 import { NotNeeded, photoKey } from './pictureQueue'
 import type { Backend, Photo } from './backend'
@@ -68,7 +69,10 @@ export function Picture(props: {
     }
   }, [id, asking, again])
 
-  const words = props.missing ?? (failed ? (props.isVideo ? 'Video' : (props.cannot ?? 'No preview')) : null)
+  // Why there is no picture. One that could not be made also says what
+  // kind of file it is, so the reason shows without hovering.
+  const kind = !props.missing && failed ? kindWords(props.name, props.isVideo) : null
+  const words = props.missing ?? (failed ? (props.cannot ?? 'No preview') : null)
   return (
     <div
       className={`${words ? 'picture missing' : url ? 'picture' : 'picture loading'}${props.leftOut ? ' left-out' : ''}`}
@@ -87,7 +91,12 @@ export function Picture(props: {
           }}
         />
       )}
-      {words && <span>{words}</span>}
+      {words && (
+        <span>
+          {kind && <b className="kind-of-file">{kind}</b>}
+          {words}
+        </span>
+      )}
       {props.isVideo && url && !words && <span className="play" aria-label="Video" />}
       {props.leftOut && (
         <span className="out-mark" title={`Left out: ${props.leftOut}`}>

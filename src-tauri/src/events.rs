@@ -90,6 +90,7 @@ pub(crate) mod tests {
             photos: 1,
             videos: 2,
             others: 5,
+            music: 6,
             files: 3,
             folder: "DCIM".into(),
             reading: Some(("a.mov".into(), 4)),
@@ -150,6 +151,8 @@ pub(crate) mod tests {
             other_bytes: 1,
             carried: 4,
             carried_bytes: 40,
+            music: 5,
+            music_bytes: 50,
             folders: 3,
         };
         assert_eq!(keys(&top), fields_of("TopBox"));
@@ -159,6 +162,7 @@ pub(crate) mod tests {
             photos: 3,
             videos: 4,
             others: 6,
+            music: 6,
             sizing: true,
             top: vec![top],
         };
@@ -168,6 +172,7 @@ pub(crate) mod tests {
             photos: 1,
             videos: 2,
             others: 7,
+            music: 6,
             bytes: 3,
             likely_photos: true,
             already_a_source: false,
@@ -191,6 +196,20 @@ pub(crate) mod tests {
             online_only_said: Some("4 files here are in OneDrive only.".into()),
         };
         assert_eq!(keys(&found), fields_of("Survey"));
+        let gallery = keevoro_api::jobs::GalleryEvent {
+            gallery: "family-photos".into(),
+            step: "Published".into(),
+            done: 7,
+            total: 7,
+            finished: true,
+            stopped: true,
+            address: Some("https://keevoro-family-photos.family-example.workers.dev/Q7cWm2Lx9pTzR4vNa8bKe3/".into()),
+            shown: Some(11),
+            problem: Some("x".into()),
+            problem_kind: Some("refused".into()),
+            problem_about: Some("token".into()),
+        };
+        assert_eq!(keys(&gallery), fields_of("GalleryEvent"));
 
         // Each goes out exactly as it is, under the name the screens
         // subscribe to; a survey's findings are an answer, not an event.
@@ -199,6 +218,7 @@ pub(crate) mod tests {
             Said::Send(send),
             Said::Check(check),
             Said::Survey(survey),
+            Said::Gallery(gallery),
         ] {
             let name = window_event(&said).unwrap();
             assert!(

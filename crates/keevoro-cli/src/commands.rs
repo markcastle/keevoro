@@ -208,6 +208,69 @@ fn destination(ctx: &Ctx<'_>, typed: &str) -> Result<usize, Failure> {
         .unwrap_or_default())
 }
 
+/// `--pictures COLLECTION=ID,ID`: a collection, by its id or name, and the
+/// ids of the only pictures from it to show. The ids are letters and
+/// digits, so the last `=` is the one between the two.
+pub(crate) fn pictures_choice(typed: &str) -> Result<(String, Vec<String>), Failure> {
+    let wrong = || {
+        Failure::not_understood(format!(
+            "--pictures is a collection and the ids of its pictures to show, such as \
+             --pictures \"Holiday videos=9f2c4be1a07d3300,4be1a07d33009f2c\", not \"{typed}\". \
+             `keevoro gallery pictures COLLECTION` lists the ids."
+        ))
+    };
+    let (collection, ids) = typed.rsplit_once('=').ok_or_else(wrong)?;
+    let ids: Vec<String> = ids
+        .split([',', ' '])
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .map(str::to_string)
+        .collect();
+    if collection.trim().is_empty() || ids.is_empty() {
+        return Err(wrong());
+    }
+    Ok((collection.trim().to_string(), ids))
+}
+
+/// Refuses a reset while a gallery is still up, saying which, what a reset
+/// would mean for it and how to say what to do.
+fn galleries_up(ctx: &Ctx<'_>) -> Result<(), Failure> {
+    let up = ctx.ask(Op::GalleryLive, json!({}))?;
+    let up = up.as_array().cloned().unwrap_or_default();
+    if up.is_empty() {
+        return Ok(());
+    }
+    let words = |g: &Value, field: &str| g.get(field).and_then(Value::as_str).unwrap_or_default().to_string();
+    let mut said: Vec<String> = up.iter().map(|g| format!("{}.", words(g, "said"))).collect();
+    said.push(keevoro_api::galleries::at_reset::after_a_reset(up.len()));
+    said.extend(up.iter().map(|g| words(g, "byHand")));
+    let it = if up.len() == 1 { "it" } else { "them" };
+    said.push(format!(
+        "Give --take-down-galleries to take {it} down first, or --leave-galleries-up to reset and leave {it} up."
+    ));
+    Err(Failure::new(Code::Refused, said.join("\n")))
+}
+
+/// A collection for a gallery by its id, or its title when only one has it.
+fn gallery_collection(ctx: &Ctx<'_>, typed: &str) -> Result<String, Failure> {
+    let look = ctx.ask(Op::GalleryLook, json!({}))?;
+    if look.get("suits").and_then(Value::as_bool) != Some(true) {
+        return Err(Failure::new(Code::Refused, field(&look, "notSuited").to_string()));
+    }
+    let typed = typed.trim();
+    let list = look.get("collections").cloned().unwrap_or(Value::Null);
+    if let Ok(found) = one_of(&list, |c| field(c, "id") == typed, String::new, String::new) {
+        return Ok(field(found, "id").to_string());
+    }
+    let found = one_of(
+        &list,
+        |c| field(c, "title").eq_ignore_ascii_case(typed),
+        || format!("This backup has no collection called \"{typed}\" in its bucket. `keevoro gallery` lists them."),
+        || format!("More than one collection is called \"{typed}\". Give its id, as `keevoro gallery` lists them."),
+    )?;
+    Ok(field(found, "id").to_string())
+}
+
 fn job(m: &ArgMatches) -> Result<Value, Failure> {
     match text(m, "job") {
         None => Ok(Value::Null),
@@ -272,6 +335,26 @@ pub static ROWS: &[Row] = &[
             ))
         },
         show: show::started,
+    },
+    Row {
+        words: &["backups", "find-at"],
+        ops: &[Op::BackupsFindAt],
+        about: Some(
+            "Looks for a Keevoro backup in a folder or in cloud storage, from the notes Keevoro keeps beside every backup, and says what it holds. Changes nothing. Open it with `keevoro backups open-from`.",
+        ),
+        args: crate::keys::args,
+        ask: |_, m, io| Ok((Op::BackupsFindAt, crate::keys::request(m, io)?)),
+        show: show::found_at,
+    },
+    Row {
+        words: &["backups", "open-from"],
+        ops: &[Op::BackupsOpenFrom],
+        about: Some(
+            "Opens a backup that is already somewhere (on a new computer, or after a reinstall) from Keevoro's notes there, as a backup on this computer going to that place. Nothing there is sent again. Keys go to this computer's keychain and are never shown or written down.",
+        ),
+        args: crate::keys::args,
+        ask: |_, m, io| Ok((Op::BackupsOpenFrom, crate::keys::request(m, io)?)),
+        show: show::opened_from,
     },
     Row {
         words: &["backups", "rename"],
@@ -499,6 +582,24 @@ pub static ROWS: &[Row] = &[
         show: show::nothing_more,
     },
     Row {
+        words: &["sources", "connect-again"],
+        ops: &[Op::SourcesConnectAgain],
+        about: Some(
+            "Says where a source of a backup opened from its notes is on this computer. Keevoro never guesses: only you know where these photos live here. Then look through it again with `keevoro look --again`.",
+        ),
+        args: |c| {
+            c.arg(arg("source", "The source's number, place or name").required(true))
+                .arg(arg("place", "The drive or folder where its files are on this computer").required(true))
+        },
+        ask: |c, m, _| {
+            Ok((
+                Op::SourcesConnectAgain,
+                json!({ "source": source(c, &required(m, "source"))?, "place": required(m, "place") }),
+            ))
+        },
+        show: show::connected_again,
+    },
+    Row {
         words: &["sources", "forget"],
         ops: &[Op::SourcesForget],
         about: None,
@@ -562,6 +663,23 @@ pub static ROWS: &[Row] = &[
             ))
         },
         show: show::said,
+    },
+    Row {
+        words: &["sources", "on-arrival"],
+        ops: &[Op::SourcesOnArrival],
+        about: Some(
+            "Whether a source (a card or a drive) is backed up by itself whenever it is plugged in, while the Keevoro app is running. Give on or off to change it; it is off unless you turn it on. Keevoro waits a few seconds after it is plugged in, backs it up at most once in ten minutes, never while paused, and never a different drive at the same place.",
+        ),
+        args: |c| {
+            c.arg(arg("source", "The source's number, place or name").required(true))
+                .arg(arg("on", "on or off").value_parser(["on", "off"]))
+        },
+        ask: |c, m, _| {
+            let source = source(c, &required(m, "source"))?;
+            let on = text(m, "on").map(|w| w == "on");
+            Ok((Op::SourcesOnArrival, json!({ "source": source, "on": on })))
+        },
+        show: show::on_arrival,
     },
     Row {
         words: &["sources", "wants"],
@@ -811,7 +929,7 @@ pub static ROWS: &[Row] = &[
         words: &["run"],
         ops: &[Op::BackupRun, Op::ScheduleRun],
         about: Some(
-            "Backs up to every destination, originals first. With --unattended, runs as a schedule does, for a system scheduler: looks through the sources again, holds back what needs your say, waits while this computer is on battery or busy, and sends what is new.",
+            "Looks through the sources for anything new, then backs up to every destination, originals first. With --unattended, runs as a schedule does, for a system scheduler: looks through the sources again, holds back what needs your say, waits while this computer is on battery or busy, and sends what is new.",
         ),
         args: |c| {
             c.arg(flag(
@@ -822,6 +940,13 @@ pub static ROWS: &[Row] = &[
                 flag(
                     "if-due",
                     "With --unattended, only when the backup's schedule says a run is due: once however many were missed, and never twice with the app",
+                )
+                .requires("unattended"),
+            )
+            .arg(
+                flag(
+                    "anyway",
+                    "With --unattended, start now without waiting for a good moment: not on battery, a metered connection, a busy computer or the hours chosen",
                 )
                 .requires("unattended"),
             )
@@ -841,6 +966,9 @@ pub static ROWS: &[Row] = &[
                 }
                 if m.get_flag("if-due") {
                     ask["ifDue"] = json!(true);
+                }
+                if m.get_flag("anyway") {
+                    ask["anyway"] = json!(true);
                 }
                 Ok((Op::ScheduleRun, ask))
             } else {
@@ -975,10 +1103,23 @@ pub static ROWS: &[Row] = &[
         show: show::previews,
     },
     Row {
+        words: &["tiny-images"],
+        ops: &[Op::BackupTinyImages],
+        about: Some(
+            "Whether this backup leaves out tiny pictures, under 300 px, as probably not photos. Give on or off to change it.",
+        ),
+        args: |c| c.arg(arg("left-out", "on or off")),
+        ask: |_, m, _| {
+            let left_out = text(m, "left-out").map(|w| on_off(&w)).transpose()?;
+            Ok((Op::BackupTinyImages, json!({ "leftOut": left_out })))
+        },
+        show: show::tiny_images,
+    },
+    Row {
         words: &["wants"],
         ops: &[Op::BackupWants],
         about: Some(
-            "What this backup is for: photos, videos and, once a kind of other file is on the list, other files. Give one or more of them to change it; it counts at once, and nothing already backed up is touched.",
+            "What this backup is for: photos, videos, music and, once a kind of other file is on the list, other files. Give one or more of them to change it; it counts at once, and nothing already backed up is touched. Music is looked for only once it is asked for: then look through the sources again (keevoro look --again).",
         ),
         args: |c| c.arg(Arg::new("wants").value_name("KINDS").num_args(1..).help(WANTS_HELP)),
         ask: |_, m, _| Ok((Op::BackupWants, json!({ "wants": wants_typed(m, "wants") }))),
@@ -1058,6 +1199,67 @@ pub static ROWS: &[Row] = &[
         show: show::about,
     },
     Row {
+        words: &["background"],
+        ops: &[Op::BackgroundSettings],
+        about: Some(
+            "How a backup by itself waits for a good moment: while this computer is on battery and less than half charged, on a metered connection (for cloud storage; only Windows can tell), and outside the hours you choose. With nothing given, says how it is now.",
+        ),
+        args: |c| {
+            c.arg(
+                arg("wait-on-battery", "on or off")
+                    .long("wait-on-battery")
+                    .value_parser(["on", "off"]),
+            )
+            .arg(
+                arg("wait-on-metered", "on or off")
+                    .long("wait-on-metered")
+                    .value_parser(["on", "off"]),
+            )
+            .arg(
+                arg("between", "Only start between these times, such as --between 22:00 07:00")
+                    .long("between")
+                    .num_args(2)
+                    .value_names(["FROM", "TO"]),
+            )
+            .arg(flag("any-hour", "Start at any hour").conflicts_with("between"))
+        },
+        ask: |_, m, _| {
+            let switch = |name: &str| text(m, name).map(|w| w == "on");
+            let between = m
+                .get_many::<String>("between")
+                .map(|times| times.cloned().collect::<Vec<_>>())
+                .map(|t| json!({ "from": t[0], "to": t[1] }));
+            Ok((
+                Op::BackgroundSettings,
+                json!({
+                    "waitOnBattery": switch("wait-on-battery"),
+                    "waitOnMetered": switch("wait-on-metered"),
+                    "between": between,
+                    "anyHour": m.get_flag("any-hour").then_some(true),
+                }),
+            ))
+        },
+        show: show::background,
+    },
+    Row {
+        words: &["away"],
+        ops: &[Op::ScheduleAway],
+        about: Some(
+            "What every backup did by itself over the last few days, as the app's \"While you were away\" says it: each run, what it backed up or why it couldn't, runs that were missed because the computer was off and were caught up, and what waits for your say.",
+        ),
+        args: |c| {
+            c.arg(
+                Arg::new("days")
+                    .long("days")
+                    .value_name("N")
+                    .help("How many days back; 7 when left out")
+                    .value_parser(clap::value_parser!(u32)),
+            )
+        },
+        ask: |_, m, _| Ok((Op::ScheduleAway, json!({ "days": m.get_one::<u32>("days") }))),
+        show: show::away,
+    },
+    Row {
         words: &["activity"],
         ops: &[Op::KeevoroActivity],
         about: None,
@@ -1088,7 +1290,7 @@ pub static ROWS: &[Row] = &[
         words: &["report"],
         ops: &[Op::ReportsSend, Op::ReportsPrepare],
         about: Some(
-            "Tells Keevoro's maker about a problem or an idea, in your words. Only Keevoro's version, the operating system and your words go, unless you add the end of the log or a way to reach you. --dry-run shows exactly what would go, and sends nothing.",
+            "Tells Keevoro's maker about a problem or an idea, in your words. Only Keevoro's version, the operating system and your words go, unless you add the end of the log, a way to reach you or a picture. --dry-run shows exactly what would go, and sends nothing.",
         ),
         args: |c| {
             c.arg(
@@ -1115,9 +1317,20 @@ pub static ROWS: &[Row] = &[
                     .value_name("HOW")
                     .help("A way to reach you, such as an email address"),
             )
+            .arg(
+                Arg::new("picture")
+                    .long("picture")
+                    .value_name("FILE")
+                    .value_parser(clap::value_parser!(std::path::PathBuf))
+                    .help("Send a picture after the report, such as a screenshot: a PNG, JPEG or WebP file of at most 3 MB. Only Keevoro's maker can see it"),
+            )
             .arg(flag("dry-run", "Only show exactly what would be sent, and send nothing"))
+            .arg(flag(
+                "code-from-stdin",
+                "Send it with a reporting code read from standard input, without keeping it. `keevoro reports code --save` keeps one for every report",
+            ))
         },
-        ask: |c, m, _| {
+        ask: |c, m, io| {
             let (kind, words) = match text(m, "idea") {
                 Some(words) => ("idea", words),
                 None => ("problem", required(m, "problem")),
@@ -1129,14 +1342,250 @@ pub static ROWS: &[Row] = &[
                 "contact": text(m, "contact"),
                 "screen": "The command line",
             });
+            let code = if m.get_flag("code-from-stdin") {
+                Some(crate::keys::reporting_code(io, false)?)
+            } else {
+                None
+            };
+            // Read and checked before anything is sent, by what is in it.
+            let picture = match m.get_one::<std::path::PathBuf>("picture") {
+                Some(path) => {
+                    let bytes = std::fs::read(path).map_err(|_| {
+                        Failure::new(
+                            Code::Refused,
+                            format!("Couldn't read that picture, {}. Check it is there and try again.", path.display()),
+                        )
+                    })?;
+                    keevoro_api::reports::checked_picture(&bytes).map_err(|why| Failure::new(Code::Refused, why))?;
+                    Some(keevoro_api::reports::picture_to_base64(&bytes))
+                }
+                None => None,
+            };
             if m.get_flag("dry-run") {
                 return Ok((Op::ReportsPrepare, request));
             }
             // What is sent is exactly what was made, as in the app.
             let prepared = c.ask(Op::ReportsPrepare, request)?;
-            Ok((Op::ReportsSend, json!({ "prepared": prepared["body"] })))
+            Ok((
+                Op::ReportsSend,
+                json!({ "prepared": prepared["body"], "code": code, "picture": picture }),
+            ))
         },
         show: show::report,
+    },
+    Row {
+        words: &["plugins"],
+        ops: &[Op::PluginsList],
+        about: Some(
+            "The plugins Keevoro has: for now the two built in, the Plain look for a gallery and the Cloudflare gallery. Each with what it is for, whether it runs in Keevoro's sandbox, the only internet addresses it may reach and the keys it asks for, with whether you have given each. A key itself is never shown.",
+        ),
+        args: none,
+        ask: |c, m, io| nothing(c, m, io, Op::PluginsList),
+        show: show::plugins,
+    },
+    Row {
+        words: &["gallery", "templates"],
+        ops: &[Op::GalleryTemplates],
+        about: Some("The looks a gallery can have, each with the settings `keevoro gallery publish --setting` takes."),
+        args: none,
+        ask: |c, m, io| nothing(c, m, io, Op::GalleryTemplates),
+        show: show::gallery_templates,
+    },
+    Row {
+        words: &["gallery", "key"],
+        ops: &[Op::GallerySaveKey],
+        about: Some(
+            "Keeps your Cloudflare API token in this computer's keychain, read from standard input or asked for without being shown. It is a key of its own, beside the R2 keys, and is never shown again. --forget forgets it. Which permissions it needs: docs/gallery-cloudflare.md.",
+        ),
+        args: |c| c.arg(flag("forget", "Forget the Cloudflare API token kept on this computer")),
+        ask: |_, m, io| {
+            if m.get_flag("forget") {
+                return Ok((Op::GallerySaveKey, json!({ "forget": true })));
+            }
+            let token = crate::keys::typed_secret(io, "Cloudflare API token (it won't be shown): ")?;
+            Ok((Op::GallerySaveKey, json!({ "token": token })))
+        },
+        show: show::gallery_key,
+    },
+    Row {
+        words: &["gallery", "publish"],
+        ops: &[Op::GalleryPublish],
+        about: Some(
+            "Publishes this backup's gallery, or updates it: the collections chosen become visible to anyone with its address, and with --password, to anyone with the address and the password. New, and not yet tried widely. Anything not given is as it was last published, so with nothing given it publishes the same gallery again. Originals can't be downloaded unless you say --originals on. Pictures chosen that have no previews in the bucket yet stop it, saying how many, unless --leave-out-unready.",
+        ),
+        args: |c| {
+            c.arg(
+                Arg::new("collection")
+                    .long("collection")
+                    .value_name("ID")
+                    .action(ArgAction::Append)
+                    .help("A collection to show, as `keevoro gallery` lists it; give it more than once for several"),
+            )
+            .arg(
+                Arg::new("pictures")
+                    .long("pictures")
+                    .value_name("COLLECTION=ID,ID")
+                    .action(ArgAction::Append)
+                    .help("Only these pictures of a collection, by the ids `keevoro gallery pictures` lists; give it once for each collection"),
+            )
+            .arg(Arg::new("title").long("title").value_name("TITLE").help("The gallery's title"))
+            .arg(Arg::new("template").long("template").value_name("ID").help("The look, as `keevoro gallery templates` lists it"))
+            .arg(
+                Arg::new("setting")
+                    .long("setting")
+                    .value_name("NAME=VALUE")
+                    .action(ArgAction::Append)
+                    .help("A setting of the look, such as accent=Green, or names=on"),
+            )
+            .arg(
+                flag("password", "Ask anyone visiting for a shared password, read from standard input or asked for without being shown")
+                    // A program in the background has nowhere to ask, and
+                    // the password is never put on its command.
+                    .conflicts_with("detach"),
+            )
+            .arg(flag("link", "Let anyone with the address in, with no password").conflicts_with("password"))
+            .arg(Arg::new("originals").long("originals").value_name("on or off").help("Whether visitors can download the originals of what is shown"))
+            .arg(flag("leave-out-unready", "Publish without the chosen pictures that have no previews in the bucket yet"))
+            .arg(Arg::new("workers-name").long("workers-name").value_name("NAME").help("A workers.dev name for your Cloudflare account, only if it has none yet"))
+        },
+        ask: |c, m, io| {
+            let whole = m.get_many::<String>("collection");
+            let some = m.get_many::<String>("pictures");
+            let chosen: Option<Vec<Value>> = if whole.is_none() && some.is_none() {
+                None
+            } else {
+                let mut chosen: Vec<Value> = Vec::new();
+                let mut seen: Vec<String> = Vec::new();
+                let mut once = |id: String| {
+                    if seen.contains(&id) {
+                        return Err(Failure::not_understood(format!(
+                            "The collection {id} is given more than once. Give it with --collection for all its pictures, or with --pictures for some."
+                        )));
+                    }
+                    seen.push(id.clone());
+                    Ok(id)
+                };
+                for typed in whole.into_iter().flatten() {
+                    let id = once(gallery_collection(c, typed)?)?;
+                    chosen.push(json!({ "collection": id }));
+                }
+                for typed in some.into_iter().flatten() {
+                    let (collection, pictures) = pictures_choice(typed)?;
+                    let id = once(gallery_collection(c, &collection)?)?;
+                    chosen.push(json!({ "collection": id, "pictures": pictures }));
+                }
+                Some(chosen)
+            };
+            let settings: Option<serde_json::Map<String, Value>> = m
+                .get_many::<String>("setting")
+                .map(|all| {
+                    all.map(|pair| {
+                        let (name, value) = pair.split_once('=').ok_or_else(|| {
+                            Failure::not_understood(format!("A setting is NAME=VALUE, such as accent=Green, not \"{pair}\"."))
+                        })?;
+                        let value = match value.trim().to_ascii_lowercase().as_str() {
+                            "on" | "yes" | "true" => Value::Bool(true),
+                            "off" | "no" | "false" => Value::Bool(false),
+                            _ => Value::String(value.trim().to_string()),
+                        };
+                        Ok::<_, Failure>((name.trim().to_string(), value))
+                    })
+                    .collect()
+                })
+                .transpose()?;
+            let password = if m.get_flag("password") {
+                Some(crate::keys::typed_secret(io, "The gallery's password, at least 8 characters (it won't be shown): ")?)
+            } else {
+                None
+            };
+            let who = if m.get_flag("password") {
+                Some("password")
+            } else if m.get_flag("link") {
+                Some("link")
+            } else {
+                None
+            };
+            let originals = text(m, "originals").map(|w| on_off(&w)).transpose()?;
+            Ok((
+                Op::GalleryPublish,
+                json!({
+                    "chosen": chosen,
+                    "title": text(m, "title"),
+                    "template": text(m, "template"),
+                    "templateSettings": settings,
+                    "who": who,
+                    "password": password,
+                    "originals": originals,
+                    "leaveOutUnready": m.get_flag("leave-out-unready"),
+                    "workersName": text(m, "workers-name"),
+                }),
+            ))
+        },
+        show: show::nothing_more,
+    },
+    Row {
+        words: &["gallery", "status"],
+        ops: &[Op::GalleryStatus],
+        about: None,
+        args: none,
+        ask: |c, m, io| nothing(c, m, io, Op::GalleryStatus),
+        show: show::gallery_status,
+    },
+    Row {
+        words: &["gallery", "take-down"],
+        ops: &[Op::GalleryTakeDown],
+        about: Some(
+            "Takes this backup's gallery off the internet: its address stops showing anything. Your backup and everything in its bucket are never touched, and your choices are kept, so `keevoro gallery publish` puts the same gallery back at the same address.",
+        ),
+        args: none,
+        ask: |c, m, io| nothing(c, m, io, Op::GalleryTakeDown),
+        show: show::gallery_taken_down,
+    },
+    Row {
+        words: &["gallery", "pictures"],
+        ops: &[Op::GalleryPictures],
+        about: Some(
+            "Lists the photos and videos of one collection a gallery could show, each with its file name and the id `keevoro gallery publish --pictures` takes, marking any whose preview hasn't reached the bucket yet.",
+        ),
+        args: |c| c.arg(arg("collection", "The collection, by the id `keevoro gallery` gives or its name").required(true)),
+        ask: |c, m, _| {
+            let collection = gallery_collection(c, &required(m, "collection"))?;
+            Ok((Op::GalleryPictures, json!({ "collection": collection })))
+        },
+        show: show::gallery_pictures,
+    },
+    Row {
+        words: &["gallery"],
+        ops: &[Op::GalleryLook],
+        about: Some(
+            "What a gallery of this backup could show: each collection in its Cloudflare R2 bucket with how many pictures can be shown, what isn't ready and why, what a gallery may cost, and the gallery it has, if any.",
+        ),
+        args: none,
+        ask: |c, m, io| nothing(c, m, io, Op::GalleryLook),
+        show: show::gallery_look,
+    },
+    Row {
+        words: &["reports", "code"],
+        ops: &[Op::ReportsCode],
+        about: Some(
+            "Says whether a reporting code is kept on this computer. If Keevoro's maker gave you one, your reports are recognised as yours. --save keeps one in this computer's keychain, read from standard input or asked for without being shown; --forget forgets it. It is never shown again.",
+        ),
+        args: |c| {
+            c.arg(flag("save", "Keep a reporting code, read from standard input or asked for without being shown"))
+                .arg(flag("forget", "Forget the reporting code kept on this computer").conflicts_with("save"))
+        },
+        ask: |_, m, io| {
+            let code = if m.get_flag("save") {
+                Some(crate::keys::reporting_code(io, true)?)
+            } else {
+                None
+            };
+            Ok((
+                Op::ReportsCode,
+                json!({ "code": code, "forget": m.get_flag("forget").then_some(true) }),
+            ))
+        },
+        show: show::reporting_code,
     },
     Row {
         words: &["reports"],
@@ -1188,14 +1637,33 @@ pub static ROWS: &[Row] = &[
     },
     Row {
         words: &["reset"],
-        ops: &[Op::KeevoroReset],
+        ops: &[Op::KeevoroReset, Op::GalleryLive],
         about: Some(
-            "Puts Keevoro back as it was when first installed. Every backup is forgotten; nothing on a source or at a destination is touched.",
+            "Puts Keevoro back as it was when first installed. Every backup is forgotten; nothing on a source or at a destination is touched. While a gallery you published is still up, it stops and says so: give --take-down-galleries to take it down first, or --leave-galleries-up to reset and leave it up.",
         ),
-        args: |c| c.arg(flag("yes", "Do it without being asked first")),
-        ask: |_, m, io| {
+        args: |c| {
+            c.arg(flag("yes", "Do it without being asked first"))
+                .arg(
+                    flag("take-down-galleries", "Take down any gallery still up first, then reset")
+                        .conflicts_with("leave-galleries-up"),
+                )
+                .arg(flag(
+                    "leave-galleries-up",
+                    "Reset and leave any gallery still up, visible to anyone with the link",
+                ))
+        },
+        ask: |c, m, io| {
+            let galleries = if m.get_flag("take-down-galleries") {
+                json!("takeDown")
+            } else if m.get_flag("leave-galleries-up") {
+                json!("leaveUp")
+            } else {
+                // Said before anything is asked, so nobody types yes first.
+                galleries_up(c)?;
+                Value::Null
+            };
             crate::keys::sure(m.get_flag("yes"), io)?;
-            Ok((Op::KeevoroReset, json!({})))
+            Ok((Op::KeevoroReset, json!({ "galleries": galleries })))
         },
         show: show::reset,
     },
@@ -1262,9 +1730,12 @@ pub static ROWS: &[Row] = &[
         words: &["kinds"],
         ops: &[Op::FileKindsList],
         about: Some(
-            "The kinds of file Keevoro looks for on every source, by ending: photo, video or other file, built in or yours, on or off.",
+            "The kinds of file Keevoro looks for on every source, by ending: photo, video or other file, built in or yours, on or off. The less common kinds are looked for too; --all lists them. --about says what each built-in kind is.",
         ),
-        args: none,
+        args: |c| {
+            c.arg(flag("all", "List the less common kinds too"))
+                .arg(flag("about", "Say what each built-in kind is, and whose format it is"))
+        },
         ask: |c, m, io| nothing(c, m, io, Op::FileKindsList),
         show: show::kinds,
     },
@@ -1272,12 +1743,12 @@ pub static ROWS: &[Row] = &[
         words: &["kinds", "add"],
         ops: &[Op::FileKindsAdd],
         about: Some(
-            "Adds an ending for Keevoro to look for, as photos, videos or other files. Other files (music, documents, anything) are backed up exactly, but cannot be shown or grouped by date. Counts from the next time a source is looked through.",
+            "Adds an ending for Keevoro to look for, as photos, videos, music or other files. Music and other files (documents, anything) are backed up exactly, but never opened, shown or grouped by date. Counts from the next time a source is looked through.",
         ),
         args: |c| {
             c.arg(arg("ending", "The ending, such as heif").required(true))
                 .args(listed_as())
-                .group(clap::ArgGroup::new("kind").args(["photo", "video", "other"]).required(true))
+                .group(clap::ArgGroup::new("kind").args(["photo", "video", "music", "other"]).required(true))
         },
         ask: |_, m, _| {
             Ok((
@@ -1291,7 +1762,7 @@ pub static ROWS: &[Row] = &[
         words: &["kinds", "change"],
         ops: &[Op::FileKindsChange],
         about: Some(
-            "Makes a kind of file photos, videos or other files, or gives one you added a new ending. Counts from the next time a source is looked through.",
+            "Makes a kind of file photos, videos, music or other files, or gives one you added a new ending. Counts from the next time a source is looked through.",
         ),
         args: |c| {
             c.arg(arg("ending", "The ending as it is on the list, such as heif").required(true))
@@ -1304,7 +1775,7 @@ pub static ROWS: &[Row] = &[
                 )
                 .group(
                     clap::ArgGroup::new("change")
-                        .args(["photo", "video", "other", "to"])
+                        .args(["photo", "video", "music", "other", "to"])
                         .multiple(true)
                         .required(true),
                 )
@@ -1347,16 +1818,21 @@ pub static ROWS: &[Row] = &[
         words: &["kinds", "reset"],
         ops: &[Op::FileKindsReset],
         about: None,
-        args: none,
+        args: |c| c.arg(flag("all", "List the less common kinds too")),
         ask: |c, m, io| nothing(c, m, io, Op::FileKindsReset),
         show: show::kinds,
     },
 ];
 
-fn listed_as() -> [Arg; 3] {
+fn listed_as() -> [Arg; 4] {
     [
-        flag("photo", "They are photos").conflicts_with_all(["video", "other"]),
-        flag("video", "They are videos").conflicts_with("other"),
+        flag("photo", "They are photos").conflicts_with_all(["video", "music", "other"]),
+        flag("video", "They are videos").conflicts_with_all(["music", "other"]),
+        flag(
+            "music",
+            "They are music: found by their ending, never opened, and kept in their folders",
+        )
+        .conflicts_with("other"),
         flag(
             "other",
             "They are other files, carried along: backed up exactly, but never shown or grouped by date",
@@ -1364,9 +1840,11 @@ fn listed_as() -> [Arg; 3] {
     ]
 }
 
-/// `photo`, `video`, `other`, or nothing when none was given.
+/// `photo`, `video`, `music`, `other`, or nothing when none was given.
 fn listed_as_given(m: &ArgMatches) -> Option<&'static str> {
-    ["photo", "video", "other"].into_iter().find(|kind| m.get_flag(kind))
+    ["photo", "video", "music", "other"]
+        .into_iter()
+        .find(|kind| m.get_flag(kind))
 }
 
 /// What a backup or a source is for, as typed: `photos`, `videos` and
@@ -1388,7 +1866,7 @@ fn arrange_typed(word: &str) -> Result<&'static str, Failure> {
         .ok_or_else(|| Failure::not_understood(format!("Say by-date or folders, not \"{word}\".")))
 }
 
-const WANTS_HELP: &str = "photos, videos and others: one or more, such as photos others";
+const WANTS_HELP: &str = "photos, videos, music and others: one or more, such as music, or photos videos";
 
 fn choose_args(command: Command) -> Command {
     command
@@ -1472,16 +1950,19 @@ pub fn program() -> Command {
          output. An AI app, such as Claude Desktop, starts it itself; docs/mcp.md says how to set that up. An agent \
          may only look until you allow more with `keevoro agents`.",
     ))
+    .subcommand(crate::plugin::command())
 }
 
 /// The command that starts the server for an AI agent. It is not an
 /// operation: it is a way in to all of them.
 pub const AGENT_SERVER: &str = "mcp";
 
-/// What was asked for: a command, or the server for an AI agent.
+/// What was asked for: a command, the server for an AI agent, or one of
+/// the tools for writing plugins, which are not operations either.
 pub enum Asked {
     Command(Typed),
     AgentServer,
+    Plugin(ArgMatches),
 }
 
 fn with_job_flags(row: &Row, command: Command) -> Command {
@@ -1537,6 +2018,15 @@ pub fn parse(args: Vec<OsString>) -> Result<Asked, Failure> {
             ));
         }
         return Ok(Asked::AgentServer);
+    }
+    if first == crate::plugin::PLUGIN {
+        let leaf_backup = rest.subcommand().and_then(|(_, leaf)| text(leaf, "backup"));
+        if text(&matches, "backup").is_some() || text(rest, "backup").is_some() || leaf_backup.is_some() {
+            return Err(Failure::not_understood(
+                "`keevoro plugin` works on a plugin's folder, not on a backup, so it takes no -b.",
+            ));
+        }
+        return Ok(Asked::Plugin(rest.clone()));
     }
     let (words, leaf): (Vec<&str>, &ArgMatches) = match rest.subcommand() {
         Some((second, leaf)) => (vec![first, second], leaf),

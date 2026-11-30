@@ -101,6 +101,12 @@ fn walk(folder: &Path) -> Vec<PathBuf> {
 impl Bench {
     /// A bucket holding these files, added as a source of a new backup.
     fn new(files: &[(&str, Vec<u8>)]) -> Self {
+        Self::called(files, None)
+    }
+
+    /// [`Bench::new`], with the source given a name of the person's own
+    /// rather than its folder's.
+    fn called(files: &[(&str, Vec<u8>)], name: Option<&str>) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let bucket = dir.path().join("bucket");
         for (key, body) in files {
@@ -124,7 +130,12 @@ impl Bench {
         let home = dir.path().join("home");
         let catalog = Catalog::open_in_library(&home).unwrap();
         let id = catalog
-            .add_bucket_source(&place.name(), &place.root(), &serde_json::to_string(&place).unwrap(), 0)
+            .add_bucket_source(
+                name.unwrap_or(&place.name()),
+                &place.root(),
+                &serde_json::to_string(&place).unwrap(),
+                0,
+            )
             .unwrap();
         catalog
             .set_source_arrange(id, Some(keevoro_core::Arrange::Folders))
@@ -456,6 +467,36 @@ fn a_source_where_the_backup_itself_goes_is_refused_and_keys_are_tested_by_readi
     assert!(b.secrets.0.borrow().is_empty(), "no key was kept");
 }
 
+#[test]
+fn google_keys_of_the_wrong_kind_are_refused_in_words_and_never_saved() {
+    let b = Bench::new(&[]);
+    let google = BucketPlace::new("gcs", "", "gs://family-archive/", "Scans").unwrap();
+    let keys = Keys::new("AKIAMARKER", "{\"private_key\": \"secret-marker\"}");
+    let e = add(&b.catalog, &google, None, keys, &b.world()).unwrap_err();
+    let said = format!("{e:#}");
+    assert!(said.starts_with("Google Cloud Storage needs an HMAC key"), "{said}");
+    assert!(!said.contains("MARKER") && !said.contains("secret-marker"), "{said}");
+    assert!(b.secrets.0.borrow().is_empty(), "no key was kept");
+}
+
+#[test]
+fn google_refusing_the_keys_says_which_role_to_give() {
+    let google = BucketPlace::new("gcs", "", "family-archive", "").unwrap();
+    let refused = StorageError::AccessDenied("AccessDenied (403)".into());
+    assert_eq!(
+        reaching_said(&google, &refused),
+        "The Google Cloud Storage bucket family-archive refused these keys. Check they are right and are \
+         allowed to list and read the bucket. In Google Cloud, give the key's service account the Storage \
+         Object Viewer role on this bucket; a new role can take a minute or two to apply."
+    );
+    let amazon = BucketPlace::new("s3", "eu-west-2", "family-archive", "").unwrap();
+    assert_eq!(
+        reaching_said(&amazon, &refused),
+        "The Amazon S3 bucket family-archive refused these keys. Check they are right and are allowed to \
+         list and read the bucket."
+    );
+}
+
 /// Against a real S3-compatible server where one is set up (MinIO in CI):
 /// a bucket source is added with keys tested by reading, looked through,
 /// and backed up to a folder through `send::everywhere` exactly as a
@@ -581,4 +622,18 @@ fn against_a_real_server_a_bucket_source_is_added_looked_through_and_backed_up_a
             writer.delete(&ObjectKey::new(key).unwrap()).await.unwrap();
         }
     });
+}
+
+/// A name the person gave a bucket source is kept by every look through
+/// it, whatever name the look comes with.
+#[test]
+fn looking_through_a_bucket_source_again_keeps_the_name_the_person_gave_it() {
+    let mut bench = Bench::called(
+        &[("Photos/IMG_0048.jpg", b"not really a photo".to_vec())],
+        Some("Holiday videos"),
+    );
+    bench.look();
+    bench.look();
+    let names: Vec<String> = bench.catalog.sources().unwrap().into_iter().map(|s| s.name).collect();
+    assert_eq!(names, ["Holiday videos"]);
 }

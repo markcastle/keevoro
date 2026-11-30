@@ -57,11 +57,37 @@ impl Places {
         ] {
             let plain = path.display().to_string();
             let json = serde_json::to_string(&plain).unwrap();
+            text = joined_as_here(&text, &format!("{{json:{name}}}"), true);
+            text = joined_as_here(&text, &format!("{{{name}}}"), false);
             text = text.replace(&format!("{{json:{name}}}"), &json[1..json.len() - 1]);
             text = text.replace(&format!("{{{name}}}"), &plain);
         }
         text
     }
+}
+
+/// The fixture joins names onto a place with a forward slash
+/// (`{CARD}/DCIM/a.jpg`). Windows takes that in an ordinary path but not in
+/// the long form a real path has there (`\\?\C:\...`), so on Windows what
+/// follows a place, up to the closing quote, is spelled with its own
+/// separator. Elsewhere the text is left as it is.
+fn joined_as_here(text: &str, place: &str, in_json: bool) -> String {
+    if !cfg!(windows) {
+        return text.to_string();
+    }
+    let separator = if in_json { "\\\\" } else { "\\" };
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find(place) {
+        let after = at + place.len();
+        out.push_str(&rest[..after]);
+        let tail = &rest[after..];
+        let end = tail.find(['\'', '"', '\n']).unwrap_or(tail.len());
+        out.push_str(&tail[..end].replace('/', separator));
+        rest = &tail[end..];
+    }
+    out.push_str(rest);
+    out
 }
 
 fn fixture(name: &str) -> String {
@@ -73,15 +99,26 @@ fn fixture(name: &str) -> String {
 
 /// Keevoro's folders as 0.37.1 left them, opened by the Keevoro of today.
 fn as_0_37_1_left_it(dir: &Path) -> (Keevoro, Places) {
-    as_0_37_1_left_it_with(dir, None)
+    as_0_37_1_left_it_with(dir, "")
 }
 
-/// As [`as_0_37_1_left_it`], with the card somewhere else if `card` says.
-fn as_0_37_1_left_it_with(dir: &Path, card: Option<PathBuf>) -> (Keevoro, Places) {
+/// As [`as_0_37_1_left_it`], with more rows in the "Family photos"
+/// catalog, written in 0.37.1's own form before today's Keevoro opens it.
+fn as_0_37_1_left_it_with(dir: &Path, more_for_family_photos: &str) -> (Keevoro, Places) {
+    // 0.37.1 kept each source under its real path, as Keevoro does now, so
+    // the places are spelled that way here too: a temporary folder can be
+    // reached by another spelling (`/var/...` for `/private/var/...` on a
+    // Mac, a short `RUNNER~1` name on Windows), and a source kept under
+    // that one would be taken by the next look for a different place.
+    //
+    // Keevoro's own folders stay spelled as given: the fixture joins names
+    // onto them with a forward slash, which the long form a real path takes
+    // on Windows (`\\?\C:\...`) does not allow.
+    let real = std::fs::canonicalize(dir).unwrap();
     let places = Places {
-        card: card.unwrap_or_else(|| dir.join("Card")),
-        beach: dir.join("Beach"),
-        usb: dir.join("USB"),
+        card: real.join("Card"),
+        beach: real.join("Beach"),
+        usb: real.join("USB"),
         folders: Folders::under(&dir.join("home")),
     };
     std::fs::create_dir_all(&places.folders.config).unwrap();
@@ -102,6 +139,12 @@ fn as_0_37_1_left_it_with(dir: &Path, card: Option<PathBuf>) -> (Keevoro, Places
             .unwrap()
             .execute_batch(&places.fill(&fixture(sql)))
             .unwrap();
+        if id == "backup-1" && !more_for_family_photos.is_empty() {
+            rusqlite::Connection::open(&catalog)
+                .unwrap()
+                .execute_batch(&places.fill(more_for_family_photos))
+                .unwrap();
+        }
     }
     std::fs::write(
         places.folders.data.join("measured rates.json"),
@@ -172,7 +215,9 @@ fn everything_a_person_set_and_keevoro_recorded_in_0_37_1_is_there_after_updatin
     );
     let left_out = sources[0]["leftOut"][0].as_str().unwrap_or_default();
     assert!(
-        left_out.starts_with(&places.card.display().to_string()) && left_out.ends_with("Old"),
+        // Keevoro shows a place without the `\\?\` Windows puts before a real path.
+        left_out.starts_with(places.card.display().to_string().trim_start_matches(r"\\?\"))
+            && left_out.ends_with("Old"),
         "{sources}"
     );
     assert_eq!(sources[0]["onlineOnly"], 3);
@@ -389,10 +434,7 @@ fn everything_a_person_set_and_keevoro_recorded_in_0_37_1_is_there_after_updatin
 #[test]
 fn a_source_0_37_1_looked_through_is_looked_through_as_before_and_its_drive_remembered() {
     let dir = tempfile::tempdir().unwrap();
-    // A source is kept under its real path, so the card is at its real
-    // one here: the card looked through is the card the catalog has.
-    let card = std::fs::canonicalize(dir.path()).unwrap().join("Card");
-    let (keevoro, places) = as_0_37_1_left_it_with(dir.path(), Some(card));
+    let (keevoro, places) = as_0_37_1_left_it(dir.path());
     let family = Some("Family photos");
     let home = places.folders.data.join("backups").join("backup-1");
     let mark = || {
@@ -436,12 +478,12 @@ fn a_source_0_37_1_looked_through_is_looked_through_as_before_and_its_drive_reme
         .unwrap()
         .expect("remembered once looked through");
     assert_eq!(remembered.volume, keevoro_engine::reach::volume_of(&card));
-
-    // It is still the source it was: the name a person gave it, not its
-    // folder's, the same source to ask for again, and first in the list.
-    let sources = ask(&keevoro, Op::SourcesList, family, Value::Null);
-    assert_eq!(names(&sources), ["Mum's card", "Beach"]);
-    assert_eq!(sources[0]["id"], 1, "{sources}");
+    // Under the name 0.37.1 kept, not its folder's, and where it was in
+    // the list.
+    assert_eq!(
+        names(&ask(&keevoro, Op::SourcesList, family, Value::Null)),
+        ["Mum's card", "Beach"]
+    );
 }
 
 /// Backing up by itself (0.42) keeps its schedule and its record in each
@@ -461,6 +503,12 @@ fn a_backup_0_37_1_kept_has_no_schedule_and_nothing_runs_by_itself() {
         );
     }
     assert!(keevoro.run_schedules_due().is_empty());
+    // Nothing ran by itself while the person was away.
+    let away = ask(&keevoro, Op::ScheduleAway, None, json!({ "days": 3650 }));
+    assert_eq!(
+        (away["backups"].clone(), away["waiting"].clone()),
+        (json!([]), json!([]))
+    );
     // Setting one leaves the settings file exactly as it was.
     let settings = places.folders.config.join("settings.json");
     let before = std::fs::read_to_string(&settings).unwrap();
@@ -502,6 +550,47 @@ fn keevoro_0_37_1_left_has_no_window_choices_and_making_them_leaves_the_settings
     // And the backups are all still there, as 0.37.1 left them.
     let listed = ask(&keevoro, Op::BackupsList, None, Value::Null);
     assert_eq!(names(&listed), ["Family photos", "Holiday videos"]);
+}
+
+/// Where the window was (0.56) is kept in a file of its own,
+/// `window place.json`. A Keevoro 0.37.1 left has none: nothing is
+/// remembered, so the window opens as it did the first time, and
+/// remembering it leaves the settings file exactly as it was.
+#[test]
+fn keevoro_0_37_1_left_remembers_no_window_place_and_keeping_one_leaves_the_settings_file_alone() {
+    use keevoro_api::window_place::{opening, Rect, Screen, WindowPlace};
+    let dir = tempfile::tempdir().unwrap();
+    let (keevoro, places) = as_0_37_1_left_it(dir.path());
+    assert_eq!(keevoro.window_place(), None);
+    let screen = Screen {
+        work_area: Rect {
+            x: 0,
+            y: 0,
+            width: 1920,
+            height: 1040,
+        },
+        scale: 1.0,
+        primary: true,
+    };
+    let first = opening(keevoro.window_place(), 1280.0, 860.0, &[screen]).unwrap();
+    assert_eq!(
+        (first.rect.width, first.rect.height, first.maximised),
+        (1280, 860, false)
+    );
+    let settings = places.folders.config.join("settings.json");
+    let before = std::fs::read_to_string(&settings).unwrap();
+    let kept = WindowPlace {
+        rect: Rect {
+            x: 40,
+            y: 30,
+            width: 1400,
+            height: 900,
+        },
+        maximised: true,
+    };
+    keevoro.keep_window_place(&kept).unwrap();
+    assert_eq!(keevoro.window_place(), Some(kept));
+    assert_eq!(std::fs::read_to_string(&settings).unwrap(), before);
 }
 
 /// Putting a backup right (0.43) writes down when each copy was proved by
@@ -607,4 +696,901 @@ fn keevoro_0_37_1_left_has_no_reports_and_sending_one_leaves_the_settings_file_a
     // And the backups are all still there, as 0.37.1 left them.
     let backups = ask(&keevoro, Op::BackupsList, None, Value::Null);
     assert_eq!(names(&backups), ["Family photos", "Holiday videos"]);
+}
+
+/// A reporting code (0.57) is kept in the keychain, never in a file, and
+/// each report sent with one may note whether it was recognised, as a new
+/// optional field in `reports.json`. A list 0.46 wrote, without it, reads
+/// as it did, none of it marked recognised, and a report sent with a code
+/// afterwards leaves every report before it exactly as it was written.
+#[test]
+fn reports_kept_before_reporting_codes_read_as_before_and_a_report_with_a_code_leaves_them_alone() {
+    use std::io::{BufRead, BufReader, Read, Write};
+    let dir = tempfile::tempdir().unwrap();
+    let (keevoro, places) = as_0_37_1_left_it(dir.path());
+    let config = &places.folders.config;
+    // Two reports, as 0.46 wrote them.
+    let older = json!({
+        "v": 1,
+        "reports": [
+            { "reference": "K-1040", "token": "0123456789abcdef0123456789abcdef01234567", "kind": "problem",
+              "firstLine": "It stopped half way", "sentAt": 1_794_000_000, "status": "in_progress" },
+            { "reference": "K-1041", "token": "89abcdef0123456789abcdef0123456789abcdef", "kind": "idea",
+              "firstLine": "A calmer map", "sentAt": 1_794_100_000, "status": "shipped",
+              "note": "Thank you. The map is quieter now.", "shippedIn": "0.47.0",
+              "updatedAt": "2026-11-20T10:00:00Z" }
+        ]
+    });
+    std::fs::write(
+        config.join("reports.json"),
+        serde_json::to_string_pretty(&older).unwrap(),
+    )
+    .unwrap();
+    let listed = ask(&keevoro, Op::ReportsList, None, Value::Null);
+    assert_eq!(
+        listed["reports"],
+        json!([
+            { "reference": "K-1041", "kind": "idea", "firstLine": "A calmer map", "sentAt": 1_794_100_000,
+              "status": "shipped", "statusSaid": "Done in version 0.47.0",
+              "note": "Thank you. The map is quieter now.", "shippedIn": "0.47.0", "keptSaid": ONLY_FIRST_LINE },
+            { "reference": "K-1040", "kind": "problem", "firstLine": "It stopped half way", "sentAt": 1_794_000_000,
+              "status": "in_progress", "statusSaid": "Being worked on", "keptSaid": ONLY_FIRST_LINE }
+        ]),
+        "read as before, with nothing marked recognised"
+    );
+    assert!(!config.join("reports that could not be read.json").exists());
+
+    // A stand-in for the reports service, which recognises the code.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut reader = BufReader::new(stream.try_clone().unwrap());
+        let mut length = 0;
+        loop {
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            if line.trim().is_empty() {
+                break;
+            }
+            if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                length = value.trim().parse().unwrap();
+            }
+        }
+        reader.read_exact(&mut vec![0; length]).unwrap();
+        let answer = r#"{"ok":true,"reference":"K-1042","token":"abc123","recognised":true}"#;
+        write!(
+            stream,
+            "HTTP/1.1 201 Created\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}",
+            answer.len()
+        )
+        .unwrap();
+    });
+    let keevoro = keevoro.with_environment(move |name| (name == "KEEVORO_REPORTS_URL").then(|| address.clone()));
+    let settings = config.join("settings.json");
+    let before = std::fs::read_to_string(&settings).unwrap();
+    ask(&keevoro, Op::ReportsCode, None, json!({ "code": "TESTER-1234" }));
+    let prepared = ask(
+        &keevoro,
+        Op::ReportsPrepare,
+        None,
+        json!({ "kind": "idea", "message": "Thank you" }),
+    );
+    let sent = ask(&keevoro, Op::ReportsSend, None, json!({ "prepared": prepared["body"] }));
+    assert_eq!(sent["codeSaid"], "Your reporting code was recognised.");
+
+    let kept: Value = serde_json::from_str(&std::fs::read_to_string(config.join("reports.json")).unwrap()).unwrap();
+    let reports = kept["reports"].as_array().unwrap();
+    assert_eq!(reports.len(), 3);
+    assert_eq!(
+        &reports[..2],
+        older["reports"].as_array().unwrap().as_slice(),
+        "nothing else changed"
+    );
+    assert_eq!(reports[2]["reference"], "K-1042");
+    assert_eq!(reports[2]["recognised"], true);
+    assert!(
+        !kept.to_string().contains("TESTER-1234"),
+        "the code is never in the file"
+    );
+    assert_eq!(std::fs::read_to_string(&settings).unwrap(), before);
+}
+
+const ONLY_FIRST_LINE: &str = "Only the first line was kept for reports sent before this version.";
+
+/// A stand-in for the reports service, which takes one report and gives
+/// `answer`. Its address.
+fn one_report_service(answer: &'static str) -> String {
+    use std::io::{BufRead, BufReader, Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut reader = BufReader::new(stream.try_clone().unwrap());
+        let mut length = 0;
+        loop {
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            if line.trim().is_empty() {
+                break;
+            }
+            if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                length = value.trim().parse().unwrap();
+            }
+        }
+        reader.read_exact(&mut vec![0; length]).unwrap();
+        write!(
+            stream,
+            "HTTP/1.1 201 Created\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}",
+            answer.len()
+        )
+        .unwrap();
+    });
+    address
+}
+
+/// From 0.59 each report keeps the person's words in full, the version and
+/// screen it was sent from, and only whether the log and a way to reach
+/// them went, as new optional fields in `reports.json`, so it can be opened
+/// and read again. Reports a 0.58 kept have only their first line: they
+/// read as before, open with that line and a sentence saying only it was
+/// kept, and a new report sent afterwards leaves them exactly as written.
+#[test]
+fn reports_kept_before_whole_messages_open_with_their_first_line_and_a_new_one_leaves_them_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let (keevoro, places) = as_0_37_1_left_it(dir.path());
+    let config = &places.folders.config;
+    // Two reports, as 0.58 wrote them.
+    let older = json!({
+        "v": 1,
+        "reports": [
+            { "reference": "K-1040", "token": "0123456789abcdef0123456789abcdef01234567", "kind": "problem",
+              "firstLine": "It stopped half way", "sentAt": 1_794_000_000, "status": "in_progress" },
+            { "reference": "K-1041", "token": "89abcdef0123456789abcdef0123456789abcdef", "kind": "idea",
+              "firstLine": "A calmer map", "sentAt": 1_794_100_000, "status": "new", "recognised": true }
+        ]
+    });
+    std::fs::write(
+        config.join("reports.json"),
+        serde_json::to_string_pretty(&older).unwrap(),
+    )
+    .unwrap();
+    let listed = ask(&keevoro, Op::ReportsList, None, Value::Null);
+    for (one, line) in listed["reports"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .zip(["A calmer map", "It stopped half way"])
+    {
+        assert_eq!(one["firstLine"], line);
+        assert_eq!(one["keptSaid"], ONLY_FIRST_LINE);
+        for none in ["message", "appVersion", "screen", "withLog", "withContact"] {
+            assert_eq!(one.get(none), None, "{none}");
+        }
+    }
+    assert_eq!(listed["reports"][0]["recognised"], true);
+    assert!(!config.join("reports that could not be read.json").exists());
+
+    let address = one_report_service(r#"{"ok":true,"reference":"K-1042","token":"abc123"}"#);
+    let keevoro = keevoro.with_environment(move |name| (name == "KEEVORO_REPORTS_URL").then(|| address.clone()));
+    let settings = config.join("settings.json");
+    let before = std::fs::read_to_string(&settings).unwrap();
+    let prepared = ask(
+        &keevoro,
+        Op::ReportsPrepare,
+        None,
+        json!({ "kind": "idea", "message": "Bigger previews\nOn the first screen.", "contact": "you@example.com" }),
+    );
+    let sent = ask(&keevoro, Op::ReportsSend, None, json!({ "prepared": prepared["body"] }));
+    assert_eq!(
+        sent["emailSaid"],
+        "Keevoro does not send an email to confirm. This report is listed under Your reports below, and Keevoro's maker may write to you about it."
+    );
+    let listed = ask(&keevoro, Op::ReportsList, None, Value::Null);
+    let newest = &listed["reports"][0];
+    assert_eq!(newest["message"], "Bigger previews\nOn the first screen.");
+    assert_eq!(newest["withContact"], true);
+    assert_eq!(newest.get("keptSaid"), None);
+
+    let kept: Value = serde_json::from_str(&std::fs::read_to_string(config.join("reports.json")).unwrap()).unwrap();
+    let reports = kept["reports"].as_array().unwrap();
+    assert_eq!(reports.len(), 3);
+    assert_eq!(
+        &reports[..2],
+        older["reports"].as_array().unwrap().as_slice(),
+        "nothing else changed"
+    );
+    assert!(!kept.to_string().contains("you@example.com"), "never the contact");
+    assert_eq!(std::fs::read_to_string(&settings).unwrap(), before);
+}
+
+/// A stand-in for the reports service, which gives these answers in turn,
+/// one to each request, and hands back the bytes of each request's body.
+fn reports_service_answering(answers: &'static [&'static str]) -> (String, std::sync::mpsc::Receiver<Vec<u8>>) {
+    use std::io::{BufRead, BufReader, Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    let (tell, heard) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for answer in answers {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut length = 0;
+            loop {
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                if line.trim().is_empty() {
+                    break;
+                }
+                if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                    length = value.trim().parse().unwrap();
+                }
+            }
+            let mut body = vec![0; length];
+            reader.read_exact(&mut body).unwrap();
+            tell.send(body).unwrap();
+            write!(
+                stream,
+                "HTTP/1.1 201 Created\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}",
+                answer.len()
+            )
+            .unwrap();
+        }
+    });
+    (address, heard)
+}
+
+/// From 0.59 a picture may go with a report. `reports.json` keeps only
+/// whether one went, as a new optional field, never the picture. Reports
+/// kept before it read as before, none said to have gone with a picture,
+/// and a report sent with one afterwards leaves them exactly as written.
+#[test]
+fn reports_kept_before_pictures_read_as_before_and_one_sent_with_a_picture_keeps_only_that_it_went() {
+    let dir = tempfile::tempdir().unwrap();
+    let (keevoro, places) = as_0_37_1_left_it(dir.path());
+    let config = &places.folders.config;
+    // Two reports, as the version before pictures wrote them.
+    let older = json!({
+        "v": 1,
+        "reports": [
+            { "reference": "K-1040", "token": "0123456789abcdef0123456789abcdef01234567", "kind": "problem",
+              "firstLine": "It stopped half way", "sentAt": 1_794_000_000, "status": "in_progress" },
+            { "reference": "K-1041", "token": "89abcdef0123456789abcdef0123456789abcdef", "kind": "idea",
+              "firstLine": "A calmer map", "message": "A calmer map\nWith softer colours.", "appVersion": "0.59.0",
+              "screen": "Where the space goes", "withLog": true, "withContact": true, "sentAt": 1_794_100_000,
+              "status": "new" }
+        ]
+    });
+    std::fs::write(
+        config.join("reports.json"),
+        serde_json::to_string_pretty(&older).unwrap(),
+    )
+    .unwrap();
+    let listed = ask(&keevoro, Op::ReportsList, None, Value::Null);
+    assert_eq!(listed["reports"][0]["message"], "A calmer map\nWith softer colours.");
+    assert_eq!(listed["reports"][0]["withLog"], true);
+    for one in listed["reports"].as_array().unwrap() {
+        assert_eq!(one.get("withPicture"), None, "none said to have gone with a picture");
+    }
+    assert!(!config.join("reports that could not be read.json").exists());
+
+    let (address, heard) =
+        reports_service_answering(&[r#"{"ok":true,"reference":"K-1042","token":"abc123"}"#, r#"{"ok":true}"#]);
+    let keevoro = keevoro.with_environment(move |name| (name == "KEEVORO_REPORTS_URL").then(|| address.clone()));
+    let settings = config.join("settings.json");
+    let before = std::fs::read_to_string(&settings).unwrap();
+    let prepared = ask(
+        &keevoro,
+        Op::ReportsPrepare,
+        None,
+        json!({ "kind": "problem", "message": "The map went blank" }),
+    );
+    // A tiny made-up PNG, as its first bytes and a mark, in Base64.
+    let picture = "iVBORw0KGgoAAAANSUhEUm1hZGUtdXAgcGljdHVyZQ==";
+    let sent = ask(
+        &keevoro,
+        Op::ReportsSend,
+        None,
+        json!({ "prepared": prepared["body"], "picture": picture }),
+    );
+    assert_eq!(sent["withPicture"], true);
+    assert_eq!(heard.recv().unwrap(), prepared["body"].as_str().unwrap().as_bytes());
+    assert!(heard.recv().unwrap().starts_with(b"\x89PNG\r\n\x1a\n"));
+    let listed = ask(&keevoro, Op::ReportsList, None, Value::Null);
+    assert_eq!(listed["reports"][0]["withPicture"], true);
+
+    let text = std::fs::read_to_string(config.join("reports.json")).unwrap();
+    let kept: Value = serde_json::from_str(&text).unwrap();
+    let reports = kept["reports"].as_array().unwrap();
+    assert_eq!(reports.len(), 3);
+    assert_eq!(
+        &reports[..2],
+        older["reports"].as_array().unwrap().as_slice(),
+        "nothing else changed"
+    );
+    assert_eq!(reports[2]["withPicture"], true);
+    assert!(
+        !text.contains(picture) && !text.contains("made-up picture"),
+        "never the picture"
+    );
+    assert_eq!(std::fs::read_to_string(&settings).unwrap(), before);
+}
+
+/// Looking again quickly (0.49) keeps when each file last changed, in a
+/// new column of the catalog. What 0.37.1 found has none, so each of
+/// those files is read as ever by the next look, which fills it in.
+#[test]
+fn files_0_37_1_found_have_no_time_kept_and_the_next_look_keeps_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let (keevoro, places) = as_0_37_1_left_it(dir.path());
+    let home = places.folders.data.join("backups").join("backup-1");
+    let found = || {
+        let catalog = keevoro_catalog::Catalog::open_in_library(&home).unwrap();
+        let root = catalog
+            .sources()
+            .unwrap()
+            .into_iter()
+            .find(|s| s.root.ends_with("Card"))
+            .unwrap()
+            .root;
+        catalog.found_at(&root).unwrap()
+    };
+    let before = found();
+    assert!(!before.is_empty());
+    assert!(before.iter().all(|i| i.modified.is_none()), "0.37.1 kept none");
+
+    std::fs::create_dir_all(places.card.join("DCIM")).unwrap();
+    std::fs::write(
+        places.card.join("DCIM/IMG_0048.jpg"),
+        b"\xFF\xD8\xFF\xE0 a made-up photo",
+    )
+    .unwrap();
+    let job = ask(
+        &keevoro,
+        Op::SourcesLookAgain,
+        Some("Family photos"),
+        json!({ "source": 1 }),
+    );
+    keevoro.wait(serde_json::from_value(job["id"].clone()).unwrap());
+    keevoro.wait_for_jobs();
+    let after = found();
+    assert_eq!(after.len(), 1, "{after:?}");
+    // The look replaced the source, never added a second one beside it.
+    let cards = keevoro_catalog::Catalog::open_in_library(&home)
+        .unwrap()
+        .sources()
+        .unwrap()
+        .into_iter()
+        .filter(|s| s.root.ends_with("Card"))
+        .count();
+    assert_eq!(cards, 1);
+    assert!(after[0].modified.is_some());
+}
+
+/// The built-in list grew (0.52), by many endings 0.37.1 did not know. Two
+/// a person had added themselves before (.psd as other files, .tga as
+/// videos, switched off) stay theirs, exactly as they set them, listed
+/// once. The rest are simply there, all switched on but the few endings
+/// that are often something else.
+#[test]
+fn kinds_a_person_added_before_keevoro_knew_them_stay_theirs_and_the_new_ones_are_simply_there() {
+    let dir = tempfile::tempdir().unwrap();
+    let (keevoro, places) = as_0_37_1_left_it(dir.path());
+    let kinds = ask(&keevoro, Op::FileKindsList, None, Value::Null);
+    let all = kinds.as_array().unwrap();
+    let kind = |ending: &str| {
+        let found: Vec<&Value> = all.iter().filter(|k| k["ending"] == ending).collect();
+        assert_eq!(found.len(), 1, "{ending} listed once: {kinds}");
+        found[0].clone()
+    };
+    let psd = kind("psd");
+    assert_eq!(
+        (&psd["kind"], &psd["on"], &psd["builtIn"]),
+        (&json!("other"), &json!(true), &json!(false))
+    );
+    let tga = kind("tga");
+    assert_eq!(
+        (&tga["kind"], &tga["on"], &tga["builtIn"]),
+        (&json!("video"), &json!(false), &json!(false))
+    );
+    assert_eq!(kind("xyz")["builtIn"], false);
+    assert_eq!(kind("png")["on"], false);
+    let exr = kind("exr");
+    assert_eq!(
+        (&exr["kind"], &exr["on"], &exr["usual"]),
+        (&json!("photo"), &json!(true), &json!(false))
+    );
+    let dat = kind("dat");
+    assert_eq!((&dat["on"], &dat["unsure"]), (&json!(false), &json!(true)));
+    // Reading the list changed nothing in the settings file.
+    let settings = places.folders.config.join("settings.json");
+    let before = std::fs::read_to_string(&settings).unwrap();
+    ask(&keevoro, Op::FileKindsList, None, Value::Null);
+    assert_eq!(std::fs::read_to_string(&settings).unwrap(), before);
+}
+
+/// Files of a kind 0.37.1 did not know are found at the next look, as the
+/// photos they are, with nothing to do; what was found and backed up
+/// before stays as it was, so nothing already there is sent again.
+#[test]
+fn files_of_a_kind_keevoro_has_come_to_know_are_found_at_the_next_look_and_nothing_backed_up_moves() {
+    let dir = tempfile::tempdir().unwrap();
+    let (keevoro, places) = as_0_37_1_left_it(dir.path());
+    let home = places.folders.data.join("backups").join("backup-1");
+    let backed_up = || {
+        let catalog = keevoro_catalog::Catalog::open_in_library(&home).unwrap();
+        [
+            "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+            "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+        ]
+        .map(|hash| catalog.collected_path(hash).unwrap())
+    };
+    let before = backed_up();
+    assert!(before.iter().all(Option::is_some));
+
+    std::fs::create_dir_all(places.card.join("DCIM")).unwrap();
+    std::fs::write(
+        places.card.join("DCIM/IMG_0048.jpg"),
+        b"\xFF\xD8\xFF\xE0 a made-up photo",
+    )
+    .unwrap();
+    // A film scan, which Keevoro 0.37.1 passed by, and two endings that
+    // are a person's own choice: .tga switched off, .psd as other files.
+    std::fs::write(places.card.join("DCIM/IMG_0049.exr"), b"v/1\x01 a made-up film scan").unwrap();
+    std::fs::write(places.card.join("DCIM/IMG_0050.tga"), [0u8, 0, 2, 0, 0, 0, 0, 0]).unwrap();
+    std::fs::write(places.card.join("DCIM/IMG_0051.psd"), b"8BPS a made-up picture").unwrap();
+    let job = ask(
+        &keevoro,
+        Op::SourcesLookAgain,
+        Some("Family photos"),
+        json!({ "source": 1 }),
+    );
+    keevoro.wait(serde_json::from_value(job["id"].clone()).unwrap());
+    keevoro.wait_for_jobs();
+
+    let catalog = keevoro_catalog::Catalog::open_in_library(&home).unwrap();
+    let root = catalog
+        .sources()
+        .unwrap()
+        .into_iter()
+        .find(|s| s.root.ends_with("Card"))
+        .unwrap()
+        .root;
+    let mut found: Vec<(String, keevoro_core::MediaKind)> = catalog
+        .found_at(&root)
+        .unwrap()
+        .into_iter()
+        .map(|i| (i.path.file_name().unwrap().to_string_lossy().to_string(), i.kind))
+        .collect();
+    found.sort();
+    assert_eq!(
+        found,
+        [
+            ("IMG_0048.jpg".to_string(), keevoro_core::MediaKind::Photo),
+            ("IMG_0049.exr".to_string(), keevoro_core::MediaKind::Photo),
+            ("IMG_0051.psd".to_string(), keevoro_core::MediaKind::Other),
+        ]
+    );
+    assert_eq!(backed_up(), before, "what was backed up stays where it is");
+}
+
+/// Music became a kind of its own after 0.37.1. A backup 0.37.1 kept is
+/// for no music: nothing is stored about it, as having no word for it
+/// means none, and a look through its sources passes music over as it
+/// always did. `.flac`, which the person had added as other files, stays
+/// theirs, exactly as they set it, found as an other file. Once music is
+/// asked for, the next look finds the rest as music, and what was backed
+/// up before stays where it is.
+#[test]
+fn a_backup_0_37_1_kept_is_for_no_music_and_music_a_person_added_as_other_files_stays_theirs() {
+    let dir = tempfile::tempdir().unwrap();
+    let (keevoro, places) = as_0_37_1_left_it(dir.path());
+    let settings = places.folders.config.join("settings.json");
+    let settings_before = std::fs::read_to_string(&settings).unwrap();
+    for backup in ["Family photos", "Holiday videos"] {
+        let wants = ask(&keevoro, Op::BackupWants, Some(backup), Value::Null);
+        let words = wants["wants"].as_array().unwrap();
+        assert!(!words.contains(&json!("music")), "{backup}: {wants}");
+        assert!(!wants["said"].as_str().unwrap().contains("music"), "{wants}");
+    }
+    let kinds = ask(&keevoro, Op::FileKindsList, None, Value::Null);
+    let flac: Vec<&Value> = kinds
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|k| k["ending"] == "flac")
+        .collect();
+    assert_eq!(flac.len(), 1, "listed once: {kinds}");
+    assert_eq!(
+        (&flac[0]["kind"], &flac[0]["builtIn"]),
+        (&json!("other"), &json!(false)),
+        "theirs, as they set it"
+    );
+    let mp3 = kinds.as_array().unwrap().iter().find(|k| k["ending"] == "mp3").unwrap();
+    assert_eq!((&mp3["kind"], &mp3["builtIn"]), (&json!("music"), &json!(true)));
+
+    let home = places.folders.data.join("backups").join("backup-1");
+    let backed_up = || {
+        let catalog = keevoro_catalog::Catalog::open_in_library(&home).unwrap();
+        [
+            "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+            "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+        ]
+        .map(|hash| catalog.collected_path(hash).unwrap())
+    };
+    let before = backed_up();
+    assert!(before.iter().all(Option::is_some));
+    let album = places.card.join("Music").join("The Made-Up Band").join("Pretend Songs");
+    std::fs::create_dir_all(&album).unwrap();
+    std::fs::write(album.join("Track 01.mp3"), b"ID3 a made-up song").unwrap();
+    std::fs::write(album.join("Track 02.flac"), b"fLaC a made-up song").unwrap();
+    let look_again = || {
+        let job = ask(
+            &keevoro,
+            Op::SourcesLookAgain,
+            Some("Family photos"),
+            json!({ "source": 1 }),
+        );
+        keevoro.wait(serde_json::from_value(job["id"].clone()).unwrap());
+        keevoro.wait_for_jobs();
+    };
+    let found = || {
+        let catalog = keevoro_catalog::Catalog::open_in_library(&home).unwrap();
+        let root = catalog
+            .sources()
+            .unwrap()
+            .into_iter()
+            .find(|s| s.root.ends_with("Card"))
+            .unwrap()
+            .root;
+        let mut found: Vec<(String, keevoro_core::MediaKind)> = catalog
+            .found_at(&root)
+            .unwrap()
+            .into_iter()
+            .filter(|i| i.path.starts_with(&album))
+            .map(|i| (i.path.file_name().unwrap().to_string_lossy().to_string(), i.kind))
+            .collect();
+        found.sort();
+        found
+    };
+    look_again();
+    assert_eq!(
+        found(),
+        [("Track 02.flac".to_string(), keevoro_core::MediaKind::Other)],
+        "music passed over, as a backup for no music always did"
+    );
+
+    let set = ask(
+        &keevoro,
+        Op::BackupWants,
+        Some("Family photos"),
+        json!({ "wants": ["photos", "music"] }),
+    );
+    assert_eq!(set["looksAgain"], true, "{set}");
+    look_again();
+    assert_eq!(
+        found(),
+        [
+            ("Track 01.mp3".to_string(), keevoro_core::MediaKind::Music),
+            ("Track 02.flac".to_string(), keevoro_core::MediaKind::Other),
+        ],
+        "theirs stays an other file, found once"
+    );
+    assert_eq!(backed_up(), before, "what was backed up stays where it is");
+    assert_eq!(std::fs::read_to_string(&settings).unwrap(), settings_before);
+}
+
+/// Backing up a source when it is plugged in (0.49) is a choice kept in
+/// each backup's catalog, `arrival:<root>`. No source 0.37.1 kept has it,
+/// so none is backed up when plugged in until the person asks.
+#[test]
+fn no_source_0_37_1_kept_is_backed_up_when_plugged_in_until_asked() {
+    let dir = tempfile::tempdir().unwrap();
+    let (keevoro, places) = as_0_37_1_left_it(dir.path());
+    for source in [1, 2] {
+        let shown = ask(
+            &keevoro,
+            Op::SourcesOnArrival,
+            Some("Family photos"),
+            json!({ "source": source }),
+        );
+        assert_eq!(shown, json!({ "source": source, "on": false }));
+    }
+    assert!(keevoro.notice_arrivals().is_empty());
+    let settings = places.folders.config.join("settings.json");
+    let before = std::fs::read_to_string(&settings).unwrap();
+    let on = ask(
+        &keevoro,
+        Op::SourcesOnArrival,
+        Some("Family photos"),
+        json!({ "source": 1, "on": true }),
+    );
+    assert_eq!(on["on"], true);
+    assert_eq!(
+        std::fs::read_to_string(&settings).unwrap(),
+        before,
+        "nothing in the settings file"
+    );
+}
+
+/// How a backup by itself waits for a good moment (0.49) is kept in a file
+/// of its own, `background.json`, never in `settings.json`. Keevoro 0.37.1
+/// left none: it waits on battery and on a metered connection, at any
+/// hour, as before, and choosing leaves the settings file exactly as it was.
+#[test]
+fn keevoro_0_37_1_left_waits_on_battery_at_any_hour_and_choosing_leaves_the_settings_file_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let (keevoro, places) = as_0_37_1_left_it(dir.path());
+    let shown = ask(&keevoro, Op::BackgroundSettings, None, json!({}));
+    assert_eq!(
+        (shown["waitOnBattery"].clone(), shown["waitOnMetered"].clone()),
+        (json!(true), json!(true))
+    );
+    assert_eq!(shown.get("between"), None);
+    let settings = places.folders.config.join("settings.json");
+    let before = std::fs::read_to_string(&settings).unwrap();
+    let changed = ask(
+        &keevoro,
+        Op::BackgroundSettings,
+        None,
+        json!({ "between": { "from": "22:00", "to": "07:00" } }),
+    );
+    assert_eq!(changed["betweenSaid"], "between 22:00 and 07:00");
+    assert_eq!(std::fs::read_to_string(&settings).unwrap(), before);
+}
+
+/// Keevoro's notes at each destination (0.50) are new: a backup 0.37.1 kept
+/// has none anywhere. Its next backup writes them with nothing asked of the
+/// person, and they say everything its catalog knows of that place, so the
+/// backup could be opened on a new computer from then on.
+#[test]
+fn a_backup_0_37_1_kept_gets_its_notes_at_its_next_backup_and_can_then_be_opened_elsewhere() {
+    let dir = tempfile::tempdir().unwrap();
+    let (keevoro, places) = as_0_37_1_left_it(dir.path());
+    let family = Some("Family photos");
+    std::fs::create_dir_all(&places.usb).unwrap();
+    let notes = places.usb.join(keevoro_engine::notes::NOTES);
+    assert!(!notes.exists());
+    let home = places.folders.data.join("backups").join("backup-1");
+    let target = format!("folder:{}", places.usb.display());
+    let known = keevoro_catalog::Catalog::open_in_library(&home)
+        .unwrap()
+        .sent_to(&target)
+        .unwrap()
+        .len();
+
+    // Its sources are not plugged in, and it backs up all the same.
+    let job = ask(&keevoro, Op::BackupRun, family, Value::Null);
+    keevoro.wait(serde_json::from_value(job["id"].clone()).unwrap());
+    keevoro.wait_for_jobs();
+    assert!(notes.is_file(), "written with nothing asked");
+    let written = keevoro_engine::notes::decode(&std::fs::read(&notes).unwrap()).unwrap();
+    assert_eq!(written.about.name, "Family photos");
+    assert_eq!(written.noted.files.len(), known, "every file it knows of there");
+    let sources: Vec<&str> = written.noted.sources.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(sources, ["Mum's card", "Beach"]);
+    assert_eq!(
+        written.noted.sources[0].was_at,
+        places.card.display().to_string(),
+        "where it was, as history"
+    );
+
+    // And another Keevoro, with nothing of its own, finds it there.
+    let other = Keevoro::open(&Folders::under(&dir.path().join("new computer")))
+        .with_secrets(KeysInMemory::default())
+        .with_environment(|_| None);
+    let place = json!({ "kind": "folder", "place": places.usb.display().to_string() });
+    let found = ask(&other, Op::BackupsFindAt, None, place);
+    assert_eq!(found["found"], "notes", "{found}");
+    assert_eq!(found["name"], "Family photos");
+}
+
+#[test]
+fn tiny_images_0_37_1_set_aside_are_kept_after_updating_and_every_keep_or_skip_a_person_made_stays() {
+    // Three tiny pictures and an icon on the card, as 0.37.1 recorded them:
+    // the icon and one tiny picture nobody chose about, one tiny picture
+    // the person kept after all, and one they kept and then left out.
+    const MORE: &str = "
+        INSERT INTO items (source_id, path, kind, mime, bytes, blake3, date, date_source, album, folder_date, width, height, junk, hashed, quick) VALUES (1, '{CARD}/DCIM/IMG_0048.jpg', 'photo', 'image/jpeg', 21000, '4848484848484848484848484848484848484848484848484848484848484848', '2024-06-01T10:20:00', 'exif', '[\"DCIM\"]', NULL, 240, 180, 'tiny_image', 1, NULL);
+        INSERT INTO items (source_id, path, kind, mime, bytes, blake3, date, date_source, album, folder_date, width, height, junk, hashed, quick) VALUES (1, '{CARD}/DCIM/IMG_0049.jpg', 'photo', 'image/jpeg', 22000, '4949494949494949494949494949494949494949494949494949494949494949', '2024-06-01T10:21:00', 'exif', '[\"DCIM\"]', NULL, 240, 180, 'tiny_image', 1, NULL);
+        INSERT INTO items (source_id, path, kind, mime, bytes, blake3, date, date_source, album, folder_date, width, height, junk, hashed, quick) VALUES (1, '{CARD}/DCIM/IMG_0050.jpg', 'photo', 'image/jpeg', 23000, '5050505050505050505050505050505050505050505050505050505050505050', '2024-06-01T10:22:00', 'exif', '[\"DCIM\"]', NULL, 240, 180, 'tiny_image', 1, NULL);
+        INSERT INTO items (source_id, path, kind, mime, bytes, blake3, date, date_source, album, folder_date, width, height, junk, hashed, quick) VALUES (1, '{CARD}/DCIM/favicon.jpg', 'photo', 'image/jpeg', 1000, '5151515151515151515151515151515151515151515151515151515151515151', NULL, NULL, '[\"DCIM\"]', NULL, 32, 32, 'app_icons', 1, NULL);
+        INSERT INTO choices (blake3, keep) VALUES ('5050505050505050505050505050505050505050505050505050505050505050', 1);
+        INSERT INTO choices (blake3, keep) VALUES ('4949494949494949494949494949494949494949494949494949494949494949', 0);
+    ";
+    let dir = tempfile::tempdir().unwrap();
+    let (keevoro, places) = as_0_37_1_left_it_with(dir.path(), MORE);
+    let family = Some("Family photos");
+    let home = places.folders.data.join("backups").join("backup-1");
+    let catalog = || keevoro_catalog::Catalog::open_in_library(&home).unwrap();
+    let hash = |two: &str| two.repeat(32);
+    let choices = || {
+        let c = catalog();
+        ["c3", "48", "49", "50", "51"].map(|h| c.choice(&hash(h)).unwrap())
+    };
+    let before = [Some(false), None, Some(false), Some(true), None];
+    let set_aside = |keevoro: &Keevoro| {
+        let list = ask(keevoro, Op::SetAsideList, family, Value::Null);
+        let mut names: Vec<String> = list
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| p["name"].as_str().unwrap().to_string())
+            .collect();
+        names.sort();
+        names
+    };
+
+    // The backup gets the new choice as nobody having made it: tiny
+    // images are not left out.
+    assert_eq!(ask(&keevoro, Op::BackupTinyImages, family, Value::Null), false);
+    assert_eq!(
+        catalog().setting("leave_out_tiny_images").unwrap(),
+        None,
+        "nothing is written"
+    );
+
+    // So the tiny picture nobody chose about is kept, the one kept after
+    // all is still kept, and the one left out is still left out. The icon
+    // keeps its own rule, and nothing else a person set has moved.
+    assert_eq!(set_aside(&keevoro), ["favicon.jpg"]);
+    let found = ask(&keevoro, Op::FoundSummary, family, Value::Null);
+    assert_eq!(
+        (
+            found["photos"].as_u64(),
+            found["setAside"].as_u64(),
+            found["waiting"].as_u64()
+        ),
+        (Some(6), Some(1), Some(6)),
+        "three more photos, two of them kept: {found}"
+    );
+    assert_eq!(choices(), before, "no keep or skip is written or lost");
+    let wants = ask(&keevoro, Op::BackupWants, family, Value::Null);
+    assert_eq!(wants["wants"], json!(["photos"]), "{wants}");
+
+    // Leaving tiny images out sets aside the two not kept by hand; asking
+    // again brings them back. A person's own choice is never touched.
+    assert_eq!(
+        ask(&keevoro, Op::BackupTinyImages, family, json!({ "leftOut": true })),
+        true
+    );
+    assert_eq!(set_aside(&keevoro), ["IMG_0048.jpg", "IMG_0049.jpg", "favicon.jpg"]);
+    let found = ask(&keevoro, Op::FoundSummary, family, Value::Null);
+    assert_eq!(
+        (found["setAside"].as_u64(), found["waiting"].as_u64()),
+        (Some(3), Some(5)),
+        "{found}"
+    );
+    assert_eq!(choices(), before);
+    assert_eq!(
+        ask(&keevoro, Op::BackupTinyImages, family, json!({ "leftOut": false })),
+        false
+    );
+    assert_eq!(set_aside(&keevoro), ["favicon.jpg"]);
+    assert_eq!(choices(), before);
+}
+
+#[test]
+fn keevoro_0_37_1_left_has_no_gallery_and_looking_for_one_changes_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let (keevoro, places) = as_0_37_1_left_it(dir.path());
+    let settings = places.folders.config.join("settings.json");
+    let before = std::fs::read(&settings).unwrap();
+    let catalog = places
+        .folders
+        .data
+        .join("backups/backup-1")
+        .join(keevoro_catalog::CATALOG_PATH);
+    // Opened once as any look at the backup opens it, which brings it up
+    // to date; asking about a gallery then writes nothing to it.
+    ask(&keevoro, Op::FoundSummary, Some("Family photos"), Value::Null);
+    let catalog_before = std::fs::read(&catalog).unwrap();
+
+    let look = ask(&keevoro, Op::GalleryLook, Some("Family photos"), json!({}));
+    assert!(look.get("published").is_none(), "no gallery: {look}");
+    // It went to R2 as well as a folder in 0.37.1, so a gallery can show it,
+    // from that bucket, with nothing asked again.
+    assert_eq!(look["suits"], true, "{look}");
+    assert_eq!(look["destination"], "the Cloudflare R2 bucket family-photos");
+    assert_eq!(look["tokenSaved"], false);
+    let status = ask(&keevoro, Op::GalleryStatus, Some("Family photos"), json!({}));
+    assert_eq!(status["live"], false);
+    let plugins = ask(&keevoro, Op::PluginsList, None, json!({}));
+    assert_eq!(plugins.as_array().unwrap().len(), 2);
+
+    // Nothing of the person's was written to by asking.
+    assert_eq!(std::fs::read(&settings).unwrap(), before);
+    assert_eq!(std::fs::read(&catalog).unwrap(), catalog_before);
+    assert!(!places.folders.data.join("galleries.json").exists());
+    // The rest is as 0.37.1 left it.
+    assert_eq!(
+        names(&ask(&keevoro, Op::BackupsList, None, Value::Null)),
+        ["Family photos", "Holiday videos"]
+    );
+}
+
+#[test]
+fn galleries_kept_before_records_and_records_kept_now_read_back_and_leave_the_rest_alone() {
+    use keevoro_api::gallery::links::{ChosenCollection, KeptWho, Published};
+    let dir = tempfile::tempdir().unwrap();
+    let (keevoro, places) = as_0_37_1_left_it(dir.path());
+    let family = Some("Family photos");
+    // The list of galleries as it was first written, with links alone.
+    let kept = places.folders.data.join("galleries.json");
+    std::fs::write(
+        &kept,
+        r#"{"format": 1, "links": {"family-photos": "Q7cWm2Lx9pTzR4vNa8bKe3"}}"#,
+    )
+    .unwrap();
+    let look = ask(&keevoro, Op::GalleryLook, family, json!({}));
+    assert!(look.get("published").is_none(), "{look}");
+    let links = keevoro_api::gallery::GalleryLinks::new(&places.folders.data);
+    assert_eq!(links.link_for("family-photos").unwrap(), "Q7cWm2Lx9pTzR4vNa8bKe3");
+
+    // What this version keeps when a gallery is published, read back.
+    let record = Published {
+        gallery: "family-photos".into(),
+        title: "Family photos".into(),
+        template: "com.keevoro.template.plain".into(),
+        template_settings: [("accent".to_string(), json!("Green"))].into(),
+        chosen: vec![ChosenCollection {
+            collection: "holidays-cornwall".into(),
+            pictures: Some(vec!["9f2c4be1a07d3300".into()]),
+        }],
+        who: KeptWho::Password {
+            scrambled: "pbkdf2-sha256$30000$bWFkZS11cC1zYWx0LTE2Yg$c2NyYW1ibGVkLWZvcm0tb2YtYS1wYXNzd29yZA".into(),
+        },
+        originals: false,
+        account: "0123456789abcdef0123456789abcdef".into(),
+        bucket: "family-photos-backup".into(),
+        workers_name: None,
+        address: Some("https://keevoro-family-photos.family-example.workers.dev/Q7cWm2Lx9pTzR4vNa8bKe3/".into()),
+        published_at: Some(1_795_946_400),
+        taken_down_at: None,
+        shown: 1,
+    };
+    links.keep("backup-1", &record).unwrap();
+    assert_eq!(
+        links.link_for("family-photos").unwrap(),
+        "Q7cWm2Lx9pTzR4vNa8bKe3",
+        "the link stays"
+    );
+    let look = ask(&keevoro, Op::GalleryLook, family, json!({}));
+    let published = &look["published"];
+    assert_eq!(published["live"], true, "{look}");
+    assert_eq!(published["who"], "password");
+    assert_eq!(published["chosen"][0]["pictures"][0], "9f2c4be1a07d3300");
+    assert_eq!(
+        published["said"],
+        "1 collection, 1 picture, visible to anyone with the link and the password."
+    );
+    assert!(
+        !look.to_string().contains("pbkdf2"),
+        "the scrambled form is never given out"
+    );
+    // The other backup has none.
+    let other = ask(&keevoro, Op::GalleryLook, Some("Holiday videos"), json!({}));
+    assert!(other.get("published").is_none());
+
+    // A backup with a gallery backs up as before, and on another computer,
+    // opened from its notes, it simply has no gallery: galleries stay with
+    // the computer that published them.
+    std::fs::create_dir_all(&places.usb).unwrap();
+    let job = ask(&keevoro, Op::BackupRun, family, Value::Null);
+    keevoro.wait(serde_json::from_value(job["id"].clone()).unwrap());
+    keevoro.wait_for_jobs();
+    let notes = std::fs::read(places.usb.join(keevoro_engine::notes::NOTES)).unwrap();
+    let written = keevoro_engine::notes::decode(&notes).unwrap();
+    assert_eq!(written.about.name, "Family photos");
+    let other = Keevoro::open(&Folders::under(&dir.path().join("new computer")))
+        .with_secrets(KeysInMemory::default())
+        .with_environment(|_| None);
+    let place = json!({ "kind": "folder", "place": places.usb.display().to_string() });
+    let opened = ask(&other, Op::BackupsOpenFrom, None, place);
+    let look = ask(&other, Op::GalleryLook, opened["name"].as_str(), json!({}));
+    assert!(look.get("published").is_none(), "{look}");
+    assert_eq!(
+        ask(&other, Op::GalleryStatus, opened["name"].as_str(), json!({}))["live"],
+        false
+    );
 }

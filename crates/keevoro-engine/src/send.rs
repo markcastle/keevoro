@@ -659,6 +659,7 @@ pub(crate) fn everywhere_reading(
                 Destination::Folder(folder) => Some(folder.clone()),
                 Destination::Bucket { .. } => None,
             };
+            let gone = |folder: &Option<PathBuf>| folder.as_ref().is_some_and(|f| !f.is_dir());
             let failed = originals_first(
                 out,
                 catalog,
@@ -682,6 +683,12 @@ pub(crate) fn everywhere_reading(
                     }
                 },
             );
+            // Keevoro's notes about the backup go last, so a new computer
+            // can pick it up from here: whenever the turn reached it, even
+            // stopped part-way, since they say only what is there.
+            if failed.is_ok() && !gone(&folder) {
+                crate::notes::keep_after(out, catalog, to, world);
+            }
             // And again at the end, for anything left by a turn stopped part-way.
             if let Some(folder) = &folder {
                 add_swept(&mut cleared, tidy(folder));
@@ -1075,13 +1082,6 @@ fn run_until(
     let reports = catalog.load_reports()?;
     let kept = kept_now(catalog, &reports)?;
 
-    // The index lists only what is confirmed to be in the storage.
-    let mut stored = Vec::new();
-    for k in &kept {
-        if catalog.is_uploaded(&target, &k.path)? {
-            stored.push(k);
-        }
-    }
     let setting = format!("index_key:{target}");
     let fresh_key = || -> Result<String> {
         let mut random = [0u8; 16];
@@ -1097,25 +1097,7 @@ fn run_until(
         .ok()
         .and_then(|d| i64::try_from(d.as_secs()).ok())
         .unwrap_or(0);
-    let index = build_index(
-        &base_url,
-        now,
-        &albums_for(&stored),
-        stored
-            .iter()
-            .map(|k| {
-                // Only previews that have arrived: the index never points
-                // at something that is not there yet.
-                let mut there = Vec::new();
-                for kind in k.renditions() {
-                    if catalog.is_uploaded(&target, &rendition_path(kind, k.id()))? {
-                        there.push(kind);
-                    }
-                }
-                Ok(item_for(k, there))
-            })
-            .collect::<Result<Vec<_>>>()?,
-    );
+    let (stored, index) = stored_index(catalog, &kept, &target, &base_url, now)?;
     let documents = [
         (key.clone(), serde_json::to_vec(&index)?, "application/json"),
         (
@@ -1429,6 +1411,76 @@ pub(crate) fn uploads_for(
     Ok(uploads)
 }
 
+/// The index of what is confirmed to be at the destination named `target`:
+/// only what has arrived, each item with only the previews that have
+/// arrived, so it never points at something that is not there yet. What a
+/// backup writes to `index/` and what a gallery is made from.
+fn stored_index<'k, 'a>(
+    catalog: &Catalog,
+    kept: &'k [Kept<'a>],
+    target: &str,
+    base_url: &str,
+    now: i64,
+) -> Result<(Vec<&'k Kept<'a>>, keevoro_index::Index)> {
+    let mut stored = Vec::new();
+    for k in kept {
+        if catalog.is_uploaded(target, &k.path)? {
+            stored.push(k);
+        }
+    }
+    let index = build_index(
+        base_url,
+        now,
+        &albums_for(&stored),
+        stored
+            .iter()
+            .map(|k| {
+                let mut there = Vec::new();
+                for kind in k.renditions() {
+                    if catalog.is_uploaded(target, &rendition_path(kind, k.id()))? {
+                        there.push(kind);
+                    }
+                }
+                Ok(item_for(k, there))
+            })
+            .collect::<Result<Vec<_>>>()?,
+    );
+    Ok((stored, index))
+}
+
+/// What is at one destination now, for a gallery: the same index the last
+/// backup there wrote to `index/` (worked out again from the catalog, by
+/// the same code, so the two cannot differ), and how many photos and
+/// videos being kept have not reached it yet.
+#[derive(Debug, Clone)]
+pub struct AtDestination {
+    pub index: keevoro_index::Index,
+    /// Photos and videos being kept that are not at the destination yet.
+    pub not_sent: usize,
+}
+
+/// [`AtDestination`] for the destination whose records are kept under
+/// `target` (`connect::Saved::target`).
+pub fn at_destination(catalog: &Catalog, target: &str, now: i64) -> Result<AtDestination> {
+    let reports = catalog.load_reports()?;
+    let kept = kept_now(catalog, &reports)?;
+    // The address is the index's own business; a gallery serves every
+    // file from its own address, so none is needed here.
+    let (stored, index) = stored_index(catalog, &kept, target, BESIDE_THE_INDEX, now)?;
+    // Every photo and video being kept, placed yet or not: one not placed
+    // has not been backed up at all yet.
+    let (unique, _) = summary::unique_items(&reports);
+    let mut wanted: usize = 0;
+    for item in unique.iter().filter(|i| i.kind.is_media()) {
+        if crate::wanted(catalog, item)? {
+            wanted += 1;
+        }
+    }
+    let there = stored.iter().filter(|k| k.item.kind.is_media()).count();
+    let not_sent = wanted.saturating_sub(there);
+    Ok(AtDestination { index, not_sent })
+}
+
 fn item_for(k: &Kept<'_>, renditions: Vec<Rendition>) -> ItemInput {
     let (width, height, blurhash) = match &k.preview {
         Some(RenditionState::Made {
@@ -1485,6 +1537,9 @@ fn guide_facts(catalog: &Catalog, stored: &[&Kept<'_>]) -> Result<crate::layout:
     };
     Ok(crate::layout::GuideFacts {
         other_files: stored.iter().any(|k| k.item.kind == keevoro_core::MediaKind::Other),
+        music: stored.iter().any(|k| k.item.kind == keevoro_core::MediaKind::Music),
+        only_music: stored.iter().any(|k| k.item.kind == keevoro_core::MediaKind::Music)
+            && !stored.iter().any(|k| k.item.kind.is_media()),
         // A file kept by folder that was placed by date before the change
         // is in the backup by date, so it counts as that.
         by_date: stored.iter().any(|k| by_date(&k.path)),
@@ -2617,5 +2672,36 @@ mod tests {
             let decoded = url.trim_start_matches("../").replace("%20", " ");
             assert!(to.join(decoded).is_file(), "{url} leads nowhere");
         }
+    }
+
+    #[test]
+    fn a_gallery_is_made_from_the_very_index_the_backup_wrote() {
+        let (dir, _card, home, catalog) = one_backup();
+        let to = dir.path().join("Holiday videos");
+        // Nothing has arrived yet: nothing to show, and both photos waiting.
+        let target = folder_target(&{
+            std::fs::create_dir_all(&to).unwrap();
+            to.clone()
+        });
+        let before = at_destination(&catalog, &target, 0).unwrap();
+        assert!(before.index.items.is_empty());
+        assert_eq!(before.not_sent, 2);
+
+        send(&catalog, &home, &to);
+        let key = catalog.setting(&format!("index_key:{target}")).unwrap().unwrap();
+        let written: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(to.join(&key)).unwrap()).unwrap();
+        let now = at_destination(&catalog, &target, 0).unwrap();
+        assert_eq!(now.not_sent, 0);
+        let derived = serde_json::to_value(&now.index).unwrap();
+        assert_eq!(
+            derived["albums"], written["albums"],
+            "the same collections, with the same ids"
+        );
+        assert_eq!(
+            derived["items"], written["items"],
+            "the same items, with the same previews"
+        );
+        assert!(!now.index.items.is_empty());
     }
 }

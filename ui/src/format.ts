@@ -9,18 +9,113 @@ export function count(n: number, word: string) {
 
 /**
  * "238 photos, 11 videos and 40 other files", leaving out whichever there
- * are none of, and "0 photos" when there is nothing at all. With no other
- * files, "12,431 photos and 312 videos" as ever. The same rule as
- * `keevoro_core::words::files`, and both are tested against one table of
- * cases, `countWords.json`, so the screens and the engine never disagree.
+ * are none of, and "0 photos" when there is nothing at all. With no music
+ * or other files, "12,431 photos and 312 videos" as ever; music is counted
+ * in tracks: "238 photos and 1,204 tracks". The same rule as
+ * `keevoro_core::words::Tally::said`, and both are tested against one table
+ * of cases, `countWords.json`, so the screens and the engine never disagree.
+ * `holds` says what nothing at all is counted in: "0 tracks" for music.
  */
-export function files(photos: number, videos: number, others = 0) {
+export function files(photos: number, videos: number, others = 0, music = 0, holds?: readonly string[]) {
   const parts = []
-  if (photos > 0 || (videos === 0 && others === 0)) parts.push(count(photos, 'photo'))
+  if (photos > 0) parts.push(count(photos, 'photo'))
   if (videos > 0) parts.push(count(videos, 'video'))
+  if (music > 0) parts.push(count(music, 'track'))
   if (others > 0) parts.push(count(others, 'other file'))
+  if (parts.length === 0) parts.push(count(0, firstWord(holds)))
+  return joined(parts)
+}
+
+/**
+ * What looking through a source again before a backup found new, or null
+ * when nothing: "Found 14 new photos in Family photos.", and with more than
+ * one kind, "Found 14 new files in Family photos: 12 photos and 2 videos."
+ * The same as `keevoro_core::words::found_new`, tested against
+ * `foundNewWords.json`.
+ */
+export function foundNew(name: string, photos: number, videos: number, others = 0, music = 0): string | null {
+  const total = photos + videos + others + music
+  if (total === 0) return null
+  const kinds = [
+    [photos, 'photo'],
+    [videos, 'video'],
+    [music, 'track'],
+  ].filter(([n]) => (n as number) > 0) as [number, string][]
+  if (others === 0 && kinds.length === 1) return `Found ${count(kinds[0][0], `new ${kinds[0][1]}`)} in ${name}.`
+  if (others === total) return `Found ${count(total, 'new file')} in ${name}.`
+  return `Found ${count(total, 'new file')} in ${name}: ${files(photos, videos, others, music)}.`
+}
+
+function joined(parts: string[]) {
   return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts.join('')
 }
+
+/** The word nothing at all is counted in, for what a backup is for. */
+function firstWord(holds?: readonly string[]) {
+  if (!holds) return 'photo'
+  if (!holds.includes('photos') && !holds.includes('videos') && holds.includes('music')) return 'track'
+  if (!holds.includes('photos') && holds.includes('videos')) return 'video'
+  return 'photo'
+}
+
+/**
+ * What a backup for `holds` holds, in a few words: "photos", "photos and
+ * videos", "music", "photos and music", "photos, videos and music". Other
+ * files are a person's own addition, said apart. The same as
+ * `keevoro_core::words::named`, tested against `holdsWords.json`.
+ */
+export function named(holds: readonly string[]) {
+  const words = (['photos', 'videos', 'music'] as const).filter((w) => holds.includes(w))
+  return words.length ? joined([...words]) : 'files'
+}
+
+/**
+ * What was found, for a heading: the counts when there are any, and when
+ * there are none, everything that was looked for, so a backup for photos,
+ * videos and music never says only "0 photos": "no photos, videos or music".
+ */
+export function foundOrNone(holds: readonly string[], photos: number, videos: number, others = 0, music = 0) {
+  if (photos + videos + others + music > 0) return files(photos, videos, others, music, holds)
+  const words: string[] = (['photos', 'videos', 'music'] as const).filter((w) => holds.includes(w))
+  if (holds.includes('others')) words.push('other files')
+  if (words.length === 0) return 'no files'
+  return `no ${words.length > 1 ? `${words.slice(0, -1).join(', ')} or ${words[words.length - 1]}` : words[0]}`
+}
+
+/** As `named`, with other files after: "photos, videos and other files". */
+export function namedWithOthers(holds: readonly string[]) {
+  const words = (['photos', 'videos', 'music'] as const).filter((w) => holds.includes(w))
+  return joined([...words, 'other files'])
+}
+
+/**
+ * The things a step's title names, as short as reads naturally: "photos"
+ * for photos and videos, as Keevoro always said, "music", "photos and
+ * music". `keevoro_core::words::heading`, tested against `holdsWords.json`.
+ */
+export function heading(holds: readonly string[]) {
+  const pictures = holds.includes('photos') ? 'photos' : holds.includes('videos') ? 'videos' : null
+  const words = [pictures, holds.includes('music') ? 'music' : null].filter((w): w is string => !!w)
+  return words.length ? words.join(' and ') : 'files'
+}
+
+/** "Photos, Videos and Music": what a backup is for, as the line on the first step says it. */
+export function holdsLine(holds: readonly string[]) {
+  const words = (
+    [
+      ['photos', 'Photos'],
+      ['videos', 'Videos'],
+      ['music', 'Music'],
+    ] as const
+  )
+    .filter(([w]) => holds.includes(w))
+    .map(([, label]) => label)
+  return words.join(', ')
+}
+
+/** True for a backup of music alone. */
+export const musicOnly = (holds: readonly string[]) =>
+  holds.includes('music') && !holds.includes('photos') && !holds.includes('videos')
 
 /**
  * Is this a whole drive, or a folder so near the top that it holds most of

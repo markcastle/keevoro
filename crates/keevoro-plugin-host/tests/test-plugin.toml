@@ -1,0 +1,5 @@
+# Made by `cargo xtask test-plugin`. The test plugin's source and the
+# file built from it; a test fails if either no longer matches.
+source = "16c2c6a81c44f773673c15415bf8bc77996f22976cfe92b06832b999df1bd246"
+wasm = "d46e5176f24617de0aa6b860d6640dfa7c9f1e4dc3d8e52a1eb531d6424f657c"
+built-with = "rustc 1.100.0 (0ef1bc386 2026-11-09), wasm-tools 1.263.0"

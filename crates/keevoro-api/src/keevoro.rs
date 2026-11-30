@@ -111,6 +111,9 @@ pub struct BackupCounts {
     /// Other files carried along. Never said when there are none.
     #[serde(skip_serializing_if = "is_none_of_them")]
     pub others: usize,
+    /// Tracks of music. Never said when there are none.
+    #[serde(skip_serializing_if = "is_none_of_them")]
+    pub music: usize,
     /// Files being kept that are not yet safely everywhere they should be,
     /// and the room they need.
     pub waiting: usize,
@@ -131,12 +134,14 @@ pub struct BackupCounts {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct StartBackupRequest {
     pub name: String,
-    /// What it is for: one or more of `photos`, `videos` and `others`.
-    /// Left out, everything Keevoro looks for.
+    /// What it is for: one or more of `photos`, `videos`, `music` and
+    /// `others`. Left out, photos and videos (and other files once some
+    /// kind of them is on the list).
     #[serde(default)]
     pub wants: Option<Vec<crate::wants::WantsWord>>,
     /// How it arranges files where it sends them: `byDate` or `folders`.
-    /// Left out, it is asked the first time, and goes by date until then.
+    /// Left out, it is asked the first time, and goes by date until then;
+    /// a backup for music alone keeps its folders.
     #[serde(default)]
     pub arrange: Option<crate::arrange::ArrangeWord>,
 }
@@ -274,11 +279,16 @@ pub struct Keevoro {
     pub(crate) window_used: Arc<std::sync::atomic::AtomicI64>,
     /// What the scheduler knows of each backup's schedule between looks.
     pub(crate) schedules: Arc<crate::schedule::Known>,
+    /// What the watch for sources plugged in keeps between looks.
+    pub(crate) arrivals: Arc<crate::arrival::Arrivals>,
     /// The time and time zone, for schedules: the computer's, or a test's.
     pub(crate) clock: Arc<dyn crate::schedule::Clock>,
     /// When a pause for a while ends by itself, in seconds since 1970;
     /// zero for a pause until someone carries on, or none.
     pub(crate) paused_until: Arc<std::sync::atomic::AtomicI64>,
+    /// How a gallery's publisher reaches Cloudflare: the real network, or
+    /// a test's made-up Cloudflare.
+    pub(crate) gallery_network: Arc<dyn keevoro_plugin_host::Network>,
 }
 
 impl Keevoro {
@@ -310,14 +320,25 @@ impl Keevoro {
             signals: Arc::new(crate::jobs::ThisComputer::default()),
             window_used: Arc::default(),
             schedules: Arc::default(),
+            arrivals: Arc::default(),
             clock: Arc::new(crate::schedule::SystemClock),
             paused_until: Arc::default(),
+            gallery_network: Arc::new(crate::gallery::HttpsNetwork),
         };
         keevoro.apply_saved_choices();
         // Pictures kept for quick showing are kept within bounds, quietly,
         // off the thread that opened Keevoro.
         keevoro_engine::look::trim_cache_quietly(&keevoro.cache);
         keevoro
+    }
+
+    /// Reaches Cloudflare for galleries through this: for tests, a made-up
+    /// Cloudflare.
+    #[cfg(test)]
+    #[must_use]
+    pub(crate) fn with_gallery_network(mut self, network: Arc<dyn keevoro_plugin_host::Network>) -> Self {
+        self.gallery_network = network;
+        self
     }
 
     /// Keeps storage keys somewhere else: for tests, a keychain in memory.
@@ -462,6 +483,7 @@ impl Keevoro {
                 photos: d.photos,
                 videos: d.videos,
                 others: d.others,
+                music: d.music,
                 waiting: d.waiting_to_gather,
                 waiting_bytes: d.waiting_bytes,
                 bytes: d.bytes,
@@ -481,6 +503,28 @@ impl Keevoro {
     pub fn start_backup(&self, name: &str) -> Result<Named> {
         let started = self.backups.start(name)?;
         self.log.say(&format!("Started backup \"{}\"", started.name));
+        Ok(started)
+    }
+
+    /// Starts a backup for what the person said it is for, arranged as
+    /// asked. A backup of music alone keeps its folders as they are unless
+    /// asked otherwise: music is never arranged by date, and a backup of
+    /// nothing else has nothing to arrange by date. Left out, it is for
+    /// photos and videos.
+    pub fn start_backup_for(
+        &self,
+        name: &str,
+        wants: Option<keevoro_core::Wants>,
+        arrange: Option<keevoro_core::Arrange>,
+    ) -> Result<Named> {
+        let started = self.start_backup(name)?;
+        let arrange = arrange.or_else(|| wants.filter(|w| w.music_only()).map(|_| keevoro_core::Arrange::Folders));
+        if let Some(wants) = wants {
+            self.set_backup_wants(&Backup::open(&started.home)?, wants)?;
+        }
+        if let Some(arrange) = arrange {
+            self.set_arrangement(&Backup::open(&started.home)?, arrange)?;
+        }
         Ok(started)
     }
 
@@ -711,7 +755,10 @@ impl Keevoro {
 
     /// `keevoro.settings`, read.
     pub fn settings(&self) -> SettingsView {
-        let on = keevoro_media::decode::use_system();
+        // What this Keevoro's own settings say, not the switch the whole
+        // program shares: two Keevoros open in one program (as the tests
+        // are) would otherwise answer with each other's choice.
+        let on = !self.backups.read().plain_decoding;
         let cores = std::thread::available_parallelism().map_or(2, std::num::NonZero::get);
         SettingsView {
             own_codecs: Codecs {
@@ -775,21 +822,40 @@ impl Keevoro {
     /// previews and any storage keys it saved. Nothing on a source, nothing
     /// that was sent anywhere, and no folder outside Keevoro's own data is
     /// touched.
+    ///
+    /// While a gallery is up, it is refused unless `galleries` says what to
+    /// do with it (`crate::galleries::at_reset`).
     pub fn reset(&self) -> Result<reset::Done> {
+        self.reset_with(None)
+    }
+
+    /// `keevoro.reset`, saying what to do with any gallery still up.
+    pub fn reset_with(&self, galleries: Option<crate::galleries::at_reset::OnReset>) -> Result<reset::Done> {
         if self.busy() {
             return Err(Error::busy(
                 "Keevoro is in the middle of something. Let that finish, or stop it, before starting again.",
             ));
         }
-        let done = reset::reset(&self.backups, self.secrets(), &self.cache)?;
+        let (taken_down, left_up) = self.galleries_before_reset(galleries)?;
+        let mut done = reset::reset(&self.backups, self.secrets(), &self.cache)?;
+        done.galleries_taken_down = taken_down;
+        done.galleries_left_up = left_up;
+        // What was kept about galleries goes too, now each is down or the
+        // person chose to leave it up.
+        self.forget_galleries();
         // What was learnt about this computer's speed goes too, and how
-        // the app's window behaves. The app takes away its own entry for
-        // starting with the computer.
+        // the app's window behaves and where it was. The app takes away its
+        // own entry for starting with the computer.
         let _ = std::fs::remove_file(&self.rates);
         let _ = std::fs::remove_file(self.backups.config_folder().join(crate::window::FILE));
+        let _ = std::fs::remove_file(self.backups.config_folder().join(crate::window_place::FILE));
+        // And how a backup by itself waits for a good moment.
+        let _ = std::fs::remove_file(self.backups.config_folder().join(crate::manners::FILE));
         // The list of reports sent from this computer goes too. The reports
         // themselves were sent, and stay with Keevoro's maker.
         let _ = std::fs::remove_file(self.backups.config_folder().join(crate::reports::FILE));
+        // And a reporting code kept in the keychain.
+        let _ = self.secrets().delete(crate::reports::CODE_ENTRY);
         self.log.say(&format!(
             "Reset to how Keevoro was when first installed: {} backups removed, {} folders left where they are",
             done.removed.len(),
@@ -1143,8 +1209,41 @@ pub(crate) mod tests {
         let home = keevoro.start_backup("Beach").unwrap().home;
         keevoro.start_backup("Test 2").unwrap();
         keevoro.forget_backup("Test 2", false).unwrap();
+        // A gallery published once and taken down since: its record, what
+        // the publisher kept, and the Cloudflare token.
+        let data = dir.path().join("data");
+        let mut record = crate::gallery::links::tests::record();
+        record.address = None;
+        crate::gallery::GalleryLinks::new(&data).keep("first", &record).unwrap();
+        let state = crate::gallery::FileState::new(&data, crate::plugins::CLOUDFLARE_GALLERY, "first");
+        std::fs::create_dir_all(state.path().parent().unwrap()).unwrap();
+        std::fs::write(state.path(), "{}").unwrap();
+        crate::gallery::save_plugin_key(
+            keevoro.secrets(),
+            crate::plugins::CLOUDFLARE_GALLERY,
+            crate::galleries::TOKEN,
+            "made-up-token",
+        )
+        .unwrap();
+        // And the built-in plugins, written out as they are when used.
+        assert_eq!(keevoro.plugins().len(), 2);
+        let built_in = std::fs::read_dir(data.join(crate::plugins::FOLDER)).unwrap().count();
+        assert!(built_in > 0);
+
         let done = keevoro.reset().unwrap();
         assert_eq!(done.removed, ["Beach"]);
+        assert!(!data.join("galleries.json").exists(), "as on first install");
+        assert!(!data.join("plugin-state").exists());
+        assert!(!crate::gallery::has_plugin_key(
+            keevoro.secrets(),
+            crate::plugins::CLOUDFLARE_GALLERY,
+            crate::galleries::TOKEN
+        ));
+        assert_eq!(
+            std::fs::read_dir(data.join(crate::plugins::FOLDER)).unwrap().count(),
+            built_in,
+            "the built-in plugins may stay: they would be put back anyway"
+        );
         assert!(!home.exists());
         assert!(keevoro.removed_backups().is_empty(), "nor one removed and waiting");
         assert!(!dir.path().join("data").join("removed").exists());

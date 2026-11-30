@@ -23,6 +23,10 @@ const BACKED: &[(&str, &[Op])] = &[
     // gives without opening or counting each backup.
     ("app_state", &[Op::BackupsList]),
     ("start_backup", &[Op::BackupsStart]),
+    // Opening a backup that is already somewhere, from its notes there.
+    ("find_backup_at", &[Op::BackupsFindAt]),
+    ("open_backup_from", &[Op::BackupsOpenFrom]),
+    ("connect_source_again", &[Op::SourcesConnectAgain]),
     // The Discover screen asks for all four in one go.
     (
         "discover",
@@ -63,6 +67,20 @@ const BACKED: &[(&str, &[Op])] = &[
     ("last_backup_said", &[Op::BackupLastSummary]),
     ("previews_wanted", &[Op::BackupPreviews]),
     ("set_previews_wanted", &[Op::BackupPreviews]),
+    ("tiny_images_left_out", &[Op::BackupTinyImages]),
+    ("set_tiny_images_left_out", &[Op::BackupTinyImages]),
+    // The plugins built in, and a backup's gallery.
+    ("plugins", &[Op::PluginsList]),
+    ("gallery_templates", &[Op::GalleryTemplates]),
+    ("gallery_look", &[Op::GalleryLook]),
+    ("gallery_pictures", &[Op::GalleryPictures]),
+    ("save_gallery_key", &[Op::GallerySaveKey]),
+    ("publish_gallery", &[Op::GalleryPublish]),
+    ("stop_publishing", &[Op::JobsStop]),
+    ("gallery_status", &[Op::GalleryStatus]),
+    ("take_down_gallery", &[Op::GalleryTakeDown]),
+    // What Reset asks first: whether any gallery is still up.
+    ("live_galleries", &[Op::GalleryLive]),
     ("activity", &[Op::KeevoroActivity]),
     ("log_tail", &[Op::KeevoroLog]),
     // Reporting a problem or an idea: made and shown, then sent as shown.
@@ -70,6 +88,14 @@ const BACKED: &[(&str, &[Op])] = &[
     ("send_report", &[Op::ReportsSend]),
     ("reports", &[Op::ReportsList]),
     ("refresh_reports", &[Op::ReportsRefresh]),
+    // When Keevoro cannot reach the reports service, the window does.
+    ("note_report", &[Op::ReportsNote]),
+    ("reports_asking", &[Op::ReportsAsking]),
+    ("reports_heard", &[Op::ReportsHeard]),
+    // A reporting code: kept or forgotten, never read back.
+    ("reporting_code", &[Op::ReportsCode]),
+    // What cloud storage costs, from Stratus, asked by Keevoro for the window.
+    ("compare_storage", &[Op::StorageCompare]),
     ("acceleration", &[Op::KeevoroSettings]),
     ("set_acceleration", &[Op::KeevoroSettings]),
     // What an AI agent may do: for the person, never the agent.
@@ -113,6 +139,9 @@ const BACKED: &[(&str, &[Op])] = &[
     ("look_again", &[Op::SourcesLookAgain]),
     // Backing up by itself.
     ("schedule", &[Op::ScheduleShow]),
+    ("away", &[Op::ScheduleAway]),
+    ("source_on_arrival", &[Op::SourcesOnArrival]),
+    ("background_settings", &[Op::BackgroundSettings]),
     ("set_schedule", &[Op::ScheduleSet]),
     ("skip_next_run", &[Op::ScheduleSkipNext]),
     ("run_scheduled_now", &[Op::ScheduleRun]),
@@ -140,6 +169,9 @@ const WINDOW_ONLY: &[&str] = &[
     // The person is using the window, so a backup by itself waits until
     // they have finished. Only a window has a person in it.
     "window_used",
+    // The person has read "While you were away": when the window last
+    // showed it is the window's own to remember.
+    "away_seen",
     // Which backup the window shows. The API keeps the choice in the
     // settings file, but it is not an operation: the command line and an
     // agent name the backup they mean each time.
@@ -152,8 +184,8 @@ const WINDOW_ONLY: &[&str] = &[
     "open_log",
     // Opens one of Keevoro's own web pages in the browser.
     "open_release_page",
-    // Opens the comparison of cloud storage, or a provider's page it
-    // named, in the browser. The command line and an agent have a browser
+    // Opens Stratus, or a provider's page the comparison named, in the
+    // browser. The command line and an agent have a browser
     // of their own.
     "open_web_page",
     // Downloads and starts the app's own installer, then closes the window.
@@ -168,6 +200,8 @@ const WINDOW_ONLY: &[&str] = &[
     "window_ask",
     // The first-close explanation's OK: hide the window to the icon.
     "hide_to_tray",
+    // The first-close explanation's Cancel: the window stays as it was.
+    "keep_window_open",
     // Quitting the app, asking first with work in hand.
     "quit_keevoro",
 ];

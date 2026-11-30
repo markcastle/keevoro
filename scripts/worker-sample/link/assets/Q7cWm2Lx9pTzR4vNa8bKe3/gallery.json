@@ -1,0 +1,1 @@
+{"contract":"template@1","title":"Family photos","settings":{"accent":"Green","columns":"Standard","names":false},"downloadOriginals":false,"paths":{"list":"list/{part}.json","thumb":"previews/thumb/{id}.webp","display":"previews/display/{id}.webp","poster":"previews/poster/{id}.webp","video":"previews/video/{id}.mp4"},"parts":1,"items":11,"published":"2026-11-29T10:00:00Z"}

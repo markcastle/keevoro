@@ -81,7 +81,7 @@ While it looks, a line underneath says how far it has got. The source is now par
 
 ### Choose what to keep
 
-Everything found is kept, except pictures that are clearly not photos (app icons, game artwork, anything tiny), which are set aside with the reason. Nothing is hidden without saying so.
+Everything found is kept, except pictures that are clearly not photos (app icons, game artwork, browser leftovers), which are set aside with the reason. Nothing is hidden without saying so. Tiny pictures, under 300 px, are kept like any other photo unless you ask for them to be set aside too with `keevoro tiny-images on`: they are mostly thumbnails and icon-sized pictures, but a small scan of an old print may be the only copy.
 
 ```sh
 keevoro found
@@ -211,6 +211,30 @@ keevoro repair
 It reads every copy back in full, moves any damaged one aside into `Set aside by Keevoro/<date>/` at the destination (keeping the folders it was in, with a note; nothing is ever deleted or replaced), sends those and anything missing again, proves each new copy, and ends by saying that everything is there and proved, or exactly which files are not and why. Stopped, or cut short by the share dropping out, it carries on from where it was the next time, without reading again what it proved. `keevoro repair --quick` puts right only what is already known to be wrong, in minutes. In cloud storage nothing is moved aside, since that would mean copying and deleting: a damaged copy is said, with what you can do. An AI agent cannot run it.
 
 `keevoro history` lists how earlier backups went, numbered from the newest, and `keevoro history 1` shows everything recorded about one of them: each stage with how long it took and how fast it went, what each destination was sent, already had or could not be sent and why, the previews, and what it said at the end. `keevoro last-backup` repeats what the last one said.
+
+## On a new computer
+
+Every backup carries Keevoro's notes about it ("Keevoro notes.jsonl.gz", beside "What is in this backup.txt"). On a new computer, or after reinstalling:
+
+```sh
+keevoro backups find-at --folder "F:\Family Backup"
+```
+
+```sh
+keevoro backups open-from --folder "F:\Family Backup"
+```
+
+Then say where each source is on this computer, and look through it:
+
+```sh
+keevoro sources connect-again 1 D:\Photos
+```
+
+```sh
+keevoro look --again 1
+```
+
+The next `keevoro run` sends only what is new.
 
 ## Running in the background
 
@@ -348,11 +372,13 @@ The words each command shows in `keevoro --help` come from the same list the app
 | Command | What it does |
 | --- | --- |
 | `keevoro backups` | Every backup, with its sources, destinations, and how many files are safe and waiting. |
-| `keevoro backups start NAME` | Starts a new, empty backup, for everything Keevoro looks for; `--wants photos` (or `videos`, `others`, several with commas) for a backup of only some kinds; `--arrange folders` to keep its sources' folders as they are rather than arrange it by date. |
+| `keevoro backups start NAME` | Starts a new, empty backup, for photos and videos; `--wants music` (or `photos`, `videos`, `others`, several with commas) to say what it is for, such as `--wants music` for a backup of just your music; `--arrange folders` to keep its sources' folders as they are rather than arrange it by date. A backup for music alone keeps its folders unless you say otherwise. |
 | `keevoro backups rename NAME NEW` | Gives a backup a new name, of at most 60 letters and not one another backup has. Refused while it is being searched, backed up or checked. |
 | `keevoro backups forget NAME [--dry-run]` | Removes a backup from Keevoro: its record on this computer goes, and its own folder of previews and working files is set aside for a week, then cleared away. Nothing at any source or destination is touched. `--dry-run` only says what it would do. Refused while it is being searched, backed up or checked. |
 | `keevoro backups removed` | The backups removed in the last week, which can still be put back. |
 | `keevoro backups put-back NAME` | Puts back a backup removed in the last week, exactly as it was. |
+| `keevoro backups find-at --folder FOLDER` (or `--r2 ID`, `--s3 REGION`, `--gcs`, `--endpoint URL` with `--bucket NAME`) | Looks for a Keevoro backup there, from the notes Keevoro keeps beside every backup, and says what it holds: its name, how many files and how big, when it was last backed up and proved, which Keevoro wrote the notes, and its sources as they were on the computer that made it. Changes nothing. |
+| `keevoro backups open-from` with the same place | Opens that backup on this computer, as a backup going to that place that already knows every file there, so nothing is sent again. One already on this computer is opened instead. Keys for cloud storage go to the keychain. |
 | `keevoro backups clear-away NAME` | Clears away a removed backup now instead of a week after: its own folder on this computer, and storage keys no other backup uses. It can no longer be put back. |
 
 ### Finding
@@ -370,11 +396,12 @@ The words each command shows in `keevoro --help` come from the same list the app
 | `keevoro look --again SOURCE --different-drive anyway\|new` | Answers for that source: `anyway` looks through the drive there as the source, replacing what was found on it; `new` keeps the source as it was, set aside until its own drive is plugged in again, and adds the drive there as a new source. |
 | `keevoro sources add-bucket --r2 ID\|--s3 REGION\|--gcs\|--endpoint URL --bucket NAME [--prefix FOLDER] [--name NAME]` | Adds cloud storage as a source, after checking its keys can read it. Nothing in it is ever changed. Then `keevoro look --again NAME` lists it. |
 | `keevoro sources` | The backup's sources, each with its number. |
+| `keevoro sources connect-again SOURCE PLACE` | For a backup opened with `backups open-from`: says where one of its sources is on this computer. Keevoro never guesses. Then `keevoro look --again SOURCE` looks through it, and files already backed up are recognised and not sent again. |
 | `keevoro sources forget SOURCE` | Takes a source off the backup. Nothing on it is touched. |
 | `keevoro sources types SOURCE` | The kinds of file on a source, and which are included. |
 | `keevoro sources types SOURCE --leave-out png` | Leaves out one kind of file; `--include png` brings it back. |
 | `keevoro sources arrange SOURCE [backup \| by-date \| folders]` | How one source's photos and videos are arranged: the same as its backup (`backup`), or its own. Two sources whose folders have the same name, both kept as they are, share one folder in the backup, and both say so ("In the backup, its folder Photos is shared with E:\Photos."). |
-| `keevoro sources wants SOURCE [backup \| KINDS]` | What one source is for: the same as its backup (`backup`), or its own choice of one or more of `photos`, `videos` and `others`. |
+| `keevoro sources wants SOURCE [backup \| KINDS]` | What one source is for: the same as its backup (`backup`), or its own choice of one or more of `photos`, `videos`, `music` and `others`. |
 | `keevoro sources leave-out FOLDER [--put-back]` | Leaves a folder out of this backup, so it is not looked through and what was found in it is no longer offered; `--put-back` includes it again. It need not be in a source yet. Nothing in it, or already backed up, is touched. |
 
 A source is named by its number, its place or its name, as `keevoro sources` lists them.
@@ -385,15 +412,21 @@ One list for the whole of Keevoro, the same as Settings, Advanced, Kinds of file
 
 | Command | What it does |
 | --- | --- |
-| `keevoro kinds` | Every kind on the list: its ending, photo, video or other, built in or yours, and whether it is looked for. |
-| `keevoro kinds add heif --photo` | Adds an ending to look for, as photos; `--video` for videos. |
-| `keevoro kinds add flac --other` | Adds an ending as other files, carried along: music, documents, anything. Keevoro will back these up exactly, but cannot show them or group them by date. |
+| `keevoro kinds` | The usual kinds and your own: each ending, photo, video, music or other, built in or yours, and whether it is looked for. It ends by saying how many less common kinds there are, which are looked for just the same. |
+| `keevoro kinds --all` | Every kind on the list, the less common ones too. |
+| `keevoro kinds --about` | With each built-in kind, what it is and whose format it is, in the same words as the app. |
+| `keevoro kinds add heif --photo` | Adds an ending to look for, as photos; `--video` for videos, `--music` for music. |
+| `keevoro kinds add blend --other` | Adds an ending as other files, carried along: documents, projects, anything. Keevoro will back these up exactly, but cannot show them or group them by date. |
 | `keevoro kinds off avi` | Stops looking for a kind; `keevoro kinds on avi` looks for it again. |
-| `keevoro kinds change xyz --video` | Makes a kind videos (or `--photo`, or `--other`), or gives one you added a new ending with `--to xyz2`. |
+| `keevoro kinds change xyz --video` | Makes a kind videos (or `--photo`, `--music` or `--other`), or gives one you added a new ending with `--to xyz2`. |
 | `keevoro kinds remove xyz` | Takes an ending you added off the list. A built-in one can only be switched off. |
-| `keevoro kinds reset` | Puts back the kinds Keevoro comes with, all on. Kinds you added stay. |
+| `keevoro kinds reset` | Puts back the kinds Keevoro comes with, as they came: all on but a few endings that are often something else. Kinds you added stay. |
 
-An ending is typed with or without its dot, in any case: `.HEIF` and `heif` are the same. It is letters and numbers only. One for programs, documents, music or archives (such as `exe`, `pdf`, `mp3` or `zip`) is never a photo or a video, so it can only be added with `--other`. A kind you add is found by its ending alone, so Keevoro backs it up exactly even when it cannot open it, with no preview.
+An ending is typed with or without its dot, in any case: `.HEIF` and `heif` are the same. It is letters and numbers only. One for programs, documents or archives (such as `exe`, `pdf` or `zip`) is never a photo or a video, so it can only be added with `--other`; music (such as `mp3`) is never a photo or a video either. A kind you add is found by its ending alone, so Keevoro backs it up exactly even when it cannot open it, with no preview.
+
+Keevoro comes with about 170 kinds. The usual ones (`.jpg`, `.heic`, `.png`, the common camera raw kinds, `.mp4`, `.mov`, `.mts`, `.mp3`, `.flac`, `.m4a` and the like) are listed first; the less common ones (`.jfif`, `.psd`, `.tga`, `.exr`, `.mxf`, `.r3d` and many more) are listed with `--all`. Both are looked for. A kind Keevoro cannot read (such as `.psd` or `.mxf`) is backed up exactly, dated by the file and its folder, with no preview. A few endings are as often something else (`.ts`, `.dat`, `.bin`, `.img`, `.seq`, `.pic`, `.iff`, `.cap`, `.001`), so they are listed switched off: while off, such a file is still backed up when what is inside is a photo or video Keevoro knows. `keevoro kinds on dat` looks for them by their ending, and `keevoro kinds add dat --other` carries them along as other files. If you had added an ending yourself before Keevoro came to know it, it stays yours, as you set it.
+
+Music is a kind of its own. Keevoro knows 33 kinds of it: the usual ones (`.mp3`, `.flac`, `.m4a`, `.aac`, `.wav`, `.ogg`, `.opus`, `.wma`, `.aiff`, `.aif`, `.ape`, `.wv`) and less common ones (`.dsf`, `.dff`, `.mka`, `.mpc`, `.tta`, `.ac3`, `.amr`, MIDI `.mid` and `.midi`, `.au`, `.ra`, `.caf`, `.m4b` audiobooks, `.oga`, `.spx`, `.tak`, and the playlists `.m3u`, `.m3u8`, `.pls` and `.cue`, kept with the music so albums stay whole); `.dts` is listed switched off, as it is as often a program file. Music is found by its ending alone and never opened: no tags, covers or lengths are read, and its date is the file's own. It is looked for only in a backup that is for music (`keevoro wants music`, or `--wants music` when starting one); any other backup passes music over by its name, unopened, exactly as before. It is backed up into `originals/Music`, in the folders it came from (an artist, an album), however the photos are arranged, and listed by album folder: `keevoro collections` lists each album, and counts say tracks: "1,204 tracks", "238 photos, 0 videos and 1,204 tracks". Exact copies of a track are kept once, as for any file. If you had added a music ending such as `.flac` yourself as other files, it stays yours, exactly as you set it.
 
 ### Other files, carried along
 
@@ -433,10 +466,13 @@ A collection is named by its whole name, such as "Holidays / Cornwall", or by it
 | Command | What it does |
 | --- | --- |
 | `keevoro rehearse` | What backing up now would do: how many files, how much, to where, after looking at what is really at each place. Sends nothing. |
-| `keevoro run` | Backs up to every destination, originals first. |
+| `keevoro run` | Looks through the sources for anything new or changed, then backs up to every destination, originals first. A source that is not there is passed over and said; what was found on it before is kept and backed up as known. Never waits for a good moment. |
 | `keevoro schedule` | When the backup backs up by itself, when it runs next, and how its last few runs went. |
 | `keevoro schedule set daily 02:30` | Backs it up by itself every day at that time, in this computer's own time. Also `weekly sun 09:00`, `monthly 31 02:30` (the last day of shorter months), `off`, `pause` and `carry-on` (which never catches up what was missed while paused). Saving never runs it at once. The app runs it while it is open; see [For a system scheduler](#for-a-system-scheduler) for when it is not. |
 | `keevoro schedule skip [--undo]` | Skips the next run by itself, or stops skipping it. |
+| `keevoro sources on-arrival SOURCE [on\|off]` | Whether a source (a card or a drive) is backed up by itself whenever it is plugged in, while the Keevoro app is running. Off unless you turn it on. Keevoro waits a few seconds first, backs it up at most once in ten minutes, never while paused, and never a different drive at the same place. |
+| `keevoro background [--wait-on-battery on\|off] [--wait-on-metered on\|off] [--between FROM TO \| --any-hour]` | How a backup by itself waits for a good moment: while this computer is on battery and less than half charged, on a metered connection for cloud storage (only Windows can tell), and outside the hours chosen, such as `--between 22:00 07:00`. With nothing given, says how it is now. `keevoro run --unattended --anyway` starts without waiting. |
+| `keevoro away [--days N]` | What every backup did by itself over the last week (or N days), as the app's "While you were away" says it: each run and what it backed up, runs missed because the computer was off and caught up, and what waits for your say. |
 | `keevoro run --unattended [--if-due] [--wait MINUTES]` | Backs up by itself, as a schedule does, for a system scheduler: waits while the computer is on battery or busy, looks through the sources again, holds back what needs your say, and sends what is new. See [For a system scheduler](#for-a-system-scheduler). |
 | `keevoro check` | Confirms what is at each destination. |
 | `keevoro repair plan` | What putting the backup right would do at each destination, and about how long it would take. Changes nothing. |
@@ -445,10 +481,40 @@ A collection is named by its whole name, such as "Holidays / Cornwall", or by it
 | `keevoro history N` | Everything recorded about one of them, by its number. |
 | `keevoro last-backup` | What the last backup said when it ended. |
 | `keevoro arrange [by-date or folders]` | How the backup arranges photos and videos where it sends them: `by-date` (a folder for each year and month, keeping folders with real names) or `folders` (the same folders and names as on the source, starting with the source's own folder). It only changes where files go from now on: nothing already backed up is moved, sent again or counted missing. A backup made before this choice existed is by date. Until you choose, it says what Keevoro suggests and why ("Suggested because the photos in Family Scans look like scans."). |
-| `keevoro wants [KINDS]` | What the backup is for: one or more of `photos`, `videos` and `others` (other files, once a kind of them is on the list), as words of their own or with commas. It counts at once on what was found; nothing already backed up is touched. |
+| `keevoro wants [KINDS]` | What the backup is for: one or more of `photos`, `videos`, `music` and `others` (other files, once a kind of them is on the list), as words of their own or with commas. It counts at once on what was found; nothing already backed up is touched. Music is looked for only in a backup that is for it, so after `keevoro wants photos videos music` look through the sources again (`keevoro look --again`) to find it. |
 | `keevoro previews [on or off]` | Whether the backup also makes previews for a gallery, or sends the originals alone. |
+| `keevoro tiny-images [on or off]` | Whether the backup leaves out tiny pictures, under 300 px, as probably not photos. Off unless you say. On, they are set aside and listed by `keevoro set-aside`; a picture you kept or left out yourself stays as you chose either way. |
 
 `look`, `survey`, `run`, `check` and `repair` each take `--detach`.
+
+### Galleries
+
+New, and not yet tried widely: a gallery shows pictures you choose from a backup in Cloudflare R2, at an address on your Cloudflare account's free `workers.dev` name, with your bucket kept private. Nothing is published until you say so, nothing is shown unless you choose it, and taking it down never touches your backup. What it makes in your Cloudflare account, and the permissions its token needs, are in [the guide](gallery-cloudflare.md).
+
+```sh
+keevoro gallery
+keevoro gallery key
+keevoro gallery publish --collection holidays-spain-2009 --password
+keevoro gallery pictures "Spain 2009"
+keevoro gallery publish --pictures "Spain 2009=9f2c4be1a07d3300,9f2c4be1a07d3303"
+```
+
+`keevoro gallery` says what a gallery of this backup could show: each collection in the bucket, how many of its pictures can be shown, and how many have no previews there yet, with what to do about it. A gallery needs a backup to Cloudflare R2, with previews switched on (`keevoro previews on`), and it uses that destination's account and bucket, so you never type them again. The first time, it also says what a gallery may cost you (usually nothing).
+
+`keevoro gallery key` keeps your Cloudflare API token in this computer's keychain. It is a different key from the R2 keys, because it needs different permissions. Paste it when asked; it is not shown, and it is never shown, written down or logged afterwards.
+
+`keevoro gallery publish` follows the publishing step by step, and ends with the gallery's address. Stop it with Ctrl-C after the step in hand. Publishing runs only in the program that started it, so `keevoro stop` from another window does not reach it, and the app does not show it either. `--detach` runs it in the background, where nothing can stop it, and can't be given with `--password`, which would have nowhere to be asked. If some pictures you chose have no previews in the bucket yet, it stops before anything is sent and says how many; back up again, or add `--leave-out-unready` to publish the rest. Publishing again with nothing given puts up the same gallery, with your latest pictures, at the same address.
+
+| Command | What it does |
+| --- | --- |
+| `keevoro plugins` | The plugins Keevoro has: for now the two built in, the Plain look and the Cloudflare gallery. Each with whether it runs in Keevoro's sandbox, the only internet addresses it may reach, and the keys it asks for, with whether you have given each. A key is never shown. |
+| `keevoro gallery` | What a gallery of this backup could show, what isn't ready and why, what it may cost, and the gallery it has, if any. |
+| `keevoro gallery pictures COLLECTION` | The photos and videos of one collection, by the id `keevoro gallery` gives or its name: each with the id `--pictures` takes and its file name, marking videos and any whose preview hasn't reached the bucket yet. |
+| `keevoro gallery templates` | The looks a gallery can have, each with the settings `--setting` takes. |
+| `keevoro gallery key` | Keeps your Cloudflare API token, read from standard input or asked for without being shown. `--forget` forgets it. |
+| `keevoro gallery publish` | Publishes this backup's gallery, or updates it. `--collection ID` (more than once for several) chooses what is shown, by the id `keevoro gallery` gives or the collection's name, with every picture it has and any a later backup adds; `--pictures COLLECTION=ID,ID` (once for each collection) shows only those pictures of it, by the ids `keevoro gallery pictures` lists, and new pictures in it are not added by themselves; `--title`, `--template` and `--setting accent=Green` its look; `--password` asks visitors for a shared password, read from standard input or asked for without being shown, and `--link` lets anyone with the address in; `--originals on` lets visitors download originals, which include where and when each picture was taken if the camera recorded it; `--workers-name NAME` gives your account a `workers.dev` name, only if it has none yet. Anything not given is as it was last published. |
+| `keevoro gallery status` | Asks Cloudflare whether the gallery is still up. |
+| `keevoro gallery take-down` | Takes the gallery off the internet. Your backup is not touched, and your choices are kept for publishing again. |
 
 ### Jobs
 
@@ -472,12 +538,13 @@ Without `-b`, `status`, `follow` and `stop` cover every backup; with it, only th
 | `keevoro settings` | Keevoro's settings. |
 | `keevoro settings set own-codecs off` | Stops using this computer's own picture codecs; `on` to use them again. |
 | `keevoro update` | Puts the newest command line in place of this one, checked against its release; `--check` only says whether there is a newer one for this computer, the same question `keevoro update` asks before it installs. |
-| `keevoro reset` | Puts Keevoro back as it was when first installed. Asks first, or give `--yes`. Nothing on a source or at a destination is touched. |
+| `keevoro reset` | Puts Keevoro back as it was when first installed. Asks first, or give `--yes`. Nothing on a source or at a destination is touched. While a gallery you published is still up, it stops before asking and says which, where, and that after a reset Keevoro could no longer take it down for you: give `--take-down-galleries` to take each one down first (nothing is reset if that fails), or `--leave-galleries-up` to reset and leave it up, with how to delete its Worker yourself in Cloudflare. |
 | `keevoro agents` | Which folders an AI agent may look through and back up to, and whether it may make changes. |
 | `keevoro agents allow --look FOLDER --back-up-to FOLDER` | Says which folders an agent may use. Give either more than once for several; `--none` for none. |
 | `keevoro agents allow-changes on` | Lets an agent make changes; `off` lets it only look. |
-| `keevoro report --problem "WORDS"` | Tells Keevoro's maker something went wrong, in your words; `--idea "WORDS"` for an idea. Only your words, Keevoro's version, the operating system and "The command line" go, unless you add `--with-log` (the end of Keevoro's log, with your home folder and user name taken out; it can name your folders and files) or `--contact "HOW"` (a way to reach you). `--dry-run` shows exactly what would be sent, and sends nothing. Says your reference, such as K-1042. |
+| `keevoro report --problem "WORDS"` | Tells Keevoro's maker something went wrong, in your words; `--idea "WORDS"` for an idea. Only your words, Keevoro's version, the operating system and "The command line" go, unless you add `--with-log` (the end of Keevoro's log, with your home folder and user name taken out; it can name your folders and files) or `--contact "HOW"` (a way to reach you). `--picture FILE` sends a picture after the report, such as a screenshot: a PNG, JPEG or WebP file of at most 3 MB, known by what is in it rather than its name, which only Keevoro's maker can see. A file that is not one is refused before anything is sent; if the report goes and the picture cannot, the report is still sent and Keevoro says why the picture did not go. `--dry-run` shows exactly what would be sent, with "A picture, 412 KB" under it when there is one, and sends nothing. Says your reference, such as K-1042. |
 | `keevoro reports` | The reports sent from this computer, each with its reference, how it is getting on ("Received", "Being worked on", "Done in version 0.47.0", "Not planned") and its first line. `--offline` says how they were last heard of, without asking. |
+| `keevoro reports code` | Whether a reporting code is kept on this computer. `--save` keeps one in this computer's keychain, read from standard input or asked for without being shown; `--forget` forgets it. It is never shown again. `keevoro report --code-from-stdin` sends one report with a code without keeping it. |
 | `keevoro mcp` | Starts Keevoro's server for an AI agent, which speaks the Model Context Protocol on standard input and output. An AI app starts it itself; you do not type it. |
 
 ## AI agents
@@ -490,6 +557,48 @@ keevoro agents allow-changes on
 ```
 
 `keevoro agents` shows what is allowed now, and Settings, Advanced, AI agents, in the app shows the same. The folders given replace those allowed before, so name them all each time; `--none` takes them all away. A change counts at once, even while an agent is at work. An agent can read what it is allowed, but can never change it. How to set up an AI app, and what an agent can and cannot do, is in [docs/mcp.md](mcp.md).
+
+## Writing plugins
+
+Keevoro cannot load plugins yet, but the tools for making one are here, so a plugin's manifest and files can be got right first. The design is in [docs/plugins.md](plugins.md). These commands work on a plugin's folder on this computer. They never touch a backup, take no `-b`, and are not offered to AI agents.
+
+```sh
+keevoro plugin keygen author.key
+keevoro plugin pack example-storage
+keevoro plugin sign example-storage --key author.key
+keevoro plugin check example-storage
+```
+
+| Command | What it does |
+| --- | --- |
+| `keevoro plugin keygen FILE` | Makes a new key for signing your plugins, in a new file that only you can read, and says its fingerprint, such as `1a2b 3c4d 5e6f 7a8b`. A file already there is never replaced. Keep the key safe: an update must be signed by the same key, and anyone who has it can sign plugins as you. |
+| `keevoro plugin pack FOLDER` | Checks the folder's `plugin.toml` and lists every other file in it, with its size and fingerprint, in `files.toml`. Pack again after any change; an older signature then no longer matches. |
+| `keevoro plugin sign FOLDER --key FILE` | Checks the packed plugin and signs it with your key, in `signature.toml`. |
+| `keevoro plugin check FOLDER` | Says whether the manifest is valid, whether every file matches its list (and, for a gallery template, whether it keeps the rules below), what the plugin needs (the hosts it may reach, the keys it asks for, whether it reads the files you back up), who signed it and its package hash, which is what Keevoro's team lists once they have reviewed it. Ends with 5 when anything about the plugin is wrong (3 when the folder holds no plugin), saying what it was, such as `"plugin.wasm" has changed since the plugin was packed.` |
+
+Each says its answer as one JSON object with `--json`. The rules for `plugin.toml`, and exactly what is hashed and signed, are in [docs/developing.md](developing.md#plugins).
+
+### Gallery templates
+
+For a gallery template (a pack for `template@1`), `check` also opens it as Keevoro will and checks it against the rules a gallery is served under. It refuses a file a template may not hold, such as `"setup.exe" can't be part of a template`, and says, file by file and line by line, anything the gallery's content security policy would block:
+
+```text
+Plain 1.0.0 (com.keevoro.template.plain), a pack for template@1, by Keevoro.
+The manifest is valid.
+All 6 files match their list.
+It needs nothing from Keevoro: no network, no keys and no files.
+It is a gallery template, and it keeps every rule for template@1: nothing in it would be blocked or would reach outside the gallery.
+```
+
+Something that would be blocked, such as a script from another site or an `onclick=` attribute, ends it with 5 and a list of what to put right, such as `index.html, line 12: onclick= runs script written into the page, which the gallery's content security policy blocks. Add the listener in a .js file instead.` Habits worth a look, such as `localStorage`, are listed without failing. With `--json` the answer has a `template` object: `passes`, and `refused` and `warnings`, each a list of `{ path, line, words }`.
+
+To see a template with a made-up gallery while you work on it, from a copy of Keevoro's repository after `npm install`:
+
+```sh
+npm run template:serve -- my-look
+```
+
+and open the address it prints. `npm run template:test -- my-look` runs the browser test Plain passes. Everything a template designer needs is in [docs/gallery-templates.md](gallery-templates.md).
 
 ## Where Keevoro keeps its things
 

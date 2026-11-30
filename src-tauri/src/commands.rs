@@ -79,8 +79,18 @@ fn backup(shared: &Shared) -> Said<Backup> {
 
 /// Starts a new backup with this name and opens it.
 #[tauri::command]
-pub fn start_backup(shared: State<'_, Shared>, name: String) -> Said<AppState> {
-    let started = shared.keevoro.start_backup(&name).map_err(say)?;
+pub fn start_backup(
+    shared: State<'_, Shared>,
+    name: String,
+    wants: Option<Vec<keevoro_api::wants::WantsWord>>,
+) -> Said<AppState> {
+    // What it is for is checked before anything is started.
+    let wants = wants
+        .as_deref()
+        .map(keevoro_api::wants::wants_of)
+        .transpose()
+        .map_err(say)?;
+    let started = shared.keevoro.start_backup_for(&name, wants, None).map_err(say)?;
     // The window shows the one just started.
     shared.keevoro.backups().switch_to(&started.id).map_err(say)?;
     Ok(current_state(&shared))
@@ -166,15 +176,34 @@ pub async fn clear_away_backup<R: Runtime>(
 /// forgotten, along with what it found and chose, the previews, and any
 /// storage keys in the keychain. Nothing on a source, nothing that was sent
 /// anywhere, and no folder outside Keevoro's own data is touched.
+///
+/// While a gallery is still up, `galleries` says whether to take each one
+/// down first or leave it up; without it the API refuses. Taking down
+/// reaches Cloudflare, so it runs off the window's thread.
 #[tauri::command]
-pub fn reset_everything(shared: State<'_, Shared>) -> Said<AppState> {
-    // The API refuses while any of Keevoro's programs is working.
-    shared.keevoro.reset().map_err(say)?;
-    // Nor does Keevoro start with the computer any more.
-    if let Err(why) = shared.desk.startup.set(false) {
-        shared.keevoro.log().say(&crate::startup::could_not(false, &why));
-    }
-    Ok(current_state(&shared))
+pub async fn reset_everything<R: Runtime>(
+    app: AppHandle<R>,
+    galleries: Option<keevoro_api::galleries::at_reset::OnReset>,
+) -> Said<AppState> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let shared = app.state::<Shared>();
+        // The API refuses while any of Keevoro's programs is working.
+        shared.keevoro.reset_with(galleries).map_err(say)?;
+        // Nor does Keevoro start with the computer any more.
+        if let Err(why) = shared.desk.startup.set(false) {
+            shared.keevoro.log().say(&crate::startup::could_not(false, &why));
+        }
+        Ok(current_state(&shared))
+    })
+    .await
+    .map_err(say)?
+}
+
+/// Every gallery Keevoro last left up, across every backup, from what it
+/// keeps: what Reset asks before it says anything. Asks Cloudflare nothing.
+#[tauri::command]
+pub fn live_galleries(shared: State<'_, Shared>) -> Said<Vec<keevoro_api::galleries::at_reset::LiveGallery>> {
+    shared.keevoro.live_galleries().map_err(say)
 }
 
 /// Shows the folder this backup sends to, if it sends to a folder.
@@ -757,14 +786,66 @@ pub fn skip_next_run(shared: State<'_, Shared>, undo: bool) -> Said<keevoro_api:
 
 /// Runs the open backup now as its schedule does: looks through the
 /// sources again, holds back what needs a say, sends what is new.
+/// With `anyway`, it starts without waiting for a good moment: "Back up
+/// now anyway" beside a run that waits.
 #[tauri::command]
-pub fn run_scheduled_now(shared: State<'_, Shared>) -> Said<()> {
+pub fn run_scheduled_now(shared: State<'_, Shared>, anyway: Option<bool>) -> Said<()> {
     let open = open_backup(&shared)?;
+    if anyway == Some(true) {
+        shared
+            .keevoro
+            .run_by_itself_anyway(&open, keevoro_api::Occasion::RunNow)
+            .map_err(say)?;
+    } else {
+        shared
+            .keevoro
+            .run_by_itself(&open, keevoro_api::Occasion::RunNow, 0, None)
+            .map_err(say)?;
+    }
+    Ok(())
+}
+
+/// How a backup by itself waits: on battery, on a metered connection, and
+/// the hours it may start in; and changing them.
+#[tauri::command]
+pub fn background_settings(
+    shared: State<'_, Shared>,
+    request: Option<keevoro_api::manners::MannersRequest>,
+) -> Said<keevoro_api::manners::MannersView> {
     shared
         .keevoro
-        .run_by_itself(&open, keevoro_api::Occasion::RunNow, 0, None)
-        .map_err(say)?;
-    Ok(())
+        .background_settings(&request.unwrap_or_default())
+        .map_err(say)
+}
+
+/// "While you were away": what every backup did by itself since the
+/// window was last seen, and what waits for the person's say.
+#[tauri::command]
+pub fn away(shared: State<'_, Shared>) -> keevoro_api::schedule::AwayView {
+    shared.keevoro.away(&keevoro_api::schedule::AwayRequest {
+        since: shared.desk.away_since(),
+        days: None,
+    })
+}
+
+/// Whether a source of the open backup is backed up by itself whenever it
+/// is plugged in, and changing it.
+#[tauri::command]
+pub fn source_on_arrival(
+    shared: State<'_, Shared>,
+    source: i64,
+    on: Option<bool>,
+) -> Said<keevoro_api::arrival::OnArrivalView> {
+    shared
+        .keevoro
+        .on_arrival(&open_backup(&shared)?, source, on)
+        .map_err(say)
+}
+
+/// The person pressed Done on "While you were away".
+#[tauri::command]
+pub fn away_seen(shared: State<'_, Shared>) {
+    shared.desk.away_seen(shared.keevoro.now().as_second());
 }
 
 /// The person is using the window: a backup by itself waits until they
@@ -795,6 +876,24 @@ pub fn set_previews_wanted(shared: State<'_, Shared>, wanted: bool) -> Said<()> 
         "This backup will also make and send previews"
     } else {
         "This backup will send the originals alone, with no previews"
+    });
+    Ok(())
+}
+
+/// Whether this backup leaves out tiny images as probably not photos.
+#[tauri::command]
+pub fn tiny_images_left_out(shared: State<'_, Shared>) -> Said<bool> {
+    backup(&shared)?.tiny_images_left_out().map_err(say)
+}
+
+/// Sets, for this backup, whether tiny images are left out.
+#[tauri::command]
+pub fn set_tiny_images_left_out(shared: State<'_, Shared>, left_out: bool) -> Said<()> {
+    backup(&shared)?.set_tiny_images_left_out(left_out).map_err(say)?;
+    shared.keevoro.log().say(if left_out {
+        "This backup will leave out tiny images as probably not photos"
+    } else {
+        "This backup will keep tiny images like any other photo"
     });
     Ok(())
 }
@@ -910,6 +1009,63 @@ pub async fn connect_destination<R: Runtime>(
     .await
     .map_err(say)?
     .map_err(|e: keevoro_api::Error| say(e))
+}
+
+/// Looks for a Keevoro backup in a folder or in cloud storage, from the
+/// notes Keevoro keeps beside every backup, and says what it holds.
+/// Changes nothing. Off the window's thread, as cloud storage takes a
+/// moment to answer.
+#[tauri::command]
+pub async fn find_backup_at<R: Runtime>(
+    app: AppHandle<R>,
+    request: ConnectRequest,
+) -> Said<keevoro_api::opening::FoundBackup> {
+    let request = keevoro_api::AddDestinationRequest::from(request);
+    tauri::async_runtime::spawn_blocking(move || app.state::<Shared>().keevoro.find_backup_at(&request))
+        .await
+        .map_err(say)?
+        .map_err(say)
+}
+
+/// Opens a backup found with `find_backup_at` as a backup on this
+/// computer, from its notes, going to that place, and opens it in the
+/// window. One already here is opened instead.
+#[tauri::command]
+pub async fn open_backup_from<R: Runtime>(
+    app: AppHandle<R>,
+    request: ConnectRequest,
+) -> Said<keevoro_api::opening::OpenedBackup> {
+    let request = keevoro_api::AddDestinationRequest::from(request);
+    let opened = tauri::async_runtime::spawn_blocking({
+        let app = app.clone();
+        move || app.state::<Shared>().keevoro.open_backup_from(&request)
+    })
+    .await
+    .map_err(say)?
+    .map_err(say)?;
+    check_in_background(&app.state::<Shared>());
+    Ok(opened)
+}
+
+/// Says where a source of a backup opened from its notes is on this
+/// computer. The window then looks through it again.
+#[tauri::command]
+pub fn connect_source_again(
+    shared: State<'_, Shared>,
+    source: i64,
+    place: String,
+) -> Said<keevoro_api::opening::ConnectedAgain> {
+    let open = open_backup(&shared)?;
+    let request = keevoro_api::opening::ConnectAgainRequest { source, place };
+    let connected = Backup::open(&open.home)
+        .map_err(say)?
+        .connect_again(&request)
+        .map_err(say)?;
+    shared
+        .keevoro
+        .log()
+        .say(&format!("Connected {} again, at {}", connected.name, connected.place));
+    Ok(connected)
 }
 
 /// What the app's form for cloud storage as a source sends. The keys are
@@ -1077,7 +1233,7 @@ pub fn open_release_page<R: Runtime>(app: AppHandle<R>, page: String) -> Said<()
 
 /// Is this a plain web page, safe to hand to the person's browser: `https`,
 /// a host name and nothing odd? It is how Stratus, the comparison of cloud
-/// storage the person opened, and a provider's page it named are opened.
+/// storage, and a provider's page it named are opened.
 /// Nobody's name or password, no other kind of address (a file, a
 /// program), no spaces or control characters, and nothing absurdly long.
 fn is_a_web_page(page: &str) -> bool {
@@ -1131,14 +1287,75 @@ pub async fn prepare_report<R: Runtime>(
         .map_err(say)
 }
 
-/// Sends a report exactly as it was prepared and shown. It waits on the
-/// network, so never on the window's thread.
+/// Sends a report exactly as it was prepared and shown, and then the
+/// picture the person added, if any (in Base64, held only in memory). It
+/// waits on the network, so never on the window's thread. Not sent, it says
+/// whether the service could not be reached at all, so the window can send
+/// it itself, and why in plain words.
 #[tauri::command]
-pub async fn send_report<R: Runtime>(app: AppHandle<R>, prepared: String) -> Said<keevoro_api::reports::Sent> {
-    tauri::async_runtime::spawn_blocking(move || app.state::<Shared>().keevoro.send_report(&prepared))
-        .await
-        .map_err(say)?
-        .map_err(say)
+pub async fn send_report<R: Runtime>(
+    app: AppHandle<R>,
+    prepared: String,
+    picture: Option<String>,
+) -> Result<keevoro_api::reports::Sent, keevoro_api::reports::NotSent> {
+    let picture = picture
+        .as_deref()
+        .map(keevoro_api::reports::picture_from_base64)
+        .transpose()
+        .map_err(|error| keevoro_api::reports::NotSent {
+            error,
+            cause: None,
+            send_as: None,
+        })?;
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<Shared>()
+            .keevoro
+            .send_report_saying_why(&prepared, None, picture.as_deref())
+    })
+    .await
+    .map_err(|e| keevoro_api::reports::NotSent {
+        error: keevoro_api::Error {
+            kind: keevoro_api::Kind::Failed,
+            message: say(e),
+        },
+        cause: None,
+        send_as: None,
+    })?
+}
+
+/// Whether a reporting code is kept in this computer's keychain, keeping
+/// one or forgetting it. It is never given back to the window.
+#[tauri::command]
+pub fn reporting_code(
+    shared: State<'_, Shared>,
+    request: keevoro_api::reports::ReportingCodeRequest,
+) -> Said<keevoro_api::reports::CodeView> {
+    shared.keevoro.reporting_code(&request).map_err(say)
+}
+
+/// Keeps a report the window sent itself, with the service's answer.
+#[tauri::command]
+pub fn note_report(
+    shared: State<'_, Shared>,
+    request: keevoro_api::reports::NoteReportRequest,
+) -> Said<keevoro_api::reports::Sent> {
+    shared.keevoro.note_report(&request).map_err(say)
+}
+
+/// Where reports go, and the newest with their tokens, for the window to
+/// ask after them itself when Keevoro cannot.
+#[tauri::command]
+pub fn reports_asking(shared: State<'_, Shared>) -> keevoro_api::reports::Asking {
+    shared.keevoro.reports_asking()
+}
+
+/// Notes how reports are getting on, as the window heard.
+#[tauri::command]
+pub fn reports_heard(
+    shared: State<'_, Shared>,
+    request: keevoro_api::reports::HeardRequest,
+) -> keevoro_api::reports::ReportsView {
+    shared.keevoro.reports_heard(&request)
 }
 
 /// The reports sent from this computer, as last heard of.
@@ -1152,6 +1369,123 @@ pub fn reports(shared: State<'_, Shared>) -> keevoro_api::reports::ReportsView {
 pub async fn refresh_reports<R: Runtime>(app: AppHandle<R>) -> Said<keevoro_api::reports::ReportsView> {
     tauri::async_runtime::spawn_blocking(move || app.state::<Shared>().keevoro.refresh_reports())
         .await
+        .map_err(say)
+}
+
+/// The plugins Keevoro has, each with what it may reach and the keys it
+/// asks for, and whether each key is given. Never a key itself.
+#[tauri::command]
+pub async fn plugins<R: Runtime>(app: AppHandle<R>) -> Said<Vec<keevoro_api::plugins::PluginView>> {
+    tauri::async_runtime::spawn_blocking(move || app.state::<Shared>().keevoro.plugins())
+        .await
+        .map_err(say)
+}
+
+/// The looks a gallery can have, with their settings and preview pictures.
+#[tauri::command]
+pub async fn gallery_templates<R: Runtime>(app: AppHandle<R>) -> Said<Vec<keevoro_api::galleries::TemplateView>> {
+    tauri::async_runtime::spawn_blocking(move || app.state::<Shared>().keevoro.gallery_templates())
+        .await
+        .map_err(say)
+}
+
+/// What a gallery of this backup could show, what isn't ready and why, and
+/// the gallery it has.
+#[tauri::command]
+pub async fn gallery_look<R: Runtime>(app: AppHandle<R>) -> Said<keevoro_api::galleries::GalleryLook> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let shared = app.state::<Shared>();
+        let open = open_backup(&shared)?;
+        shared.keevoro.gallery_look(&open).map_err(say)
+    })
+    .await
+    .map_err(say)?
+}
+
+/// One collection's photos and videos in this backup's bucket, by id and
+/// name, for choosing single ones for its gallery.
+#[tauri::command]
+pub async fn gallery_pictures<R: Runtime>(
+    app: AppHandle<R>,
+    collection: String,
+) -> Said<keevoro_api::galleries::GalleryPictures> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let shared = app.state::<Shared>();
+        let open = open_backup(&shared)?;
+        shared
+            .keevoro
+            .gallery_pictures(&open, &keevoro_api::galleries::GalleryPicturesRequest { collection })
+            .map_err(say)
+    })
+    .await
+    .map_err(say)?
+}
+
+/// Keeps the Cloudflare API token in the keychain, or forgets it. It is
+/// never given back to the window.
+#[tauri::command]
+pub fn save_gallery_key(
+    shared: State<'_, Shared>,
+    request: keevoro_api::galleries::SaveGalleryKeyRequest,
+) -> Said<keevoro_api::galleries::GalleryKey> {
+    shared.keevoro.save_gallery_key(&request).map_err(say)
+}
+
+/// Starts publishing this backup's gallery. Answers at once; each step and
+/// how it ended arrive as `gallery` events. A password in the request is
+/// scrambled before anything else is done, and never kept.
+#[tauri::command]
+pub fn publish_gallery(
+    shared: State<'_, Shared>,
+    request: keevoro_api::galleries::PublishGalleryRequest,
+) -> Said<keevoro_api::JobHandle> {
+    let open = open_backup(&shared)?;
+    shared.keevoro.publish_gallery(&open, request, None).map_err(say)
+}
+
+/// Asks publishing that is running to stop after the step in hand.
+#[tauri::command]
+pub fn stop_publishing(shared: State<'_, Shared>) {
+    if let Ok(open) = open_backup(&shared) {
+        shared.keevoro.stop(Which::KindsOn(&[JobKind::Publish], &open.id));
+    }
+}
+
+/// Asks Cloudflare whether this backup's gallery is still up.
+#[tauri::command]
+pub async fn gallery_status<R: Runtime>(app: AppHandle<R>) -> Said<keevoro_api::galleries::GalleryStatus> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let shared = app.state::<Shared>();
+        let open = open_backup(&shared)?;
+        shared.keevoro.gallery_status(&open).map_err(say)
+    })
+    .await
+    .map_err(say)?
+}
+
+/// Takes this backup's gallery down. The backup is never touched.
+#[tauri::command]
+pub async fn take_down_gallery<R: Runtime>(app: AppHandle<R>) -> Said<keevoro_api::galleries::TakenDown> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let shared = app.state::<Shared>();
+        let open = open_backup(&shared)?;
+        shared.keevoro.take_down_gallery(&open).map_err(say)
+    })
+    .await
+    .map_err(say)?
+}
+
+/// What cloud storage costs for a size, cheapest first, as Stratus prices
+/// it now. Keevoro asks, through this computer's proxy, so the window never
+/// reaches Stratus itself, and nothing is kept.
+#[tauri::command]
+pub async fn compare_storage<R: Runtime>(
+    app: AppHandle<R>,
+    request: keevoro_api::compare::CompareRequest,
+) -> Said<keevoro_api::compare::Comparison> {
+    tauri::async_runtime::spawn_blocking(move || app.state::<Shared>().keevoro.compare_storage(&request))
+        .await
+        .map_err(say)?
         .map_err(say)
 }
 
@@ -1250,6 +1584,54 @@ mod tests {
             "https://example.com/https://github.com/markcastle/keevoro/"
         ));
         assert!(!is_a_keevoro_page("file:///C:/Windows"));
+    }
+
+    #[test]
+    fn the_window_never_reaches_stratus_itself() {
+        // Keevoro fetches the prices (`compare_storage`), so the window's
+        // rules let it load no page and ask nothing of Stratus.
+        let config = include_str!("../tauri.conf.json");
+        assert!(!config.contains("frame-src"), "the window shows no page from elsewhere");
+        assert!(!config.contains("stratus"), "the window never asks Stratus anything");
+        // Nor at its address, or its old one, by any name.
+        for host in ["thesparkyworld", "stratus-api"] {
+            assert!(!config.contains(host), "the window's rules allow {host}");
+            for (name, source) in [
+                ("backend.ts", include_str!("../../ui/src/backend.ts")),
+                ("demo.ts", include_str!("../../ui/src/demo.ts")),
+                ("compare.tsx", include_str!("../../ui/src/compare.tsx")),
+                ("stratus.ts", include_str!("../../ui/src/stratus.ts")),
+            ] {
+                assert!(!source.contains(host), "{name} names Stratus's address");
+            }
+        }
+    }
+
+    #[test]
+    fn the_window_never_reaches_cloudflare_itself() {
+        // Keevoro publishes a gallery (`publish_gallery`) and asks after it,
+        // through the sandboxed plugin, so the window's rules let it reach
+        // no Cloudflare address, and nothing in the window names one.
+        let config = include_str!("../tauri.conf.json");
+        for host in ["cloudflare", "workers.dev", "r2.dev"] {
+            assert!(!config.contains(host), "the window's rules allow {host}");
+        }
+        let csp: serde_json::Value = serde_json::from_str(config).unwrap();
+        let connect = csp["app"]["security"]["csp"].as_str().unwrap();
+        let allowed: Vec<&str> = connect
+            .split(';')
+            .find_map(|rule| rule.trim().strip_prefix("connect-src"))
+            .unwrap()
+            .split_whitespace()
+            .collect();
+        assert_eq!(allowed, ["ipc:", "http://ipc.localhost", "https://reports.keevoro.com"]);
+        for (name, source) in [
+            ("backend.ts", include_str!("../../ui/src/backend.ts")),
+            ("demo.ts", include_str!("../../ui/src/demo.ts")),
+        ] {
+            assert!(!source.contains("api.cloudflare.com"), "{name} names Cloudflare's API");
+            assert!(!source.contains("fetch("), "{name} fetches something itself");
+        }
     }
 
     #[test]

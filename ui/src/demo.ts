@@ -12,13 +12,17 @@
 // ?page=settings (or a place in it, such as settings/byItself) to open
 // there, as the icon by the clock does.
 
+import { demoGallery } from './demoGallery'
+import builtInKindList from './builtInKinds.json'
 import { demoMap } from './demoMap'
+import { demoComparison } from './demoPrices'
 import type {
   KeepRunningView,
   WindowAsk,
   TopBox,
   AppState,
   FileKind,
+  ListedAs,
   Wants,
   SendEvent,
   Backend,
@@ -49,9 +53,15 @@ import type {
   ScheduleChoice,
   ScheduleView,
   ReportListed,
+  AwayView,
+  MannersView,
+  ConnectRequest,
+  FoundBackup,
 } from './backend'
-import { count, size } from './format'
+import { count, foundNew, size } from './format'
 import { PictureQueue, fileKey } from './pictureQueue'
+import { pictureCheck, pictureNotSent, PICTURE_MOST } from './reportPicture'
+import { checkedCode, ReportNotSent } from './reportsWindow'
 
 const SCENES: [string, string, string][] = [
   ['#7ec8e3', '#f6d365', '#2e7d6b'], // beach
@@ -133,12 +143,43 @@ const OTHER_FOLDERS: { folder: string[]; files: [string, number][] }[] = [
   },
   { folder: ['Documents', 'Tax 2019'], files: ['Return.pdf', 'P60.pdf', 'Receipts.pdf'].map((n, i) => [n, (420 + i * 61) * 1024]) },
   {
-    folder: ['Music', 'Holiday mix'],
-    files: ['01 Summer Breeze.flac', '02 Sea Song.flac', '03 Long Road Home.flac', '04 Harbour Lights.flac', '05 Cornish Air.flac'].map(
+    folder: ['Projects', 'Garden shed'],
+    files: ['Shed plan.blend', 'Shed roof.blend', 'Shed door.blend', 'Shed window.blend', 'Shed floor.blend'].map(
       (n, i) => [n, (28 + i * 3) * 1024 ** 2],
     ),
   },
 ]
+
+/**
+ * Music in the Music folder of this computer, by artist and album, every
+ * name made up: found once a backup is for music and its sources are
+ * looked through, as the real search does. Never opened, so a music note
+ * stands where a picture would.
+ */
+const MUSIC_ROOT = 'C:\\Users\\You'
+const MUSIC_ALBUMS: { folder: string[]; files: [string, number][] }[] = [
+  {
+    folder: ['Music', 'The Made-Up Band', 'Pretend Songs'],
+    files: Array.from({ length: 8 }, (_, i): [string, number] => [`Track ${String(i + 1).padStart(2, '0')}.flac`, (31 + i * 2) * 1024 ** 2]),
+  },
+  {
+    folder: ['Music', 'Willow Street Trio', 'Kitchen Sessions'],
+    files: [
+      ...Array.from({ length: 6 }, (_, i): [string, number] => [`Track ${String(i + 1).padStart(2, '0')}.mp3`, (7 + i) * 1024 ** 2]),
+      ['Kitchen Sessions.m3u', 1024],
+    ],
+  },
+  {
+    folder: ['Music', 'Field Recordings', 'Garden in spring'],
+    files: Array.from({ length: 3 }, (_, i): [string, number] => [`Recording ${i + 1}.wav`, (52 + i * 4) * 1024 ** 2]),
+  },
+  {
+    folder: ['Music', 'The Made-Up Band', 'Second Helpings'],
+    files: Array.from({ length: 2 }, (_, i): [string, number] => [`Track ${String(i + 1).padStart(2, '0')}.flac`, (28 + i * 3) * 1024 ** 2]),
+  },
+]
+/** How many tracks the made-up music holds. */
+const MUSIC_TRACKS = MUSIC_ALBUMS.reduce((n, a) => n + a.files.length, 0)
 
 /** As Keevoro says it of files only in OneDrive, passed over unopened. */
 const onlineOnlySaid = (n: number) =>
@@ -266,6 +307,27 @@ export function demoBackend(): Backend {
       : opening.get('page')
         ? { page: opening.get('page') ?? undefined }
         : null
+  // Closing the window, as the app decides it (closing.rs, window.rs): the
+  // first time, the explanation is said; closing again while it is, or once
+  // it has been read, hides the window. A test closes it with
+  // `keevoroCloseWindow()` and sees what the window asked in
+  // `keevoroWindowCalls`.
+  let explainedClose = false
+  let sayingClose = opening.has('closing')
+  const windowAskListeners = new Set<() => void>()
+  const closing = window as unknown as { keevoroCloseWindow?: () => 'hidden' | 'explained'; keevoroWindowCalls?: string[] }
+  const windowCall = (name: string) => (closing.keevoroWindowCalls = [...(closing.keevoroWindowCalls ?? []), name])
+  closing.keevoroCloseWindow = () => {
+    if (explainedClose || sayingClose) {
+      if (sayingClose) explainedClose = true
+      sayingClose = false
+      return 'hidden'
+    }
+    sayingClose = true
+    windowAsked = { closing: keepRunning.whereTheIconIs }
+    windowAskListeners.forEach((listener) => listener())
+    return 'explained'
+  }
   const firstHome = 'C:\\Users\\You\\AppData\\Keevoro\\backups\\s1'
   let library: string | null = mode === 'new' ? null : firstHome
   const collections: Collection[] = mode === 'new' || mode === 'empty' ? [] : FOUND.slice(0, 5).map((make) => make())
@@ -278,8 +340,12 @@ export function demoBackend(): Backend {
     bucket?: string
     setAsideFrom?: string
     setAsideSaid?: string
+    waitingFrom?: string
+    waitingSaid?: string
   }[] =
     collections.length > 0 ? [{ id: 1, name: 'Family hard drive', root: 'E:\\', items: 240, bytes: 1.4 * 1024 ** 3 }] : []
+  // The sources backed up by themselves whenever they are plugged in.
+  const onArrival = new Set<number>()
   // The files inside each collection are made up the first time it is opened.
   const inside = new Map<string, PhotoChoice[]>()
   const filesOf = (c: Collection) => {
@@ -299,49 +365,80 @@ export function demoBackend(): Backend {
     { ...photo('1952 scan.png'), taken: null, kept: false, junkReason: 'Tiny images (under 300 px)' },
   ]
   const junk: PhotoChoice[] = collections.length === 0 ? [] : junkFound()
+  // What is set aside now: a tiny picture only while the backup leaves them out.
+  const asideNow = () => junk.filter((file) => tinyLeftOut || file.junkReason !== 'Tiny images (under 300 px)')
   // Other files found by the last look, by ending; each file's row, once made.
   const carriedFound = new Set<string>()
   const otherRows = new Map<string, PhotoChoice>()
   const otherSent = new Set<string>()
   const endingOfName = (name: string) => name.split('.').pop()?.toLowerCase() ?? ''
-  const otherFolders = (): Collection[] => {
-    if (sources.length === 0 || !backupWants.includes('others')) return []
-    return OTHER_FOLDERS.flatMap(({ folder, files }) => {
-      const found = files.filter(([name]) => carriedFound.has(endingOfName(name)))
-      if (found.length === 0) return []
-      const rows = found.map(([name, bytes]) => {
-        const where = `E:\\${[...folder, name].join('\\')}`
-        let row = otherRows.get(where)
-        if (!row) {
-          const id = (nextId++).toString(16).padStart(16, '0')
-          row = { id, isVideo: false, isOther: true, name, sourcePath: where, thumbnail: null, taken: null, changed: '2019-03-03', bytes, kept: true, junkReason: null }
-          otherRows.set(where, row)
+  // The backups whose sources have been looked through for music.
+  const musicIn = new Set<string>()
+  const wantsMusic = () => backupWants.includes('music') || [...sourceChoices.values()].some((w) => w.includes('music'))
+  const musicFound = () => open !== null && musicIn.has(open) && wantsMusic()
+  const folderRows = (root: string, folder: string[], files: [string, number][], music: boolean) =>
+    files.map(([name, bytes]) => {
+      const where = `${root}\\${[...folder, name].join('\\')}`
+      let row = otherRows.get(where)
+      if (!row) {
+        const id = (nextId++).toString(16).padStart(16, '0')
+        row = {
+          id,
+          isVideo: false,
+          ...(music ? { isMusic: true } : { isOther: true }),
+          name,
+          sourcePath: where,
+          thumbnail: null,
+          taken: null,
+          changed: '2019-03-03',
+          bytes,
+          kept: true,
+          junkReason: null,
         }
-        return row
-      })
-      const n = rows.length
-      return [
-        {
-          key: ['Other files', ...folder].join(' / '),
-          title: folder[folder.length - 1],
-          summary: `${n} other file${n === 1 ? '' : 's'}`,
-          parents: folder.slice(0, -1),
-          photos: 0,
-          videos: 0,
-          others: n,
-          byFolder: true,
-          bytes: rows.reduce((t, r) => t + (r.bytes ?? 0), 0),
-          kept: rows.some((r) => r.kept),
-          gathered: rows.filter((r) => r.kept && otherSent.has(r.id)).length,
-          cover: rows[0],
-          previews: [],
-        },
-      ]
+        otherRows.set(where, row)
+      }
+      return row
     })
+  const folderCollection = (key: string, folder: string[], rows: PhotoChoice[], music: boolean): Collection => {
+    const n = rows.length
+    return {
+      key,
+      title: folder[folder.length - 1],
+      summary: music ? `${n} track${n === 1 ? '' : 's'}` : `${n} other file${n === 1 ? '' : 's'}`,
+      parents: folder.slice(0, -1),
+      photos: 0,
+      videos: 0,
+      ...(music ? { music: n } : { others: n }),
+      byFolder: true,
+      bytes: rows.reduce((t, r) => t + (r.bytes ?? 0), 0),
+      kept: rows.some((r) => r.kept),
+      gathered: rows.filter((r) => r.kept && otherSent.has(r.id)).length,
+      cover: rows[0],
+      previews: [],
+    }
+  }
+  const otherFolders = (): Collection[] => {
+    const carried =
+      sources.length === 0 || !backupWants.includes('others')
+        ? []
+        : OTHER_FOLDERS.flatMap(({ folder, files }) => {
+            const found = files.filter(([name]) => carriedFound.has(endingOfName(name)))
+            if (found.length === 0) return []
+            return [folderCollection(['Other files', ...folder].join(' / '), folder, folderRows('E:', folder, found, false), false)]
+          })
+    // Music, by album, as the real search groups it: its folder.
+    const music = musicFound()
+      ? MUSIC_ALBUMS.map(({ folder, files }) =>
+          folderCollection(['Music', ...folder].join(' / '), folder, folderRows(MUSIC_ROOT, folder, files, true), true),
+        )
+      : []
+    return [...carried, ...music]
   }
   const otherRowsIn = (key: string) => {
     const folder = OTHER_FOLDERS.find((f) => ['Other files', ...f.folder].join(' / ') === key)
-    return folder ? [...otherRows.values()].filter((r) => r.sourcePath === `E:\\${[...folder.folder, r.name].join('\\')}`) : []
+    if (folder) return [...otherRows.values()].filter((r) => r.sourcePath === `E:\\${[...folder.folder, r.name].join('\\')}`)
+    const album = MUSIC_ALBUMS.find((f) => ['Music', ...f.folder].join(' / ') === key)
+    return album ? [...otherRows.values()].filter((r) => r.sourcePath === `${MUSIC_ROOT}\\${[...album.folder, r.name].join('\\')}`) : []
   }
   const scanListeners = new Set<(e: ScanEvent) => void>()
   const surveyListeners = new Set<(e: SurveyProgress) => void>()
@@ -413,6 +510,10 @@ export function demoBackend(): Backend {
   // On a Mac or Linux an unplugged drive can leave the folder it was
   // mounted on behind, empty, on the computer's own disk.
   byHand.keevoroUnplugLeavingTheFolder = () => (leaveEmptyOnLook = true)
+  // Photos copied onto the first source since it was last looked through,
+  // which the next backup finds before it sends.
+  let addedSinceTheLook = 0
+  ;(window as unknown as { keevoroAddPhotos: (n: number) => void }).keevoroAddPhotos = (n) => (addedSinceTheLook += n)
   // What Keevoro would say of a destination it has just looked at, in the
   // words keevoro_engine::confirm uses.
   const lookedAt = (d: Place) => {
@@ -472,6 +573,15 @@ export function demoBackend(): Backend {
     dests = [{ name: 'the folder \\\\NAS\\Photos', kind: 'folder', folder: '\\\\NAS\\Photos', there: 0 }]
     said()
   }
+  // `?gallery=…` (demoGallery.ts): a backup that already goes to Cloudflare
+  // R2, or with `folder` among the cases, to a folder, so a gallery doesn't suit.
+  const galleryAsked = new URLSearchParams(window.location.search).get('gallery')
+  if (galleryAsked !== null) {
+    dests = galleryAsked.split(',').includes('folder')
+      ? [{ name: 'the folder D:\\Backups', kind: 'folder', folder: 'D:\\Backups', there: 0 }]
+      : [{ name: 'the Cloudflare R2 bucket family-photos-backup', kind: 'r2', folder: null, there: 0 }]
+    said()
+  }
   let stopAsked = false
   let stopLooking = false
   // Pictures of files in a folder being looked inside, a few at a time.
@@ -487,6 +597,8 @@ export function demoBackend(): Backend {
   let systemCodecs = true
   let agents = { lookIn: [] as string[], backUpTo: [] as string[], mayChange: false }
   let previews = true
+  // Tiny pictures are backed up like any other unless the person asks to leave them out.
+  let tinyLeftOut = false
   // What the backup is for, and each source's own choice, as keevoro_core::Wants says them.
   let backupWants: Wants = ['photos', 'videos', 'others']
   const sourceChoices = new Map<number, Wants>()
@@ -499,6 +611,7 @@ export function demoBackend(): Backend {
     const named = [
       wants.includes('photos') ? 'photos' : '',
       wants.includes('videos') ? 'videos' : '',
+      wants.includes('music') ? 'music' : '',
       wants.includes('others') && othersListed() ? 'other files' : '',
     ].filter(Boolean)
     const joined = named.length === 0 ? 'other files' : named.length === 1 ? named[0] : `${named.slice(0, -1).join(', ')} and ${named[named.length - 1]}`
@@ -565,11 +678,14 @@ export function demoBackend(): Backend {
     }
   }
   const safe = ' Anything already backed up stays backed up; it is just no longer kept in what this backup chooses.'
-  const wantsView = (wants: Wants, own?: boolean, changed = false) => ({
+  const wantsView = (wants: Wants, own?: boolean, changed = false, before?: Wants, looksAgain = false) => ({
     wants,
     own,
     ...(othersListed() ? { offersOthers: true } : {}),
-    said: `This backup is for ${words(wants)}.${changed && !everything(wants) ? safe : ''}`,
+    said: `This backup is for ${words(wants)}.${changed && before && !before.every((w) => wants.includes(w)) ? safe : ''}${
+      looksAgain ? ' Look through your sources again to find your music.' : ''
+    }`,
+    ...(looksAgain ? { looksAgain: true } : {}),
   })
   const sourceView = (id: number, changed = false) => {
     const own = sourceChoices.get(id)
@@ -583,16 +699,21 @@ export function demoBackend(): Backend {
         (changed && !everything(wants) ? safe : ''),
     }
   }
-  // The kinds of file looked for, as Keevoro comes with them, and one added.
-  const builtInKinds = (): FileKind[] => [
-    ...'jpg jpeg jpe png heic heif tif tiff webp bmp avif jxl dng cr2 cr3 crw nef nrw arw srf sr2 orf rw2 raf pef srw x3f 3fr erf kdc mrw raw iiq dcr mef mos rwl'
-      .split(' ')
-      .map((ending) => ({ ending, kind: 'photo' as const, on: true, builtIn: true })),
-    ...'mp4 mov m4v avi mkv wmv mpg mpeg webm insv asf flv mts m2ts 3gp 3g2 mod tod vob dv'
-      .split(' ')
-      .map((ending) => ({ ending, kind: 'video' as const, on: true, builtIn: true })),
-  ]
-  let lookedFor: FileKind[] = [...builtInKinds(), { ending: 'insp', kind: 'photo', on: true, builtIn: false }]
+  // The kinds of file looked for, as Keevoro comes with them (the same
+  // list as keevoro-core's, which a test there keeps in step), and one added.
+  const builtInKinds = (): FileKind[] =>
+    builtInKindList.map((k) => ({
+      ending: k.ending,
+      kind: k.kind as ListedAs,
+      on: !k.unsure,
+      builtIn: true,
+      usual: k.usual,
+      unsure: k.unsure,
+      cameAs: k.kind as ListedAs,
+      about: k.about,
+    }))
+  const ownKind = (ending: string, kind: ListedAs): FileKind => ({ ending, kind, on: true, builtIn: false, usual: true, unsure: false })
+  let lookedFor: FileKind[] = [...builtInKinds(), ownKind('xyz', 'photo')]
   const plainEnding = (typed: string) => {
     const ending = typed.trim().replace(/^\./, '').toLowerCase()
     if (!ending) throw new Error('Type the ending of the files, such as heif.')
@@ -602,8 +723,10 @@ export function demoBackend(): Backend {
   }
   // A document, music, a program or an archive is never a photo or video.
   const refuseAsMedia = (ending: string, kind: FileKind['kind']) => {
-    if (kind !== 'other' && ['exe', 'pdf', 'mp3', 'flac', 'zip', 'txt', 'docx'].includes(ending))
-      throw new Error(`Files ending .${ending} are programs, documents, music or archives, never photos or videos. To back them up as they are, add .${ending} as an other file.`)
+    if ((kind === 'photo' || kind === 'video') && lookedFor.some((k) => k.builtIn && k.cameAs === 'music' && k.ending === ending))
+      throw new Error(`Files ending .${ending} are music, never photos or videos. To back them up, switch on Music for this backup.`)
+    if (kind !== 'other' && kind !== 'music' && ['exe', 'pdf', 'zip', 'txt', 'docx'].includes(ending))
+      throw new Error(`Files ending .${ending} are programs, documents or archives, never photos or videos. To back them up as they are, add .${ending} as an other file.`)
   }
   const kindNamed = (typed: string) => {
     const found = lookedFor.find((k) => k.ending === typed.trim().replace(/^\./, '').toLowerCase())
@@ -747,6 +870,57 @@ export function demoBackend(): Backend {
         },
       ]
     : []
+  // "While you were away": `?away` opens with two backups that ran by
+  // themselves while the window was closed, one catching up a night the
+  // computer was off, one that could not reach its drive, and something
+  // waiting for the person's say.
+  let awayView: AwayView = new URLSearchParams(window.location.search).has('away')
+    ? {
+        since: hoursAgo(60),
+        backups: [
+          {
+            backup: 'Family photos',
+            id: 'backup-1',
+            runs: [
+              {
+                at: hoursAgo(30),
+                when: 'Yesterday at 08:05',
+                outcome: 'worked',
+                said: 'Safely backed up 23 files (96.0 MB).',
+                caughtUp: 'This caught up a run that was missed, perhaps because the computer was off or asleep.',
+              },
+              { at: hoursAgo(6), when: 'Today at 02:31', outcome: 'worked', said: 'Nothing new to back up.' },
+            ],
+          },
+          {
+            backup: 'Holiday videos',
+            id: 'backup-2',
+            runs: [
+              {
+                at: hoursAgo(54),
+                when: 'Tuesday at 02:30',
+                outcome: 'unreachable',
+                said: "Keevoro can't find the folder F:\\Family Backup. Is it plugged in?",
+              },
+            ],
+            missed: "The run due today at 02:30 didn't happen, perhaps because the computer was off or asleep. It will run once, in a few minutes.",
+          },
+        ],
+        waiting: [
+          {
+            backup: 'Family photos',
+            id: 'backup-1',
+            said: '4 new pictures were set aside as probably not photos, and not backed up. Look at them in Keevoro to keep any.',
+          },
+        ],
+      }
+    : { since: hoursAgo(1), backups: [], waiting: [] }
+  // How a backup by itself waits; `?waiting` opens with the run due
+  // waiting while the computer is on battery.
+  let manners: MannersView = { waitOnBattery: true, waitOnMetered: true, meteredKnown: true }
+  let waitingNow: string | null = new URLSearchParams(window.location.search).has('waiting')
+    ? 'Waiting while this computer is on battery'
+    : null
   const ordinalOf = (n: number) =>
     `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : n % 10 === 1 ? 'st' : n % 10 === 2 ? 'nd' : n % 10 === 3 ? 'rd' : 'th'}`
   const DAYS: Record<string, string> = { mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu: 'Thursday', fri: 'Friday', sat: 'Saturday', sun: 'Sunday' }
@@ -767,6 +941,7 @@ export function demoBackend(): Backend {
       paused: c.paused,
       ...(c.paused ? {} : { next, nextAt: hoursAgo(-8) }),
       skipping: skippingNext && !c.paused,
+      ...(waitingNow && !c.paused ? { waiting: waitingNow } : {}),
       last: scheduleLast,
     }
   }
@@ -783,6 +958,8 @@ export function demoBackend(): Backend {
     { ending: 'jpg', files: 198, bytes: 620 * 1024 * 1024, included: true },
     { ending: 'dng', files: 29, bytes: 1.4 * 1024 ** 3, included: true },
     { ending: 'mp4', files: 11, bytes: 530 * 1024 * 1024, included: true },
+    // A less common kind, found all the same.
+    { ending: 'psd', files: 4, bytes: 210 * 1024 * 1024, included: true },
   ]
   // What is kept but not yet sent, at a made-up 3.2 MB a photo and 48 MB a video.
   const waitingBytes = () =>
@@ -857,37 +1034,102 @@ export function demoBackend(): Backend {
   const later = (ms: number) => new Promise((done) => setTimeout(done, ms))
   // Reports sent from this computer, newest first: two from before.
   let reportRefused = false
+  // The tokens the window was given for reports it sent itself.
+  const tokens = new Map<string, string>()
+  // The reporting code kept in this computer's keychain, as Keevoro keeps
+  // it: never given back. The stand-in service recognises the made-up
+  // `TESTER-1234` and no other.
+  let reportingCode: string | null = null
+  const DEMO_CODE = 'TESTER-1234'
+  const codeSaid = (recognised: boolean | undefined) =>
+    recognised === undefined
+      ? {}
+      : {
+          recognised,
+          codeSaid: recognised
+            ? 'Your reporting code was recognised.'
+            : 'That reporting code was not recognised, so this was sent as an ordinary report. Check the code with whoever gave it to you.',
+        }
   const reportsSent: ReportListed[] = [
+    // Sent from a version that keeps the whole message, to open and read again.
     {
       reference: 'K-1041',
       kind: 'idea',
       firstLine: 'Could the map of where the space goes be calmer?',
-      sentAt: 1_794_000_000,
+      message:
+        'Could the map of where the space goes be calmer?\nThe bright colours make it hard to read.\n\nSofter ones would suit it better.',
+      appVersion: '9.7.0',
+      screen: 'Where the space goes',
+      withContact: true,
+      sentAt: 1_794_657_600,
       status: 'shipped',
       statusSaid: 'Done in version 0.47.0',
       shippedIn: '0.47.0',
       note: 'Thank you. The map is quieter now.',
     },
+    // Sent before whole messages were kept: only its first line.
     {
       reference: 'K-1040',
       kind: 'problem',
       firstLine: 'The previews of Family photos were very slow',
-      sentAt: 1_793_000_000,
+      keptSaid: 'Only the first line was kept for reports sent before this version.',
+      sentAt: 1_793_620_800,
       status: 'in_progress',
       statusSaid: 'Being worked on',
     },
   ]
+  // A report as Keevoro keeps it once sent: the whole message and the few
+  // facts about it, only whether the log and a way to reach them went; and
+  // the thank you's last sentence, that no email comes.
+  const keptReport = (prepared: string, reference: string, recognised: boolean | undefined, withPicture = false): ReportListed => {
+    const report = JSON.parse(prepared) as {
+      kind: 'problem' | 'idea'
+      message: string
+      appVersion: string
+      screen?: string
+      logTail?: string
+      contact?: string
+    }
+    return {
+      reference,
+      kind: report.kind,
+      firstLine: report.message.split('\n')[0].slice(0, 80),
+      message: report.message,
+      appVersion: report.appVersion,
+      ...(report.screen ? { screen: report.screen } : {}),
+      ...(report.logTail ? { withLog: true } : {}),
+      ...(report.contact ? { withContact: true } : {}),
+      ...(withPicture ? { withPicture } : {}),
+      sentAt: Math.floor(Date.now() / 1000),
+      status: 'new',
+      statusSaid: 'Received',
+      ...(recognised ? { recognised } : {}),
+    }
+  }
+  const emailSaid = (prepared: string) =>
+    (JSON.parse(prepared) as { contact?: string }).contact
+      ? "Keevoro does not send an email to confirm. This report is listed under Your reports below, and Keevoro's maker may write to you about it."
+      : 'Keevoro does not send emails. This report is listed under Your reports below, where you can see how it is getting on.'
   // Tests can ask for everything to happen at once.
   const pace = mode === 'fast' || new URLSearchParams(window.location.search).has('fast') ? 0 : 1
 
   // Backups: each keeps what it found, what was chosen and where it sends.
-  type Kept = { collections: Collection[]; sources: typeof sources; junk: PhotoChoice[]; dests: Place[]; sentSoFar: number }
+  type Kept = {
+    collections: Collection[]
+    sources: typeof sources
+    junk: PhotoChoice[]
+    dests: Place[]
+    sentSoFar: number
+    wants?: Wants
+    arrange?: Arrange | null
+  }
   let backups: Backup[] = library ? [{ id: 's1', name: 'My photos' }] : []
   let open: string | null = backups[0]?.id ?? null
   let made = backups.length
   const shelf = new Map<string, Kept>()
   const putAway = () => {
-    if (open) shelf.set(open, { collections: [...collections], sources: [...sources], junk: [...junk], dests: [...dests], sentSoFar })
+    if (open)
+      shelf.set(open, { collections: [...collections], sources: [...sources], junk: [...junk], dests: [...dests], sentSoFar, wants: backupWants, arrange })
   }
   const takeOut = (id: string) => {
     const kept = shelf.get(id) ?? { collections: [], sources: [], junk: [], dests: [], sentSoFar: 0 }
@@ -897,6 +1139,8 @@ export function demoBackend(): Backend {
     dests = [...kept.dests]
     said()
     sentSoFar = kept.sentSoFar
+    if (kept.wants) backupWants = kept.wants
+    if (kept.arrange !== undefined) arrange = kept.arrange
     open = id
   }
   // The drives plugged in. With `?plugin`, a memory card arrives a moment
@@ -907,8 +1151,13 @@ export function demoBackend(): Backend {
       new URLSearchParams(window.location.search).has('plugin') && Date.now() - openedAt > 1500
         ? [{ path: 'F:\\', name: 'SanDisk Ultra (F:)', detail: 'USB or external drive \u00b7 32 GB', removable: true, askFirst: false }]
         : []
+    // `?pullout` has the USB drive pulled out a few seconds after the page opens.
+    const usb: Drive[] =
+      new URLSearchParams(window.location.search).has('pullout') && Date.now() - openedAt > 6000
+        ? []
+        : [{ path: 'E:\\', name: 'KINGSTON (E:)', detail: 'USB or external drive \u00b7 32 GB', removable: true, askFirst: false }]
     return [
-      { path: 'E:\\', name: 'KINGSTON (E:)', detail: 'USB or external drive \u00b7 32 GB', removable: true, askFirst: false },
+      ...usb,
       ...card,
       {
         path: 'C:\\Users\\You\\OneDrive',
@@ -970,18 +1219,20 @@ export function demoBackend(): Backend {
     const kept = collections.filter((c) => c.kept)
     const folders = otherFolders()
     const others = folders.reduce((n, c) => n + (c.others ?? 0), 0)
+    const music = folders.reduce((n, c) => n + (c.music ?? 0), 0)
     const keptOthers = [...otherRows.values()].filter((r) => r.kept && folders.some((f) => otherRowsIn(f.key).includes(r)))
     const waitingOthers = keptOthers.filter((r) => !otherSent.has(r.id))
     return {
       photos: collections.reduce((n, c) => n + c.photos, 0),
       videos: collections.reduce((n, c) => n + c.videos, 0),
       ...(others > 0 ? { others } : {}),
+      ...(music > 0 ? { music } : {}),
       bytes:
         collections.reduce((n, c) => n + (c.photos * 3.2 + c.videos * 48) * 1024 * 1024, 0) +
         folders.reduce((n, c) => n + (c.bytes ?? 0), 0),
       duplicates: collections.length * 31,
       duplicateBytes: collections.length * 31 * 3.4 * 1024 * 1024,
-      junk: junk.length,
+      junk: asideNow().length,
       waitingToGather: kept.reduce((n, c) => n + c.photos + c.videos - c.gathered, 0) + waitingOthers.length,
       waitingBytes: waitingBytes() + waitingOthers.reduce((n, r) => n + (r.bytes ?? 0), 0),
       sources: sources.map((s) => ({
@@ -989,6 +1240,7 @@ export function demoBackend(): Backend {
         leftOut: [...leftOutFolders].filter((f) => within(f, s.root) || within(s.root, f)),
         ...(sourceArranges.has(s.id) ? { arrange: sourceArranges.get(s.id) } : {}),
         ...(arrangementOf(s.id) === 'folders' ? { keptAs: topOf(s) } : {}),
+        ...(onArrival.has(s.id) ? { onArrival: true } : {}),
       })),
       destinations: dests.map((d) => {
         const all = kept.reduce((n, c) => n + c.photos + c.videos, 0) + keptOthers.length
@@ -1009,12 +1261,32 @@ export function demoBackend(): Backend {
 
   // Pretends to look through a place, finding collections as it goes.
   const look = (name: string, root: string) => {
-      const adding = FOUND.filter((_, i) => i >= collections.length).slice(0, sources.length === 0 ? 5 : 2)
+      const forMusic = wantsMusic()
+      const musicAlone = forMusic && !backupWants.includes('photos') && !backupWants.includes('videos')
+      // A backup of music alone has nothing of the photos to show.
+      const adding = musicAlone ? [] : FOUND.filter((_, i) => i >= collections.length).slice(0, sources.length === 0 ? 5 : 2)
       stopLooking = false
       void (async () => {
         let photos = 0
         let videos = 0
+        const music = forMusic ? MUSIC_TRACKS : 0
         const added: Collection[] = []
+        if (musicAlone) {
+          for (let step = 1; step <= 4; step++) {
+            await later(new URLSearchParams(window.location.search).has('slow') ? 400 : 220 * pace)
+            scanListeners.forEach((l) =>
+              l({
+                name,
+                photos: 0,
+                videos: 0,
+                music: Math.round((music * step) / 4),
+                files: music * 3 * step,
+                folder: `${root}\\${MUSIC_ALBUMS[Math.min(step, MUSIC_ALBUMS.length) - 1].folder.join('\\')}`,
+                finished: false,
+              }),
+            )
+          }
+        }
         for (const make of adding) {
           const found = make()
           for (let step = 1; step <= 4; step++) {
@@ -1060,9 +1332,10 @@ export function demoBackend(): Backend {
           collections.unshift(found)
           added.push(found)
         }
-        if (junk.length === 0) junk.push(...junkFound())
-        // Other files of the kinds on the list now are found too.
+        if (junk.length === 0 && !musicAlone) junk.push(...junkFound())
+        // Other files of the kinds on the list now are found too, and music for a backup that is for it.
         lookedFor.filter((k) => k.kind === 'other' && k.on).forEach((k) => carriedFound.add(k.ending))
+        if (forMusic && open) musicIn.add(open)
         // Looking through a source again replaces what was known about it.
         const known = sources.findIndex((s) => s.root === root)
         // The owner's Pictures folder is kept in OneDrive, part of it online only.
@@ -1077,10 +1350,10 @@ export function demoBackend(): Backend {
             ? { colderSaid: '96 files, 1.4 GB, are in Google’s Nearline, Coldline or Archive storage, which costs more to read out. Keevoro backs them up all the same.' }
             : {}
         const cloud = inCloud ? { bucket: inCloud.place, ...colder } : {}
-        const entry = { id: known >= 0 ? sources[known].id : Date.now(), name: known >= 0 ? sources[known].name : inCloud ? root.split('/').pop() ?? name : name, root, items: photos + videos, bytes: (photos * 3.2 + videos * 48) * 1024 * 1024, ...online, ...cloud }
+        const entry = { id: known >= 0 ? sources[known].id : Date.now(), name: known >= 0 ? sources[known].name : inCloud ? root.split('/').pop() ?? name : name, root, items: photos + videos + music, bytes: (photos * 3.2 + videos * 48 + music * 20) * 1024 * 1024, ...online, ...cloud }
         if (known >= 0) sources[known] = entry
         else sources.push(entry)
-        scanListeners.forEach((l) => l({ name, photos, videos, finished: true, ...online }))
+        scanListeners.forEach((l) => l({ name, photos, videos, ...(music > 0 ? { music } : {}), finished: true, ...online }))
         // Then, as the real app does, the careful checking carries on behind.
         await checkInBackground(Math.max(1, Math.round((photos + videos) / 6)))
       })()
@@ -1126,6 +1399,82 @@ export function demoBackend(): Backend {
     }
   }
 
+  // Opening a backup that is already somewhere. `?opening=` says what the
+  // place holds: earlier (its newest notes damaged), damaged, newer, none
+  // (from before notes were kept) or nothing; a notes file otherwise.
+  const openedFrom = new Map<string, string>()
+  const foundAt = (request: ConnectRequest): FoundBackup => {
+    const place =
+      request.kind === 'folder'
+        ? `the folder ${request.place}`
+        : request.kind === 'r2'
+          ? `the Cloudflare R2 bucket ${request.bucket}`
+          : request.kind === 'gcs'
+            ? `the Google Cloud Storage bucket ${request.bucket}`
+            : `the bucket ${request.bucket}`
+    const asked = new URLSearchParams(window.location.search).get('opening')
+    if (asked === 'newer')
+      return {
+        found: 'newer',
+        place,
+        madeBy: 'Keevoro 9.0.0',
+        said: [
+          'This backup’s notes were made by a newer Keevoro (Keevoro 9.0.0) than this one (Keevoro 0.49.0). Update Keevoro first, then open it again.',
+        ],
+      }
+    if (asked === 'damaged')
+      return {
+        found: 'damaged',
+        place,
+        said: [
+          `There is a Keevoro backup in ${place}, but its notes and the copy before them are damaged, so Keevoro can’t open it from them. Your files are safe there.`,
+        ],
+      }
+    if (asked === 'none')
+      return {
+        found: 'noNotes',
+        place,
+        said: [
+          `There is a Keevoro backup in ${place}, but it has no notes: it was last backed up by a Keevoro from before notes were kept. Your files are safe there. Back it up once from the computer that made it, and it can be opened here.`,
+        ],
+      }
+    if (asked === 'nothing') return { found: 'nothing', place, said: [`Keevoro found no backup in ${place}.`] }
+    const earlier = asked === 'earlier'
+    const here = openedFrom.get(place)
+    const alreadyOpen = here ? backups.find((b) => b.id === here)?.name : undefined
+    const files = earlier ? 47_960 : 48_210
+    const bytes = (earlier ? 310.8 : 312.4) * 1024 ** 3
+    const backedUp = earlier ? '14 November 2026' : '21 November 2026'
+    return {
+      found: earlier ? 'earlierNotes' : 'notes',
+      place,
+      name: 'Family photos',
+      files,
+      bytes,
+      lastBackedUp: 1_795_219_200,
+      lastBackedUpSaid: backedUp,
+      lastProved: 1_794_700_800,
+      lastProvedSaid: '15 November 2026',
+      madeBy: 'Keevoro 0.49.0',
+      sources: [
+        { name: 'Family hard drive', wasAt: 'E:\\' },
+        { name: 'Mum’s card', wasAt: 'G:\\DCIM' },
+      ],
+      ...(alreadyOpen ? { alreadyOpen } : {}),
+      said: [
+        `“Family photos”: ${count(files, 'file')} (${size(bytes)}), last backed up on ${backedUp}.`,
+        'Its copies were last proved, by reading them back, on 15 November 2026.',
+        'Its notes were written by Keevoro 0.49.0.',
+        ...(earlier
+          ? [
+              `Its newest notes are damaged, so Keevoro used the copy before them, from ${backedUp}. Files backed up after then are recognised when you next back up.`,
+            ]
+          : []),
+        ...(alreadyOpen ? [`This backup is already on this computer, as “${alreadyOpen}”. Opening it opens that one.`] : []),
+      ],
+    }
+  }
+
   // The tester's folder of scans, already looked through, and the backup
   // not yet asked how to arrange it.
   if (mode === 'scans') {
@@ -1133,12 +1482,17 @@ export function demoBackend(): Backend {
     arrangeScans()
   }
 
+  // The gallery's pictures are drawn as stills; the tile marks a video itself.
+  const { beforeReset, forgetAll, ...gallery } = demoGallery(window.location.search, (id) =>
+    pictures.set(id, scene(parseInt(id.slice(-6), 16), false)),
+  )
   return {
     state: async () => state(),
-    async startBackup(name) {
+    async startBackup(name, wants) {
       putAway()
       const taken = (n: string) => backups.some((s) => s.name.toLowerCase() === n.toLowerCase())
-      const wanted = name.trim() || 'My photos'
+      const musicAlone = !!wants && wants.includes('music') && !wants.includes('photos') && !wants.includes('videos')
+      const wanted = name.trim() || (musicAlone ? 'My music' : 'My photos')
       let called = wanted
       for (let n = 2; taken(called); n++) called = `${wanted} ${n}`
       // Never reused, as a real backup's id is not, even once removed.
@@ -1150,6 +1504,9 @@ export function demoBackend(): Backend {
       if (backups.length > 1) shelf.set(id, { collections: [], sources: [], junk: [], dests: [], sentSoFar: 0 })
       else putAway()
       takeOut(id)
+      // What it is for, as asked; a backup of music alone keeps its folders.
+      backupWants = wants ?? ['photos', 'videos']
+      arrange = musicAlone ? 'folders' : null
       return state()
     },
     async switchBackup(id) {
@@ -1243,7 +1600,11 @@ export function demoBackend(): Backend {
     },
     openDestination: async () => {},
     openPlace: async () => {},
-    async resetEverything() {
+    async resetEverything(galleries) {
+      // A gallery up is dealt with first, as Keevoro does; if it can't be
+      // taken down, nothing is reset.
+      await beforeReset(galleries)
+      forgetAll()
       shelf.clear()
       backups = []
       open = null
@@ -1331,9 +1692,16 @@ export function demoBackend(): Backend {
     fileKinds: async () => lookedFor.map((k) => ({ ...k })),
     addFileKind: async (typed, kind) => {
       const ending = plainEnding(typed)
-      if (lookedFor.some((k) => k.ending === ending)) throw new Error(`Keevoro already looks for .${ending} files.`)
+      const listed = lookedFor.find((k) => k.ending === ending)
+      if (listed?.builtIn && (!listed.on || listed.kind !== kind)) {
+        refuseAsMedia(ending, kind)
+        const changed = { ...listed, kind, on: true }
+        lookedFor = lookedFor.map((k) => (k === listed ? changed : k))
+        return { ...changed }
+      }
+      if (listed) throw new Error(`Keevoro already looks for .${ending} files.`)
       refuseAsMedia(ending, kind)
-      const added = { ending, kind, on: true, builtIn: false }
+      const added = ownKind(ending, kind)
       lookedFor = [...lookedFor, added]
       return { ...added }
     },
@@ -1342,18 +1710,18 @@ export function demoBackend(): Backend {
       const ending = change.to === undefined ? now.ending : plainEnding(change.to)
       if (ending !== now.ending) {
         if (now.builtIn)
-          throw new Error(`.${now.ending} is one of the lookedFor Keevoro comes with. It can be switched off, but not removed or renamed.`)
+          throw new Error(`.${now.ending} is one of the kinds Keevoro comes with. It can be switched off, but not removed or renamed.`)
         if (lookedFor.some((k) => k.ending === ending)) throw new Error(`Keevoro already looks for .${ending} files.`)
       }
       const changed = { ...now, ending, kind: change.kind ?? now.kind, on: change.on ?? now.on }
-      refuseAsMedia(changed.ending, changed.kind)
+      if (!now.builtIn) refuseAsMedia(changed.ending, changed.kind)
       lookedFor = lookedFor.map((k) => (k === now ? changed : k))
       return { ...changed }
     },
     removeFileKind: async (typed) => {
       const gone = kindNamed(typed)
       if (gone.builtIn)
-        throw new Error(`.${gone.ending} is one of the lookedFor Keevoro comes with. It can be switched off, but not removed or renamed.`)
+        throw new Error(`.${gone.ending} is one of the kinds Keevoro comes with. It can be switched off, but not removed or renamed.`)
       lookedFor = lookedFor.filter((k) => k !== gone)
       return { ...gone }
     },
@@ -1397,6 +1765,10 @@ export function demoBackend(): Backend {
     previewsWanted: async () => previews,
     setPreviewsWanted: async (wanted) => {
       previews = wanted
+    },
+    tinyImagesLeftOut: async () => tinyLeftOut,
+    setTinyImagesLeftOut: async (leftOut) => {
+      tinyLeftOut = leftOut
     },
     room: async () => {
       // Asking for the room looks at each destination first.
@@ -1488,6 +1860,7 @@ export function demoBackend(): Backend {
             photos: Math.min(step, 3) * 3_100,
             videos: Math.min(step, 3) * 90,
             ...(othersListed() ? { others: Math.min(step, 3) * 1_450 } : {}),
+            ...(backupWants.includes('music') ? { music: Math.min(step, 3) * 400 } : {}),
             ...(step > 3 ? { sizing: true } : {}),
             top: topSoFar(drive, step / 5),
           }),
@@ -1501,12 +1874,31 @@ export function demoBackend(): Backend {
           { folder: `${drive}\\Users\\You\\Pictures`, photos: 9_318, videos: 274, bytes: 52 * 1024 ** 3, likelyPhotos: true, alreadyASource: false, onlineOnly: 412, onlineOnlySaid: onlineOnlySaid(412) },
           { folder: `${drive}\\Old laptop backup\\Photos`, photos: 902, videos: 12, bytes: 3.4 * 1024 ** 3, likelyPhotos: true, alreadyASource: false },
           { folder: `${drive}\\Games\\Launcher\\assets`, photos: 1_840, videos: 0, bytes: 9 * 1024 ** 2, likelyPhotos: false, alreadyASource: false },
+          // `?survey=tree` adds folders that live together, for the groups:
+          // eight in one place (two of them icons), and two of icons alone.
+          ...(new URLSearchParams(window.location.search).get('survey') === 'tree'
+            ? [
+                { folder: `${drive}\\Archive\\Guides\\2017\\Walks`, photos: 41, videos: 2, bytes: 4.1 * 1024 ** 2, likelyPhotos: true, alreadyASource: false },
+                { folder: `${drive}\\Archive\\Guides\\2017\\Maps`, photos: 23, videos: 0, bytes: 2.6 * 1024 ** 2, likelyPhotos: true, alreadyASource: false },
+                { folder: `${drive}\\Archive\\Guides\\2018\\Coast`, photos: 19, videos: 1, bytes: 3.2 * 1024 ** 2, likelyPhotos: true, alreadyASource: false },
+                { folder: `${drive}\\Archive\\Guides\\2018\\Towns`, photos: 14, videos: 0, bytes: 1.9 * 1024 ** 2, likelyPhotos: true, alreadyASource: false },
+                { folder: `${drive}\\Archive\\Guides\\2019`, photos: 12, videos: 0, bytes: 1.5 * 1024 ** 2, likelyPhotos: true, alreadyASource: false },
+                { folder: `${drive}\\Archive\\Guides\\Scans`, photos: 9, videos: 0, bytes: 1.2 * 1024 ** 2, likelyPhotos: true, alreadyASource: false },
+                { folder: `${drive}\\Archive\\Guides\\Covers`, photos: 8, videos: 0, bytes: 0.3 * 1024 ** 2, likelyPhotos: false, alreadyASource: false },
+                { folder: `${drive}\\Archive\\Guides\\Icons`, photos: 7, videos: 0, bytes: 0.2 * 1024 ** 2, likelyPhotos: false, alreadyASource: false },
+                { folder: `${drive}\\Games\\Puzzle\\textures`, photos: 620, videos: 0, bytes: 3 * 1024 ** 2, likelyPhotos: false, alreadyASource: false },
+              ]
+            : []),
           // Other files carried along, once their kind is on the list.
           ...(listedAsOther('pdf')
             ? [{ folder: `${drive}\\Users\\You\\Documents`, photos: 0, videos: 0, others: 4_120, bytes: 2.1 * 1024 ** 3, likelyPhotos: true, alreadyASource: false }]
             : []),
-          ...(listedAsOther('flac')
-            ? [{ folder: `${drive}\\Users\\You\\Music`, photos: 0, videos: 0, others: 240, bytes: 7.2 * 1024 ** 3, likelyPhotos: true, alreadyASource: false }]
+          ...(listedAsOther('blend')
+            ? [{ folder: `${drive}\\Users\\You\\Projects`, photos: 0, videos: 0, others: 240, bytes: 7.2 * 1024 ** 3, likelyPhotos: true, alreadyASource: false }]
+            : []),
+          // Music, for a backup that is for it: by name, never opened.
+          ...(backupWants.includes('music')
+            ? [{ folder: `${drive}\\Users\\You\\Music`, photos: 0, videos: 0, music: 1_204, bytes: 7.2 * 1024 ** 3, likelyPhotos: true, alreadyASource: false }]
             : []),
         ].filter((hint) => !leftOutOf(hint.folder)),
         folders: 28_915,
@@ -1596,7 +1988,9 @@ export function demoBackend(): Backend {
       look(one.name, one.root)
     },
     async scanPlace(path) {
-      const name = path.startsWith('E')
+      const name = /\\Music$/.test(path)
+        ? 'Music'
+        : path.startsWith('E')
         ? 'KINGSTON (E:)'
         : path === 'C:\\'
           ? 'Windows (C:)'
@@ -1605,8 +1999,14 @@ export function demoBackend(): Backend {
             : `Old laptop ${sources.length}`
       look(name, path)
     },
-    // The folder window is the system's own, so the stand-in just answers.
-    pickPlace: async () => 'D:\\Photos',
+    // The folder window is the system's own, so the stand-in just answers:
+    // a folder inside the disk it was asked to start in, when it was.
+    pickPlace: async (startAt) =>
+      backupWants.includes('music') && !backupWants.includes('photos') && !backupWants.includes('videos')
+        ? `${MUSIC_ROOT}\\Music`
+        : startAt
+          ? `${startAt.replace(/[\\/]+$/, '')}\\Photos`
+          : 'D:\\Photos',
     logTail: async () =>
       [
         '2026-11-16 14:02:09  Keevoro 9.8.0 started on windows (x86_64)',
@@ -1617,7 +2017,12 @@ export function demoBackend(): Backend {
     openLog: async () => {},
     // Reports to Keevoro's maker. `?reportFails` refuses the first one sent,
     // as the service does when too many come from one computer, and
-    // `?reportsOffline` cannot ask after them.
+    // `?reportsOffline` cannot ask after them. `?reportUnreachable` cannot
+    // reach the service at all, as on a work computer whose proxy Keevoro
+    // cannot use, so the window sends it and asks after them itself (the UI
+    // test stands in for the service; nothing is sent anywhere real).
+    // `?pictureRefused` takes the report and not its picture, as the
+    // service does when it cannot take pictures just then.
     async prepareReport(request) {
       const message = request.message.trim()
       if (!message) throw new Error(request.kind === 'problem' ? 'Say what went wrong first.' : 'Say what your idea is first.')
@@ -1640,29 +2045,79 @@ export function demoBackend(): Backend {
         logTail: request.withLog ? log : undefined,
         contact,
       }
-      return { body: JSON.stringify(report, null, 2) }
+      return { body: JSON.stringify(report, null, 2), sendTo: 'https://reports.keevoro.com', withCode: reportingCode !== null }
     },
-    async sendReport(prepared) {
+    async reportingCode(change) {
+      if (change?.code !== undefined && change.forget) throw new Error('Ask to keep a code or to forget one, not both.')
+      if (change?.code !== undefined) {
+        const checked = checkedCode(change.code)
+        if ('why' in checked) throw new Error(checked.why)
+        reportingCode = checked.code
+      }
+      if (change?.forget) reportingCode = null
+      return { hasCode: reportingCode !== null }
+    },
+    async sendReport(prepared, picture) {
+      // As Keevoro does: a picture is checked by its first bytes before
+      // anything is sent.
+      if (picture) {
+        const checked = pictureCheck(picture.bytes)
+        if ('why' in checked) throw new Error(checked.why)
+        if (picture.bytes.length > PICTURE_MOST) throw new Error('That picture is too big to send. Try a smaller one, or crop it first.')
+      }
       await later(300 * pace)
+      if (opening.has('reportUnreachable')) {
+        // As Keevoro does, the report with the code in, for the window alone.
+        const sendAs = reportingCode === null ? undefined : `${prepared.replace(/\s*\}\s*$/, '')},\n  "code": "${reportingCode}"\n}`
+        throw new ReportNotSent(
+          'Couldn’t reach Keevoro’s reports service just now. Check this computer is online, then try again.',
+          true,
+          'This computer’s network would not let Keevoro connect securely, as some work and school networks do.',
+          sendAs,
+        )
+      }
       if (opening.has('reportFails') && !reportRefused) {
         reportRefused = true
         throw new Error('That’s a lot of reports from one computer today. Please try again tomorrow.')
       }
-      const report = JSON.parse(prepared) as { kind: 'problem' | 'idea'; message: string }
       const reference = `K-${1042 + reportsSent.length - 2}`
-      reportsSent.unshift({
-        reference,
-        kind: report.kind,
-        firstLine: report.message.split('\n')[0].slice(0, 80),
-        sentAt: Math.floor(Date.now() / 1000),
-        status: 'new',
-        statusSaid: 'Received',
-      })
-      return { reference, said: `Thank you. Your reference is ${reference}.` }
+      const recognised = reportingCode === null ? undefined : reportingCode === DEMO_CODE
+      // The picture follows the report once it is accepted.
+      const pictured = !picture ? {} : opening.has('pictureRefused') ? { pictureSaid: pictureNotSent('Pictures can’t be taken just now. Please try again later.') } : { withPicture: true }
+      reportsSent.unshift(keptReport(prepared, reference, recognised, 'withPicture' in pictured))
+      return { reference, said: `Thank you. Your reference is ${reference}.`, ...codeSaid(recognised), emailSaid: emailSaid(prepared), ...pictured }
+    },
+    async noteReport(prepared, reference, token, recognised, picture) {
+      if (!/^K-\d{1,12}$/.test(reference) || !/^[0-9a-f]{40}$/.test(token)) {
+        throw new Error('That isn’t an answer from Keevoro’s reports service, so the report isn’t noted.')
+      }
+      reportsSent.unshift(keptReport(prepared, reference, recognised, picture?.sent === true))
+      tokens.set(reference, token)
+      const pictured = !picture ? {} : picture.sent ? { withPicture: true } : { pictureSaid: pictureNotSent(picture.why) }
+      return { reference, said: `Thank you. Your reference is ${reference}.`, ...codeSaid(recognised), emailSaid: emailSaid(prepared), ...pictured }
+    },
+    reportsAsking: async () => ({
+      sendTo: 'https://reports.keevoro.com',
+      reports: opening.has('reportUnreachable')
+        ? reportsSent.filter((r) => tokens.has(r.reference)).map((r) => ({ reference: r.reference, token: tokens.get(r.reference) ?? '' }))
+        : [],
+    }),
+    async reportsHeard(heard, all) {
+      for (const { reference, answer } of heard) {
+        const said = answer as { ok?: boolean; reference?: string; status?: string; shippedIn?: string; note?: string }
+        const kept = reportsSent.find((r) => r.reference === reference)
+        if (!kept || said.ok !== true || (said.reference && said.reference !== reference)) continue
+        kept.status = said.status ?? kept.status
+        kept.shippedIn = said.shippedIn
+        kept.note = said.note
+        kept.statusSaid =
+          said.status === 'shipped' ? `Done in version ${said.shippedIn ?? ''}`.trim() : said.status === 'new' ? 'Received' : 'Being worked on'
+      }
+      return all ? { reports: reportsSent.slice(), checked: true } : { reports: reportsSent.slice(), checked: false, said: 'Couldn’t check just now.' }
     },
     reports: async () => ({ reports: reportsSent.slice(), checked: false }),
     refreshReports: async () =>
-      opening.has('reportsOffline')
+      opening.has('reportsOffline') || opening.has('reportUnreachable')
         ? { reports: reportsSent.slice(), checked: false, said: 'Couldn’t check just now.' }
         : { reports: reportsSent.slice(), checked: true },
     checkUpdate: async () =>
@@ -1686,6 +2141,26 @@ export function demoBackend(): Backend {
       const opened = window as unknown as { keevoroOpenedPages?: string[] }
       opened.keevoroOpenedPages = [...(opened.keevoroOpenedPages ?? []), page]
     },
+    // Made-up prices, after a moment. A test sees what was asked, and can
+    // have Stratus unreachable (`keevoroStratusOffline`) or slow
+    // (`keevoroStratusSlow`, in milliseconds), or answer only some options,
+    // by their ids (`keevoroStratusOnly`).
+    compareStorage: async (gigabytes, currency, kind, bigFourOnly) => {
+      const stratus = window as unknown as {
+        keevoroStratusAsked?: { gigabytes: number; currency: string; kind: string; bigFourOnly: boolean }[]
+        keevoroStratusOffline?: boolean
+        keevoroStratusSlow?: number
+        keevoroStratusOnly?: string[]
+      }
+      stratus.keevoroStratusAsked = [...(stratus.keevoroStratusAsked ?? []), { gigabytes, currency, kind, bigFourOnly }]
+      await later(stratus.keevoroStratusSlow ?? 120 * pace)
+      if (stratus.keevoroStratusOffline) {
+        throw new Error("Couldn't fetch the prices from Stratus just now. This computer's network would not let Keevoro connect to Stratus.")
+      }
+      const answer = demoComparison(gigabytes, currency, new Date(), kind, bigFourOnly)
+      const only = stratus.keevoroStratusOnly
+      return only ? { ...answer, options: answer.options.filter((o) => only.includes(o.id)) } : answer
+    },
     async keepCollection(key, keep) {
       otherRowsIn(key).forEach((row) => (row.kept = keep))
       const found = collections.find((c) => c.key === key)
@@ -1700,7 +2175,10 @@ export function demoBackend(): Backend {
       if (!found) throw new Error('That collection isn\u2019t there any more.')
       return filesOf(found).map((file) => ({ ...file }))
     },
-    // Two made-up duplicates: one checked byte for byte, one still being checked.
+    // Made-up duplicates: one checked byte for byte, one still being
+    // checked, and 118 photos found again on a phone's backup (34 of them a
+    // third time in Downloads): 120 in all, more than one page at the
+    // smallest page size, with 155 copies left out.
     duplicates: async () =>
       collections.length === 0
         ? []
@@ -1722,8 +2200,21 @@ export function demoBackend(): Backend {
               confirmed: false,
               copies: [{ name: 'MVI_0042.MP4', folder: 'E:\\Camcorder\\Unsorted' }],
             },
+            ...Array.from({ length: 118 }, (_, i) => {
+              const name = `IMG_${String(48 + i).padStart(4, '0')}.jpg`
+              return {
+                ...photo(name),
+                folder: 'E:\\Photos\\2012',
+                bytes: 3.4 * 1024 * 1024,
+                confirmed: true,
+                copies: [
+                  { name, folder: 'E:\\Backup of phone\\DCIM' },
+                  ...(i < 34 ? [{ name, folder: 'E:\\Downloads' }] : []),
+                ],
+              }
+            }),
           ],
-    setAside: async () => junk.map((file) => ({ ...file })),
+    setAside: async () => asideNow().map((file) => ({ ...file })),
     // Every source in the stand-in has the same made-up mix of kinds.
     backupArrange: async () => arrangeView(),
     async setBackupArrange(to) {
@@ -1747,14 +2238,24 @@ export function demoBackend(): Backend {
     },
     backupWants: async () => wantsView(backupWants),
     setBackupWants: async (wants) => {
+      const before = backupWants
       backupWants = wants
-      return wantsView(wants, undefined, true)
+      // Music asked for where none was looked for: the sources are looked through again.
+      const looksAgain = wants.includes('music') && open !== null && !musicIn.has(open) && sources.length > 0
+      return wantsView(wants, undefined, true, before, looksAgain)
     },
     sourceWants: async (id) => sourceView(id),
+    setSourceOnArrival: async (source, on) => {
+      if (on) onArrival.add(source)
+      else onArrival.delete(source)
+      return { source, on }
+    },
     setSourceWants: async (id, wants) => {
+      const looking = open !== null && !musicIn.has(open) && !wantsMusic()
       if (wants === 'backup') sourceChoices.delete(id)
       else sourceChoices.set(id, wants)
-      return sourceView(id, true)
+      // Music asked for where none was looked for: this source is looked through again.
+      return looking && wantsMusic() ? { ...sourceView(id, true), looksAgain: true } : sourceView(id, true)
     },
     fileTypes: async (id) =>
       kinds.map((k) => {
@@ -1766,7 +2267,9 @@ export function demoBackend(): Backend {
           const level = own ? 'source' : 'backup'
           return { ...k, leftOutBy: level, why: `this ${level} is ${level === 'backup' ? 'for' : 'set to'} ${words(wants)}` }
         }
-        return k.included ? { ...k } : { ...k, leftOutBy: 'ending' as const, why: 'files with this ending are left out of this source' }
+        const about = builtInKindList.find((b) => b.ending === k.ending)?.about
+        const said = about ? { ...k, about } : { ...k }
+        return k.included ? said : { ...said, leftOutBy: 'ending' as const, why: 'files with this ending are left out of this source' }
       }),
     leaveOutFolder: async (folder, leftOut) => {
       const at = folder.replace(/\\+$/, '')
@@ -1824,6 +2327,29 @@ export function demoBackend(): Backend {
     // other with a few photos in it.
     foldersInside: async (place) => {
       if (![...surveyed].some((root) => place === root || place.startsWith(`${root}\\`))) return null
+      // The Music folder, by artist and album: tracks, never pictures.
+      if (/\\Music$/.test(place)) {
+        const albums: FolderView[] = MUSIC_ALBUMS.map((a) => ({
+          folder: `${place}\\${a.folder.slice(1).join('\\')}`,
+          relative: a.folder.slice(1).join(' › '),
+          photos: 0,
+          videos: 0,
+          music: a.files.length,
+          bytes: a.files.reduce((n, [, b]) => n + b, 0),
+          onlineOnly: 0,
+        }))
+        return {
+          place,
+          surveyedAt: Math.floor(Date.now() / 1000) - 120,
+          complete: true,
+          folders: albums,
+          photos: 0,
+          videos: 0,
+          music: MUSIC_TRACKS,
+          bytes: albums.reduce((n, f) => n + f.bytes, 0),
+          onlineOnly: 0,
+        }
+      }
       const plan = /\\Pictures$/.test(place) ? INSIDE : [{ relative: '', photos: 40, videos: 2 }]
       const folders: FolderView[] = plan.map((f) => ({
         folder: f.relative ? `${place}\\${f.relative.replace(/ › /g, '\\')}` : place,
@@ -1865,6 +2391,27 @@ export function demoBackend(): Backend {
     },
     folderFiles: async ({ place, from, count, sort, only }) => {
       await later(80 * pace)
+      const album = MUSIC_ALBUMS.find((a) => place.endsWith(`\\${a.folder.join('\\')}`))
+      if (album) {
+        const tracks: FileView[] = album.files.map(([name, bytes], i) => ({
+          path: `${place}\\${name}`,
+          name,
+          isVideo: false,
+          isMusic: true,
+          bytes,
+          modified: 1_560_000_000 + i * 600,
+        }))
+        const shown = only === 'all' || only === 'music' ? tracks : []
+        return {
+          folder: place,
+          total: shown.length,
+          photos: 0,
+          videos: 0,
+          music: tracks.length,
+          onlineOnly: 0,
+          files: shown.slice(from, from + Math.min(count, 500)),
+        }
+      }
       const known = INSIDE.find((f) => (f.relative ? place.endsWith(`\\${f.relative.replace(/ › /g, '\\')}`) : /\\Pictures$/.test(place)))
       const files = demoFiles(place, known?.photos ?? 40, known?.videos ?? 2)
       // As the real one: by name, or by the file's date with ties by name.
@@ -1895,7 +2442,78 @@ export function demoBackend(): Backend {
       }),
     closerLookAtFile: async (path) => scene([...path].reduce((n, c) => n + c.charCodeAt(0), 0), /\.mp4$/.test(path)),
     destination: async () => sendingTo,
-    chooseDestinationFolder: async () => 'F:\\Family Backup',
+    // On a drive, a folder on that drive; otherwise the made-up backup folder.
+    chooseDestinationFolder: async (startAt) => (startAt ? `${startAt.replace(/[\\/]+$/, '')}\\Family Backup` : 'F:\\Family Backup'),
+    async findBackupAt(request) {
+      await later(300 * pace)
+      return foundAt(request)
+    },
+    async openBackupFrom(request) {
+      await later(300 * pace)
+      const found = foundAt(request)
+      if (found.found !== 'notes' && found.found !== 'earlierNotes') {
+        const refused = new Error(found.said.join(' '))
+        throw refused
+      }
+      const here = openedFrom.get(found.place)
+      if (here && backups.some((b) => b.id === here)) {
+        putAway()
+        takeOut(here)
+        const name = backups.find((b) => b.id === here)?.name ?? ''
+        return {
+          id: here,
+          name,
+          alreadyOpen: true,
+          files: found.files ?? 0,
+          said: [`This backup is already on this computer, as “${name}”. Opening it opens that one.`],
+        }
+      }
+      await this.startBackup(found.name ?? 'My photos')
+      const id = open ?? ''
+      openedFrom.set(found.place, id)
+      const aside = `${homeOf(id)}\\.keevoro\\elsewhere`
+      const waiting = (found.sources ?? []).map((source, at) => ({ id: at + 1, name: source.name, wasAt: source.wasAt }))
+      sources.splice(
+        0,
+        sources.length,
+        ...waiting.map((w, at) => ({
+          id: w.id,
+          name: w.name,
+          root: `${aside}\\${w.id}`,
+          items: at === 0 ? 31_480 : 16_730,
+          bytes: (at === 0 ? 204.1 : 108.3) * 1024 ** 3,
+          waitingFrom: w.wasAt,
+          waitingSaid: `Keevoro does not know where these photos live on this computer. On the computer this backup came from they were in ${w.wasAt}. Connect them again to carry on backing them up: nothing already backed up is sent again.`,
+        })),
+      )
+      dests = [{ name: found.place, kind: request.kind, folder: request.kind === 'folder' ? request.place : null, there: found.files ?? 0 }]
+      said()
+      return {
+        id,
+        name: backups.find((b) => b.id === id)?.name ?? '',
+        files: found.files ?? 0,
+        waiting,
+        said: [
+          `Opened “${found.name}” from ${found.place}: ${count(found.files ?? 0, 'file')}, all known to be there.`,
+          'Keevoro does not know where these photos live on this computer. Connect each source again to carry on backing it up: nothing already backed up is sent again.',
+        ],
+      }
+    },
+    chooseWhereBackupIs: async () => 'F:\\Family Backup',
+    async connectSourceAgain(source, place) {
+      const at = sources.find((s) => s.id === source)
+      if (!at) throw new Error('That source isn’t part of this backup.')
+      if (!at.waitingFrom) throw new Error('This source is already connected on this computer.')
+      at.root = place
+      delete at.waitingFrom
+      delete at.waitingSaid
+      return {
+        source,
+        name: at.name,
+        place,
+        said: 'Connected. Look through it again to carry on: files already backed up are recognised by their fingerprints and not sent again.',
+      }
+    },
     async connectDestination(request) {
       await later(300 * pace)
       // The stand-in refuses one obviously wrong answer, as the real one would.
@@ -1947,18 +2565,49 @@ export function demoBackend(): Backend {
       return scheduleView()
     },
     async runScheduledNow() {
+      waitingNow = null
       scheduleLast.unshift({ at: hoursAgo(0), why: 'when you pressed Run now', outcome: 'worked', said: 'Safely backed up 12 files (41.0 MB).' })
       await this.send()
     },
+    backgroundSettings: async (request) => {
+      if (request?.waitOnBattery !== undefined) manners.waitOnBattery = request.waitOnBattery
+      if (request?.waitOnMetered !== undefined) manners.waitOnMetered = request.waitOnMetered
+      if (request?.between) manners = { ...manners, between: request.between, betweenSaid: `between ${request.between.from} and ${request.between.to}` }
+      if (request?.anyHour) manners = { ...manners, between: undefined, betweenSaid: undefined }
+      return { ...manners }
+    },
     windowUsed: async () => {},
+    away: async () => awayView,
+    awaySeen: async () => {
+      awayView = { since: hoursAgo(0), backups: [], waiting: [] }
+    },
     async send() {
-      const kept = collections.filter((c) => c.kept)
-      const keptOthers = otherFolders().flatMap((f) => otherRowsIn(f.key)).filter((r) => r.kept)
-      const total = kept.reduce((n, c) => n + c.photos + c.videos, 0) + keptOthers.length
       stopAsked = false
       sendStarted = Date.now()
       sendShare = 0
       void (async () => {
+        // It looks through each source for anything new first, as the
+        // engine does, and says what it found at the end.
+        const found: string[] = []
+        for (const source of sources) {
+          sendListeners.forEach((l) => l({ line: `Looking for anything new in ${source.name}\u2026`, finished: false }))
+          await later(new URLSearchParams(window.location.search).has('slow') ? 500 : 200 * pace)
+          if (stopAsked) {
+            sendStarted = null
+            sendListeners.forEach((l) => l({ finished: true, outcome: 'stopped', summary: ['Stopped. Everything backed up so far is safe where it is. Back up again whenever you like and it carries on from here.'] }))
+            return
+          }
+          const into = collections.find((c) => c.kept)
+          if (source === sources[0] && addedSinceTheLook > 0 && into) {
+            into.photos += addedSinceTheLook
+            source.items += addedSinceTheLook
+            found.push(foundNew(source.name, addedSinceTheLook, 0) ?? '')
+            addedSinceTheLook = 0
+          }
+        }
+        const kept = collections.filter((c) => c.kept)
+        const keptOthers = otherFolders().flatMap((f) => otherRowsIn(f.key)).filter((r) => r.kept)
+        const total = kept.reduce((n, c) => n + c.photos + c.videos, 0) + keptOthers.length
         sendListeners.forEach((l) => l({ line: 'Telling apart files that look alike: 0 of 12', finished: false }))
         await later(200 * pace)
         for (let step = 1; step <= 6; step++) {
@@ -2048,10 +2697,11 @@ export function demoBackend(): Backend {
               missed: 5,
               checkAdvised: true,
               summary: [
+                ...found,
                 `Safely backed up ${n(fresh - 5)} files.`,
                 `Couldn't back up 5 files, because the connection to ${to} was lost for a while: IMG_1001.jpg, IMG_1002.jpg, IMG_1003.jpg and 2 more.`,
                 'Back up again to try them once more.',
-                `The connection to ${to} was lost during this backup. Every copy Keevoro counted was read back at its place before it was counted; to be certain, "Check they all arrived" looks at each one again from a fresh connection.`,
+                `The connection to ${to} was lost during this backup. To be certain, "Check they all arrived" looks at each one again.`,
                 `${n(total - 5)} of the ${n(total)} files you are keeping are safely at ${to}. 5 still need attention: 5 couldn't be sent.`,
               ],
             }),
@@ -2062,6 +2712,7 @@ export function demoBackend(): Backend {
           l({
             finished: true,
             summary: [
+              ...found,
               ...goneSaid,
               fresh > 0
                 ? `Safely backed up ${fresh.toLocaleString('en-GB')} files.`
@@ -2171,6 +2822,8 @@ export function demoBackend(): Backend {
       checkListeners.add(listener)
       return () => checkListeners.delete(listener)
     },
+    // A backup's gallery, and the plugins built in: see demoGallery.ts.
+    ...gallery,
     keepRunning: async () => ({ ...keepRunning }),
     setKeepRunning: async (change) => {
       keepRunning = {
@@ -2187,14 +2840,26 @@ export function demoBackend(): Backend {
       windowAsked = null
       return asked
     },
-    onWindowAsk: () => () => {},
+    onWindowAsk: (listener) => {
+      windowAskListeners.add(listener)
+      return () => windowAskListeners.delete(listener)
+    },
     hideToTray: async (startWithComputer) => {
+      windowCall('hideToTray')
+      explainedClose = true
+      sayingClose = false
       // A browser has no icon by the clock to hide to.
       if (startWithComputer) keepRunning = { ...keepRunning, startWithComputer: true }
     },
-    quitKeevoro: async (stop) =>
-      new URLSearchParams(window.location.search).has('busy') && !stop
+    keepWindowOpen: async () => {
+      windowCall('keepWindowOpen')
+      sayingClose = false
+    },
+    quitKeevoro: async (stop) => {
+      windowCall('quitKeevoro')
+      return new URLSearchParams(window.location.search).has('busy') && !stop
         ? { asked: 'A backup is running. Stop it after the file in hand and quit? Nothing is lost.' }
-        : {},
+        : {}
+    },
   }
 }

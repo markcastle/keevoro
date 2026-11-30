@@ -87,6 +87,12 @@ pub struct Desk {
     pub startup: Arc<dyn StartWithComputer>,
     /// When the person last had the window open, in seconds since 1970.
     seen_since: AtomicI64,
+    /// When the person last had the window open before it last came back,
+    /// or last pressed Done on "While you were away": what that tells is
+    /// what happened since.
+    away_since: AtomicI64,
+    /// Where the window is, to open it there next time (`placing.rs`).
+    pub(crate) place: crate::placing::Kept,
 }
 
 impl Desk {
@@ -98,7 +104,21 @@ impl Desk {
             asks: Mutex::default(),
             startup,
             seen_since: AtomicI64::new(seen_since.unwrap_or(0)),
+            away_since: AtomicI64::new(seen_since.unwrap_or(0)),
+            place: crate::placing::Kept::default(),
         }
+    }
+
+    /// Since when "While you were away" tells, in seconds since 1970, or
+    /// `None` when the window has never been seen (it then tells the last
+    /// week).
+    pub fn away_since(&self) -> Option<i64> {
+        Some(self.away_since.load(Ordering::SeqCst)).filter(|at| *at > 0)
+    }
+
+    /// The person has read "While you were away".
+    pub fn away_seen(&self, now: i64) {
+        self.away_since.store(now, Ordering::SeqCst);
     }
 
     pub fn tray(&self) -> Tray {
@@ -107,6 +127,18 @@ impl Desk {
 
     pub fn seen_since(&self) -> i64 {
         self.seen_since.load(Ordering::SeqCst)
+    }
+
+    /// The first-close explanation was put away with Cancel: it is no
+    /// longer being said, so closing the window again says it again
+    /// rather than hiding it (see `closing::on_close`).
+    pub fn not_saying(&self) {
+        self.saying.store(false, Ordering::SeqCst);
+    }
+
+    /// Whether the first-close explanation is being said just now.
+    pub fn is_saying(&self) -> bool {
+        self.saying.load(Ordering::SeqCst)
     }
 
     /// Takes what waits for the window, if anything does.
@@ -150,7 +182,9 @@ fn seen<R: Runtime>(app: &AppHandle<R>) {
     let _ = shared.keevoro.change_window_settings(|w| w.seen_at = Some(now));
 }
 
-/// Opens the window, as `tauri.conf.json` describes it.
+/// Opens the window, as `tauri.conf.json` describes it, the way the person
+/// left it: made hidden, put where it was, then shown, so it never shows
+/// first somewhere else.
 pub fn open<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<WebviewWindow<R>> {
     let config = app
         .config()
@@ -160,7 +194,11 @@ pub fn open<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<WebviewWindow<R>> {
         .find(|w| w.label == WINDOW)
         .cloned()
         .ok_or_else(|| tauri::Error::WindowNotFound)?;
-    let window = tauri::WebviewWindowBuilder::from_config(app, &config)?.build()?;
+    let window = tauri::WebviewWindowBuilder::from_config(app, &config)?
+        .visible(false)
+        .build()?;
+    crate::placing::put(&window, config.width, config.height);
+    window.show()?;
     keevoro_api::activity::rest(false);
     Ok(window)
 }
@@ -169,6 +207,15 @@ pub fn open<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<WebviewWindow<R>> {
 /// front, and on `page` if one is named.
 pub fn show<R: Runtime>(app: &AppHandle<R>, page: Option<&str>) {
     let shared = app.state::<Shared>();
+    // Back from being closed or hidden: what happened since it was last
+    // seen is what "While you were away" tells.
+    let was_away = shared.desk.is_hiding()
+        || app
+            .get_webview_window(WINDOW)
+            .is_none_or(|window| !window.is_visible().unwrap_or(false));
+    if was_away {
+        shared.desk.away_since.store(shared.desk.seen_since(), Ordering::SeqCst);
+    }
     shared.desk.hiding.store(false, Ordering::SeqCst);
     if let Some(page) = page {
         shared.desk.add_ask(Ask {
@@ -231,9 +278,15 @@ pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
     let app = window.app_handle();
     let shared = app.state::<Shared>();
     match event {
+        WindowEvent::Moved(_) | WindowEvent::Resized(_) => crate::placing::moved(window),
+        // Written as it goes, so it opens there next time.
+        WindowEvent::CloseRequested { .. } | WindowEvent::Destroyed => crate::placing::write(&shared),
+        _ => {}
+    }
+    match event {
         WindowEvent::CloseRequested { api, .. } => {
             let said = shared.keevoro.window_settings().explained_close;
-            let saying = shared.desk.saying.load(Ordering::SeqCst);
+            let saying = shared.desk.is_saying();
             match closing::on_close(keeps_running(&shared), said, saying, in_hand(&shared)) {
                 // The close goes ahead; Keevoro stays (see `on_run_event`).
                 Close::Hide => {
@@ -357,5 +410,19 @@ mod tests {
         assert_eq!(desk.take_ask(), None, "taken once");
         let shape = serde_json::to_value(Ask::note("x")).unwrap();
         assert_eq!(shape, serde_json::json!({ "note": "x" }));
+    }
+
+    #[test]
+    fn cancelling_the_first_close_explanation_says_it_again_next_time() {
+        let desk = Desk::new(Arc::new(crate::startup::InMemory::default()), Tray::Shown, None);
+        // Closed the first time: it is said, and the window stays.
+        assert_eq!(closing::on_close(true, false, desk.is_saying(), None), Close::SayFirst);
+        desk.saying.store(true, Ordering::SeqCst);
+        // Closed again while it is said: hidden, as before.
+        assert_eq!(closing::on_close(true, false, desk.is_saying(), None), Close::Hide);
+        // Put away with Cancel instead: not read, so closing says it again.
+        desk.not_saying();
+        assert!(!desk.is_saying());
+        assert_eq!(closing::on_close(true, false, desk.is_saying(), None), Close::SayFirst);
     }
 }

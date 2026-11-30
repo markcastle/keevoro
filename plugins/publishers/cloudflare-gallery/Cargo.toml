@@ -1,0 +1,37 @@
+# Keevoro's Cloudflare gallery publisher: a WebAssembly component that
+# Keevoro runs in its sandbox. It puts a small Worker in front of a backup
+# that is already in R2, so the chosen pictures can be seen at an address
+# of their own and nothing else can.
+#
+# Built with `cargo xtask gallery-plugin`, which writes `plugin.wasm` and
+# packs this folder. It is its own workspace, so the rest of Keevoro never
+# builds it and it never joins the app's dependencies.
+
+[package]
+name = "keevoro-cloudflare-gallery"
+version = "1.0.0"
+edition = "2021"
+publish = false
+license = "FSL-1.1-MIT"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+# The same hash Cloudflare's own tools name uploaded files by.
+blake3 = { version = "=1.8.7", default-features = false }
+serde_json = "=1.0.154"
+# Which route file an address is in: the Worker works it out with the
+# SHA-256 that every browser and Worker has built in.
+sha2 = { version = "=0.11.1", default-features = false }
+wit-bindgen = { version = "=0.63.0", default-features = false, features = ["macros", "realloc"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+debug = false
+
+[workspace]

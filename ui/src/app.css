@@ -18,8 +18,30 @@ body {
   color: var(--ink);
   font: 15px/1.5 -apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
-  user-select: none;
   cursor: default;
+}
+
+/* Anything written to be read can be selected and copied: explanations,
+   paths, what went wrong, the log. The things you press cannot, so a quick
+   double click on a button never leaves a word highlighted. */
+button,
+a,
+summary,
+label,
+select,
+nav,
+[role='button'],
+[role='switch'],
+[role='tab'],
+[role='menu'],
+[role='menuitem'],
+[role='option'],
+[role='row'][aria-selected],
+img,
+svg,
+canvas {
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 h1,
@@ -58,7 +80,7 @@ button:focus-visible {
   display: grid;
   /* The page column may shrink below its content's natural width, so a
      wide table scrolls inside itself and never pushes the page sideways. */
-  grid-template-columns: 250px minmax(0, 1fr);
+  grid-template-columns: 300px minmax(0, 1fr);
   height: 100%;
 }
 
@@ -1299,8 +1321,8 @@ button.danger {
 }
 
 .backup .menu form {
-  display: flex;
-  gap: 6px;
+  display: grid;
+  gap: 8px;
   padding: 4px;
 }
 
@@ -1338,9 +1360,10 @@ button.danger {
   grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
 }
 
-.backup .menu form {
+.backup .menu form .naming-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px;
 }
 
 .backup .menu input {
@@ -1461,7 +1484,7 @@ h3 + .small {
 .choices button:not(.link),
 .kept li.source .confirm button,
 .update .actions button:not(.link),
-.backup .menu form button {
+.backup .menu form .naming-row button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1491,7 +1514,7 @@ h3 + .small {
 .primary,
 .choices .primary,
 .update .actions .primary,
-.backup .menu form .primary {
+.backup .menu form .naming-row .primary {
   background: var(--primary);
   border-color: transparent;
   color: var(--on-primary);
@@ -1504,7 +1527,8 @@ h3 + .small {
   filter: none;
 }
 
-.primary.big {
+.primary.big,
+.button.big {
   height: 48px;
   padding: 0 var(--space-5);
   font-size: 16px;
@@ -2074,7 +2098,7 @@ h2 .folder {
 .choices button.primary,
 .update .actions button.primary,
 .session .menu form button.primary,
-.backup .menu form button.primary {
+.backup .menu form .naming-row button.primary {
   background: var(--primary);
   border-color: transparent;
   color: var(--on-primary);
@@ -2673,10 +2697,41 @@ main > section > :nth-last-child(2) {
 }
 
 .duplicates .copy .where {
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
   font-size: 13px;
   text-align: left;
   overflow-wrap: anywhere;
+}
+
+/* A page of them at a time: which are shown, Back and Next, and how many to a page. */
+.duplicates .pages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-4);
+  margin-top: var(--space-5);
+  scroll-margin-top: var(--space-4);
+}
+
+.duplicates .pages-line {
+  font-size: 14px;
+  outline: none;
+}
+
+.duplicates .pages-turn {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.duplicates .pages-turn.below {
+  margin-bottom: var(--space-5);
+}
+
+.duplicates .pages-size {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-left: auto;
 }
 
 /* About: where the name comes from. */
@@ -2840,7 +2895,7 @@ main > section > :nth-last-child(2) {
 }
 
 .panel.survey .hints .where {
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
   font-size: 13px;
   overflow-wrap: anywhere;
 }
@@ -2861,7 +2916,7 @@ main > section > :nth-last-child(2) {
 }
 
 .photos .from .where {
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
   font-size: 12px;
   font-weight: 400;
   overflow-wrap: anywhere;
@@ -2920,7 +2975,7 @@ main > section > :nth-last-child(2) {
 }
 
 .send .latest .where {
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
   font-size: 12px;
 }
 
@@ -3119,7 +3174,7 @@ main > section > :nth-last-child(2) {
 .kept li.source .what .folder {
   justify-self: start;
   max-width: 100%;
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
   font-size: 12px;
   color: var(--ink-muted);
   text-align: left;
@@ -3282,6 +3337,75 @@ main > section > :nth-last-child(2) {
   flex-basis: 100%;
   color: var(--danger);
   font-size: 13px;
+}
+
+/* Finding a kind, and the switch for the less common ones, above the table. */
+.kinds-find {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  margin-top: var(--space-3);
+}
+
+.kinds-find input[type='search'] {
+  flex: 1 1 14em;
+  min-width: 0;
+  max-width: 22em;
+}
+
+/* The three share one centre line: the box, the switch, and the count,
+   which is right against the list's edge. `.small` brings a margin above
+   it for a line of its own, which in a row like this dropped the words
+   below the others; no item of a row of controls has one. */
+.kv-settings :is(.kinds-find, .choices, .kinds-undo) > :is(.small, span, label) {
+  margin-top: 0;
+  margin-bottom: 0;
+}
+
+.kinds-find .kinds-counts {
+  margin-left: auto;
+  line-height: 20px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A switch in the table sits on the centre line of its row, as its words do. */
+.kinds-table td > .kv-switch {
+  display: block;
+}
+
+.kinds-table .ending .info-tip {
+  margin-left: var(--space-1);
+}
+
+/* Undoing your changes: quiet, set apart from the everyday controls. */
+.kinds-undo {
+  margin-top: var(--space-6);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+}
+
+.kinds-undo.asking > p:first-child {
+  margin: 0 0 var(--space-2);
+  font-weight: 500;
+}
+
+.kinds-undo.asking ul {
+  margin: 0 0 var(--space-2);
+  padding-left: var(--space-4);
+}
+
+.kinds-undo.asking li + li {
+  margin-top: var(--space-1);
+}
+
+.kinds-undo.asking .choices {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
 }
 
 /* How earlier backups went: the table scrolls inside itself when narrow. */
@@ -3481,7 +3605,8 @@ fieldset.wants {
     flex: 1 1 12em;
   }
 
-  .next .primary {
+  .next .primary,
+  .next .button {
     max-width: 100%;
   }
 
@@ -3694,18 +3819,46 @@ fieldset.wants {
   min-width: 0;
 }
 
+/* The words beside a control sit on its centre line, with no margin of
+   their own to push them off it. */
+.inside .arrange .small {
+  margin: 0;
+}
+
 .inside header .online-only {
   margin-top: var(--space-3);
 }
 
+/* The heading has a fixed height the grid counts on (HEADING in tiles.tsx),
+   so nothing in it may stand taller than that or hang below it: its name,
+   counts and button sit on one centre line near its foot, with no margins
+   of their own. */
 .tiles-heading {
-  align-items: baseline;
-  padding-top: var(--space-5);
+  box-sizing: border-box;
+  align-items: center;
+  padding-top: var(--space-4);
+  overflow: hidden;
+}
+
+.tiles-heading > *,
+.tiles-heading .button.small,
+.tiles-heading .small {
+  margin-top: 0;
+  margin-bottom: 0;
 }
 
 .picture.missing span {
   padding: var(--space-2);
   text-align: center;
+}
+
+/* What kind of file it is, above the reason there is no picture of it. */
+.picture.missing .kind-of-file {
+  display: block;
+  padding: 0;
+  color: var(--ink);
+  font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
 /* ---------- where the space goes ---------- */
@@ -3891,6 +4044,15 @@ fieldset.wants {
   box-shadow: inset 0 0 0 1px var(--map-carried-edge);
 }
 
+/* Music, for a backup that is for it: a soft sky blue, edged. */
+.share-bar .music,
+.key .music,
+.kinds-list .swatch.music,
+.summary-ring .swatch.music {
+  background: var(--map-music);
+  box-shadow: inset 0 0 0 1px var(--map-music-edge);
+}
+
 /* In a share bar each part is too thin for an edge of its own. */
 .share-bar > span {
   box-shadow: none;
@@ -4022,10 +4184,11 @@ tr[aria-selected='true'] .share-bar .carried {
 }
 
 .key {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1) var(--space-4);
-  margin: var(--space-2) 0 0;
+  /* Columns, so every swatch and every word lines up with the one above. */
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: var(--space-2) var(--space-4);
+  margin: var(--space-3) 0 0;
   padding: 0;
   list-style: none;
   font-size: 13px;
@@ -4039,6 +4202,13 @@ tr[aria-selected='true'] .share-bar .carried {
 }
 
 .key .swatch {
+  flex: none;
+  /* Some swatches share a class name with other parts of the app: nothing
+     from those may change a swatch's size or place. */
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  gap: 0;
   display: inline-block;
   width: 14px;
   height: 14px;
@@ -4747,11 +4917,6 @@ tr[aria-selected='true'] .share-bar .carried {
   margin: var(--space-1) 0 0;
 }
 
-.source-arrange select {
-  max-width: 100%;
-  justify-self: start;
-}
-
 
 .kept-as {
   flex-basis: 100%;
@@ -4799,16 +4964,27 @@ tr[aria-selected='true'] .share-bar .carried {
 }
 
 .summary-ring ul {
+  /* Three columns shared by every row: the kind, its size, its share. The
+     names start on one line down the page and the figures end on one. */
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, auto));
-  gap: var(--space-1) var(--space-5);
+  grid-template-columns: auto auto auto;
+  gap: var(--space-1) var(--space-4);
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
 .summary-ring li {
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
+  align-items: center;
   white-space: nowrap;
+  line-height: 1.4;
+}
+
+.summary-ring li .figure {
+  text-align: right;
 }
 
 .summary-ring .link {
@@ -4871,6 +5047,10 @@ tr[aria-selected='true'] .share-bar .carried {
 
 .ring-part.carried {
   stroke: url(#ring-rows);
+}
+
+.ring-part.music {
+  stroke: var(--map-music);
 }
 
 .ring-part.other {
@@ -4995,18 +5175,125 @@ tr[aria-selected='true'] .share-bar .carried {
   color: var(--ink-muted);
 }
 
-/* Backing up by itself, on the backup screen (ui/src/schedule.tsx). */
-.schedule-card {
+/* Back up when this is plugged in, under a drive's source (ui/src/onArrival.tsx). */
+.on-arrival {
+  grid-column: 1 / -1;
+  margin-top: var(--space-2);
+}
+
+.kept li.source .on-arrival p {
+  margin: var(--space-1) 0 0;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+/* While you were away, at the top of the backup screen (ui/src/away.tsx). */
+.away {
   margin: var(--space-5) 0;
   padding: var(--space-4) var(--space-5);
   max-width: 860px;
-  border: 1px solid var(--line);
   border-radius: var(--radius-md);
-  background: var(--surface, transparent);
+  background: var(--surface-raised, var(--surface, transparent));
+  border: 1px solid var(--line);
 }
 
-.schedule-card h3 {
+.away h2 {
+  margin: 0 0 var(--space-3);
+  font-size: 1.15rem;
+}
+
+.away h3 {
+  margin: var(--space-3) 0 var(--space-1);
+  font-size: 1rem;
+}
+
+.away-runs {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.away-runs li {
+  display: grid;
+  grid-template-columns: minmax(9rem, auto) 1fr;
+  gap: var(--space-1) var(--space-4);
+  padding: var(--space-1) 0;
+}
+
+.away-runs .when {
+  color: var(--ink-muted);
+}
+
+.away-runs .said {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.away-runs .mark {
+  font-weight: 500;
+}
+
+.away-runs li.loud .mark,
+.away-runs li.loud .when {
+  color: var(--sun-ink);
+}
+
+.away-missed {
+  margin: var(--space-1) 0 0;
+}
+
+.away .away-done {
+  margin-top: var(--space-4);
+}
+
+@media (max-width: 600px) {
+  .away {
+    padding: var(--space-3) var(--space-4);
+  }
+
+  .away-runs li {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Backing up by itself, on the backup screen (ui/src/schedule.tsx). */
+.schedule-card .schedule-waiting {
+  margin: var(--space-2) 0;
+}
+
+/* Only between these hours, in Settings (ui/src/settings/backingUp.tsx). */
+.between-times {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+}
+
+.between-times select {
+  margin-left: var(--space-1);
+}
+
+/* A part of the backup's own panel, set off by one hairline: never a box
+   inside the box. */
+.schedule-card,
+.share-gallery {
+  margin: var(--space-5) 0 0;
+  padding: var(--space-4) 0 0;
+  align-self: stretch;
+  width: 100%;
+  max-width: none;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  background: none;
+}
+
+.schedule-card h3,
+.share-gallery h3 {
   margin: 0 0 var(--space-2);
+  padding: 0;
+  border: 0;
+  font-size: 16px;
 }
 
 .schedule-card h4 {
@@ -5014,6 +5301,7 @@ tr[aria-selected='true'] .share-bar .carried {
 }
 
 .schedule-line {
+  max-width: 860px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -5114,12 +5402,27 @@ tr[aria-selected='true'] .share-bar .carried {
 .window-ask .panel {
   max-width: 560px;
   box-shadow: var(--shadow-md);
+  outline: none;
 }
 
 .window-ask .ask-tick {
   display: flex;
   gap: var(--space-2);
   align-items: center;
+}
+
+/* In a narrow window its choices draw a little closer, so a row of three
+   stays one row. */
+@media (max-width: 480px) {
+  .window-ask .choices {
+    gap: var(--space-3);
+  }
+}
+
+/* Where the letters are too wide for one row they go onto a second, but a
+   button never breaks its own words. */
+.window-ask .choices button {
+  white-space: nowrap;
 }
 
 /* Keeping a collection or not: one button, what it is now and the way to
@@ -5254,7 +5557,7 @@ main.settings-main {
 
 .kv-settings {
   display: grid;
-  grid-template-columns: 250px minmax(0, 1fr);
+  grid-template-columns: 300px minmax(0, 1fr);
   height: 100%;
 }
 
@@ -5507,6 +5810,7 @@ h3.kv-group-title {
 
 /* Kept a line high when empty, so nothing moves when a sentence is said. */
 .kv-row-status {
+  margin: 2px 0 0;
   min-height: 18px;
   font-size: 13px;
   line-height: 18px;
@@ -5675,9 +5979,16 @@ h3.kv-group-title {
   flex-basis: 100%;
 }
 
+/* In Settings the question sits in the setting's own card, under a thin
+   line: never a box inside a box. */
 .kv-row-below .resetting {
   margin-top: 0;
   max-width: none;
+  padding: var(--space-4) 0 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  background: none;
 }
 
 .kv-row-below .schedule-dialog {
@@ -5914,14 +6225,190 @@ h3.kv-group-title {
   grid-column: 1 / -1;
 }
 
+/* Each report is a row that opens in place, with a small chevron that
+   turns, to read again what was sent. */
+.report-open {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px var(--space-3);
+  align-items: baseline;
+  width: 100%;
+  min-width: 0;
+  text-align: left;
+  border-radius: 6px;
+}
+
+.report-open .report-line::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin: 0 8px 2px 0;
+  border-right: 1.5px solid var(--ink-muted);
+  border-bottom: 1.5px solid var(--ink-muted);
+  transform: rotate(-45deg);
+  transition: transform 0.15s ease;
+}
+
+.report-open[aria-expanded='true'] .report-line::before {
+  transform: rotate(45deg);
+}
+
+.report-sent {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 6px;
+  margin-top: 6px;
+  padding-left: 14px;
+  min-width: 0;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.report-sent[hidden] {
+  display: none;
+}
+
+.report-open + .report-note {
+  padding-left: 14px;
+}
+
+.report-message {
+  color: var(--ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .report-open .report-line::before {
+    transition: none;
+  }
+}
+
 @media (max-width: 480px) {
-  .report-list li {
+  .report-list li,
+  .report-open {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .report-open .report-status {
+    padding-left: 14px;
   }
 
   .report-status {
     text-align: left;
   }
+}
+
+/* A picture added to a report: a quiet link until one is added, then the
+   picture itself, never wider than the form, with its size and Remove. */
+.report-picture {
+  display: grid;
+  gap: 4px;
+  justify-items: start;
+  min-width: 0;
+}
+
+.report-picture p {
+  margin: 0;
+  max-width: 34em;
+}
+
+.report-picture .quiet-link {
+  color: var(--ink-muted);
+  font-size: 13px;
+}
+
+.report-picture-shown {
+  display: block;
+  max-width: 100%;
+  max-height: 320px;
+  height: auto;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--line);
+  background: var(--surface-raised);
+}
+
+.report-picture-about {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px var(--space-3);
+}
+
+.report-picture-why {
+  color: var(--danger);
+}
+
+.report-picture-line {
+  margin: var(--space-2) 0 0;
+  font-family: var(--font-mono);
+  color: var(--ink-muted);
+}
+
+/* A picture dragged over the form: the form says it can take it. */
+.report-form.dropping {
+  outline: 2px dashed var(--focus-ring);
+  outline-offset: 6px;
+  border-radius: var(--radius-md);
+}
+
+/* A reporting code: a quiet link until opened, and small once saved. */
+.report-code {
+  display: grid;
+  gap: 4px;
+  justify-items: start;
+  min-width: 0;
+}
+
+.report-code p {
+  margin: 0;
+  max-width: 34em;
+}
+
+.report-code .quiet-link {
+  color: var(--ink-muted);
+  font-size: 13px;
+}
+
+.report-code-field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: 14px;
+  font-weight: 500;
+  max-width: 100%;
+}
+
+.report-code-field input {
+  width: min(100%, 260px);
+}
+
+.report-code-why {
+  color: var(--danger);
+}
+
+.report-code-line {
+  margin: var(--space-2) 0 0;
+  font-family: var(--font-mono);
+  color: var(--ink-muted);
+}
+
+.report-code-said {
+  color: var(--ink-muted);
+}
+
+.report-recognised {
+  display: inline-block;
+  margin-left: var(--space-2);
+  padding: 0 6px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--ink-muted);
+  vertical-align: 1px;
 }
 
 /* ---------- a narrow window: the list, then a section, a page each ---------- */
@@ -5946,8 +6433,18 @@ h3.kv-group-title {
     background: var(--surface-nav);
   }
 
-  .kv-settings[data-at='list'] .kv-page,
+  .kv-settings[data-at='list'] .kv-page {
+    display: none;
+  }
+
+  /* On a page, the list of sections steps aside, but the foot stays: a
+     strip across the top, as the side band's is on every other screen. */
   .kv-settings[data-at='page'] .kv-side {
+    padding: var(--space-3) 16px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .kv-settings[data-at='page'] .kv-side > :not(.foot) {
     display: none;
   }
 
@@ -5983,8 +6480,9 @@ h3.kv-group-title {
   margin: var(--space-3) 0 0;
 }
 
-/* The sheet over the window that holds Stratus's page. It is as tall as
-   the window allows, so the comparison scrolls inside its own frame. */
+/* The sheet over the window. It is as tall as the window allows, so more
+   of the list is on screen at once; the list scrolls inside it, under its
+   heading and over its foot, which stay put. */
 .compare-sheet {
   position: fixed;
   inset: 0;
@@ -5996,13 +6494,14 @@ h3.kv-group-title {
 }
 
 .compare-sheet .panel {
-  width: min(960px, 100%);
-  height: min(860px, 100%);
-  grid-template-rows: auto auto auto minmax(0, 1fr) auto;
-  justify-items: stretch;
+  width: min(1040px, 100%);
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
   box-shadow: var(--shadow-md);
   outline: none;
-  overflow: auto;
+  overflow: hidden;
 }
 
 .compare-sheet header {
@@ -6020,31 +6519,1848 @@ h3.kv-group-title {
   margin: 0;
 }
 
-.compare-frame {
+/* What it compares for, with what can be changed beneath it on two rows:
+   the size and the currency, then what to show of it (the kinds, the big
+   four and only what Keevoro can use), each row level, wrapping a whole
+   control at a time in a narrow window. The two switches keep together,
+   so they stay level with each other when they wrap. */
+.compare-asked {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.compare-for {
+  font-size: 17px;
+}
+
+.compare-choose {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-5);
+}
+
+.compare-choose > label,
+.compare-show {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: 14px;
+  color: var(--ink-muted);
+}
+
+.compare-show .segmented button {
+  white-space: nowrap;
+}
+
+.compare-switches {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-5);
+}
+
+.compare-big-four,
+.compare-usable {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.compare-choose select {
+  width: auto;
+  min-width: 0;
+}
+
+/* The list takes the spare height, and scrolls by itself. */
+.compare-list {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: auto;
+  border-top: 1px solid var(--line);
+}
+
+.compare-fetching,
+.compare-list > .quiet {
+  padding: var(--space-4) 0;
+}
+
+/* Nothing to show for what was chosen: why, and the way back. */
+.compare-empty {
+  display: grid;
+  gap: var(--space-3);
+  justify-items: start;
+  padding: var(--space-4) 0;
+}
+
+/* Said once, above a list Keevoro can back up to none of. */
+.compare-none-usable {
+  padding: var(--space-3) 0;
+  color: var(--ink-muted);
+}
+
+.compare-none-usable.stale {
+  opacity: 0.5;
+}
+
+.compare-failed {
+  display: grid;
+  gap: var(--space-3);
+  justify-items: start;
+  padding: var(--space-4) 0;
+}
+
+.compare-failed-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.compare-table {
   width: 100%;
-  height: 100%;
-  min-height: 320px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: #fff;
+  border-collapse: collapse;
 }
 
-/* Kept in place but out of sight until the page says it is ready. */
-.compare-frame.waiting {
-  visibility: hidden;
+/* Older prices stay in sight, faded, while new ones come. */
+.compare-table.stale {
+  opacity: 0.5;
 }
 
-.compare-choice .explained,
-.compare-failed .explained {
-  margin: 0;
+.compare-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink-muted);
+  text-align: left;
 }
 
-@media (max-width: 620px) {
+.compare-table td,
+.compare-table tbody th {
+  padding: var(--space-3);
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+  text-align: left;
+  font-weight: normal;
+}
+
+/* Figures right-aligned, in figures of one width, so they line up. */
+.compare-table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.compare-table .month b {
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.compare-name b {
+  font-weight: 600;
+}
+
+.compare-name span {
+  color: var(--ink-muted);
+}
+
+.compare-kind {
+  display: block;
+  margin-top: 2px;
+  font-size: 13px;
+  color: var(--ink-muted);
+}
+
+.compare-best {
+  display: inline-block;
+  margin-left: var(--space-2);
+  padding: 1px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--success-soft);
+  color: var(--success);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.compare-table tr.cheapest > * {
+  background: color-mix(in srgb, var(--success-soft) 40%, transparent);
+}
+
+.compare-act {
+  width: 1%;
+  white-space: nowrap;
+}
+
+.compare-act .quiet {
+  display: block;
+}
+
+.compare-act .link {
+  padding: 0;
+}
+
+.compare-credit {
+  display: grid;
+  gap: 2px;
+}
+
+@media (max-width: 760px) {
   .compare-sheet {
     padding: var(--space-2);
+  }
+
+  /* Too narrow for "Show" and its three beside it: the words above, and
+     the three across the sheet, each on one line. */
+  .compare-show {
+    flex-wrap: wrap;
   }
 
   .compare-sheet .panel {
     padding: var(--space-4);
   }
+
+  /* One option a block: who and what across the top, then the storage
+     and the price a month side by side, then what Keevoro can do. */
+  .compare-table thead,
+  .compare-table .year {
+    display: none;
+  }
+
+  .compare-table,
+  .compare-table tbody {
+    display: block;
+  }
+
+  .compare-table tr {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    border-bottom: 1px solid var(--line);
+    padding: var(--space-3) 0;
+  }
+
+  .compare-table td,
+  .compare-table tbody th {
+    border: 0;
+    padding: 2px 0;
+  }
+
+  .compare-table tbody th,
+  .compare-act {
+    grid-column: 1 / -1;
+  }
+
+  .compare-table td.num:first-of-type {
+    text-align: left;
+  }
+
+  .compare-act {
+    width: auto;
+    white-space: normal;
+    padding-top: var(--space-2) !important;
+  }
+}
+
+@media (max-width: 480px) {
+  .compare-show,
+  .compare-show .segmented {
+    width: 100%;
+  }
+
+  .compare-show .segmented button {
+    flex: 1 1 auto;
+    padding: 0 var(--space-2);
+  }
+}
+
+/* ---------- More: the choices wanted now and then ---------- */
+
+/* Its button is a quiet one, with a small mark that it opens a menu. */
+.button.more span {
+  font-size: 11px;
+  color: var(--ink-muted);
+}
+
+/* Fixed to the window beside its button, so nothing that scrolls or clips
+   what is inside it can cut it off. Placed by moreMenu.tsx. */
+.more-menu {
+  position: fixed;
+  z-index: 50;
+  display: grid;
+  gap: 2px;
+  min-width: 220px;
+  max-width: calc(100vw - 32px);
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+  padding: var(--space-2);
+  background: var(--surface-raised);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+}
+
+.more-menu [role='menuitem'] {
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  text-align: left;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.more-menu [role='menuitem']:hover,
+.more-menu [role='menuitem']:focus {
+  background: var(--surface-sunken);
+}
+
+.panel.send .tidying {
+  margin-top: var(--space-3);
+}
+
+/* In a narrow window the backup's few buttons share the rows evenly,
+   rather than each sitting at its own width. */
+@media (max-width: 560px) {
+  .panel.send .choices.actions {
+    gap: var(--space-3);
+  }
+
+  .panel.send .choices.actions > button {
+    flex: 1 1 40%;
+  }
+}
+
+/* "Look through all of …?": three ways to go on, each a row with its title
+   and one line saying what it does and how long it takes, the whole row the
+   thing to press. The quick way is filled; Cancel is a quiet link under
+   them. They stack at any width, so a narrow window needs nothing more. */
+.panel.asking.whole-disk {
+  max-width: 640px;
+}
+
+.whole-disk .options {
+  display: grid;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}
+
+.whole-disk .options .option {
+  display: grid;
+  gap: 2px;
+  justify-items: start;
+  width: 100%;
+  height: auto;
+  min-height: 56px;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  color: var(--ink);
+  text-align: left;
+  white-space: normal;
+  transition:
+    background-color 0.15s ease-out,
+    border-color 0.15s ease-out;
+}
+
+.whole-disk .options .option:hover {
+  background: var(--surface-sunken);
+}
+
+.whole-disk .options .option.primary {
+  border-color: transparent;
+  background: var(--primary);
+  color: var(--on-primary);
+}
+
+.whole-disk .options .option.primary:hover {
+  background: var(--primary-hover);
+  filter: none;
+}
+
+.whole-disk .option-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: 15px;
+  line-height: 21px;
+  font-weight: 700;
+}
+
+.whole-disk .option-badge {
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 500;
+  opacity: 0.85;
+}
+
+.whole-disk .option-said {
+  font-size: 13px;
+  line-height: 19px;
+  color: var(--ink-muted);
+}
+
+.whole-disk .option.primary .option-said {
+  color: inherit;
+  opacity: 0.88;
+}
+
+.whole-disk .cancel-line {
+  margin-top: var(--space-3);
+}
+
+/* A suggested folder's description: what is in it, and any note on it,
+   together, before its buttons. */
+.panel.survey .hints .about {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  min-width: 0;
+}
+
+/* Folders that live together: one row for the folder they share, which
+   opens to show them, set in a little under it. */
+.panel.survey .hints li.group {
+  display: block;
+  padding: 0;
+}
+
+.panel.survey .hints .group-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  padding: var(--space-3) 0;
+}
+
+.panel.survey .hints .disclosure {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin: 0 0 0 calc(-1 * var(--space-1));
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink-muted);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.panel.survey .hints .disclosure span {
+  transition: transform 0.15s ease;
+}
+
+.panel.survey .hints .disclosure[aria-expanded='true'] span {
+  transform: rotate(90deg);
+}
+
+.panel.survey .hints .disclosure:hover {
+  background: var(--line);
+  color: var(--ink);
+}
+
+.panel.survey .hints .hints {
+  /* So the ticks inside line up under the group's own. */
+  margin: 0 0 0 calc(28px + var(--space-4) - var(--space-1));
+  border-top: 1px solid var(--line);
+}
+
+.panel.survey .hints .hints > li:last-child {
+  border-bottom: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .panel.survey .hints .disclosure span {
+    transition: none;
+  }
+}
+
+/* In a narrow window each suggestion reads the same way down: the folder,
+   its description, then its buttons on a row of their own. */
+@media (max-width: 560px) {
+  .panel.survey .hints .about {
+    flex: 1 1 100%;
+  }
+
+  .panel.survey .hints .group-head {
+    column-gap: var(--space-2);
+  }
+
+  /* The arrow and the tick stay together on the first line. */
+  .panel.survey .hints .group-head label {
+    flex-basis: calc(100% - 28px - var(--space-2));
+  }
+
+  .panel.survey .hints .hints {
+    margin-left: calc(28px + var(--space-2) - var(--space-1));
+  }
+}
+
+/* ---------- before the first backup ----------
+   The first screen keeps the side band, holding only its foot (what
+   Keevoro is doing, Settings and Help), so those are where they always
+   are. The welcome fills the rest, as it always has. */
+.app.first-run main.welcoming {
+  padding: 0;
+}
+
+/* ---------- opening a backup that is already somewhere ---------- */
+
+.manage-backups .open-already {
+  margin-top: var(--space-5);
+  max-width: 820px;
+}
+
+.welcome .already {
+  margin-top: var(--space-2);
+}
+
+.open-from {
+  display: grid;
+  align-content: start;
+  gap: var(--space-3);
+  max-width: 820px;
+  justify-items: start;
+  min-width: 0;
+}
+
+.open-from > .places {
+  width: 100%;
+}
+
+.open-from .connect {
+  width: 100%;
+  max-width: 560px;
+}
+
+.open-from .found-backup {
+  width: 100%;
+  min-width: 0;
+}
+
+.open-from .found-backup h2 {
+  overflow-wrap: anywhere;
+}
+
+.open-from .found-backup.refused {
+  border: 1px solid var(--danger);
+}
+
+.open-from .facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 2px var(--space-3);
+  margin: 0;
+  font-size: 14px;
+}
+
+.open-from .facts dt {
+  color: var(--ink-muted);
+}
+
+.open-from .facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.open-from .choices {
+  flex-wrap: wrap;
+}
+
+.open-from .reconnect {
+  width: 100%;
+  min-width: 0;
+}
+
+.connect-again {
+  width: 100%;
+  min-width: 0;
+}
+
+.connect-again .where,
+.open-from .where {
+  overflow-wrap: anywhere;
+}
+
+/* Below a source in the list: the same question, across the whole row. */
+.kept li.source .connect-again {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+/* Detail on demand (infoTip.tsx). The "i" is always visible, in the same
+   place beside each label, quiet until pointed at; its hit area is larger
+   than the circle drawn, so it is easy to press. */
+/* Inline, not a flex box, so the sentence it follows reads on without a break. */
+.info-tip {
+  display: inline;
+  margin-left: 4px;
+}
+
+/* The "i" is drawn by these rules alone. A style sheet full of rules for
+   buttons in a place (".choices button", "button:not(.primary)" and the
+   like) once dressed it as one of the buttons beside it, an empty-looking
+   box; so every property such a rule could set is set here and cannot be
+   outdone, and the browser test checks every "i" on the main screens is
+   drawn the same. */
+.info-tip .info-tip-button {
+  position: relative !important;
+  display: inline-grid !important;
+  place-items: center !important;
+  box-sizing: border-box !important;
+  width: 24px !important;
+  min-width: 24px !important;
+  max-width: 24px !important;
+  height: 24px !important;
+  min-height: 24px !important;
+  margin: -4px 0 -3px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 999px !important;
+  background: none !important;
+  box-shadow: none !important;
+  filter: none !important;
+  transform: none !important;
+  opacity: 1 !important;
+  font: 400 11px/1 var(--font-sans) !important;
+  text-decoration: none !important;
+  vertical-align: middle !important;
+  flex: none !important;
+  cursor: pointer;
+  color: var(--ink-muted) !important;
+}
+
+.info-tip-button::before {
+  content: 'i';
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border: 1.25px solid currentColor;
+  border-radius: 999px;
+  font: italic 600 11px/1 Georgia, 'Times New Roman', serif;
+  opacity: 0.75;
+}
+
+.info-tip .info-tip-button:hover,
+.info-tip .info-tip-button[aria-expanded='true'] {
+  color: var(--ink) !important;
+}
+
+.info-tip-button:hover::before,
+.info-tip-button[aria-expanded='true']::before {
+  opacity: 1;
+}
+
+.info-tip-button:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 0;
+}
+
+.info-tip-box {
+  position: fixed;
+  z-index: 60;
+  display: block;
+  width: max-content;
+  max-width: min(320px, calc(100vw - 32px));
+  padding: 10px 12px;
+  background: var(--surface-raised);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+  font: 400 13px/19px var(--font-sans);
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+  cursor: text;
+}
+
+.info-tip-box p + p {
+  margin-top: 6px;
+}
+
+.info-tip-box button.link {
+  font-size: inherit;
+}
+
+/* "More about this": a quiet disclosure that opens in place. */
+.more-about {
+  margin-top: var(--space-2);
+  font-size: 13px;
+  line-height: 19px;
+  color: var(--ink-muted);
+}
+
+.more-about > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  cursor: pointer;
+  list-style: none;
+  color: var(--ink-muted);
+  font-weight: 500;
+}
+
+.more-about > summary::-webkit-details-marker {
+  display: none;
+}
+
+.more-about > summary::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform 0.15s ease;
+}
+
+.more-about[open] > summary::before {
+  transform: rotate(45deg);
+}
+
+.more-about > summary:hover {
+  color: var(--ink);
+}
+
+.more-about-body {
+  display: grid;
+  gap: var(--space-2);
+  max-width: 62ch;
+  padding: var(--space-1) 0 var(--space-2) 12px;
+  color: var(--ink-muted);
+}
+
+.more-about-body ul,
+.more-about-body ol {
+  margin: 0;
+  padding-left: 1.2em;
+}
+
+/* A group's heading and a row's name, each with its "i" beside it. */
+.kv-group-head {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  min-height: 22px;
+}
+
+.kv-group-head h3.kv-group-title {
+  padding-right: 0;
+}
+
+/* Inline, so a long name that wraps keeps its "i" beside its last word. */
+.kv-row-head {
+  display: block;
+  min-width: 0;
+}
+
+/* A button or a heading with its "i" just after it. */
+.with-tip {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 0;
+}
+
+.welcome .naming .with-tip {
+  justify-content: center;
+}
+
+/* A few plain words under a group of buttons, saying what tells them apart. */
+.find .sources-said {
+  margin: -6px 0 var(--space-3);
+}
+
+.panel.send .actions-said,
+.schedule-card .schedule-said,
+.checking .check-said {
+  margin-top: var(--space-2);
+}
+
+/* A source's own choices, under File types: a plain heading said as a
+   person would ("Back up from Desktop"), the choices as rows of one
+   panel, and a quiet line only when it differs from the rest. */
+.source-choice-head {
+  margin: 0;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 700;
+}
+
+.source-arrange {
+  gap: var(--space-2);
+  max-width: 560px;
+}
+
+.source-arrange > p {
+  margin: 0;
+  padding: 0 var(--space-4);
+}
+
+.source-arrange-choice {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 44px;
+  padding: 10px var(--space-4);
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.source-arrange-choice + .source-arrange-choice {
+  border-top: 1px solid var(--line);
+}
+
+.source-arrange-choice input[type='radio'] {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--primary);
+}
+
+.source-arrange-choice:focus-within {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: -3px;
+}
+
+.source-arrange-choice .quiet {
+  font-size: 13px;
+}
+
+/* What a backup is for, asked when it is made: "What do you want to back
+   up?" with Photos, Videos and Music as rows of a panel, as Settings lays
+   them out. On the first screen it sits above the name, as wide as it. */
+fieldset.what-to-back-up {
+  display: grid;
+  gap: 6px;
+  width: min(300px, 100%);
+  text-align: left;
+}
+
+fieldset.what-to-back-up legend {
+  padding: 0;
+  margin-bottom: 6px;
+  font-weight: 500;
+  text-align: center;
+  width: 100%;
+}
+
+.welcome fieldset.what-to-back-up {
+  margin-top: 10px;
+}
+
+.backup .menu fieldset.what-to-back-up {
+  width: 100%;
+}
+
+.backup .menu fieldset.what-to-back-up legend {
+  text-align: left;
+  font-size: 13px;
+  color: var(--ink-muted);
+}
+
+fieldset.what-to-back-up > p {
+  margin: 0;
+  text-align: center;
+}
+
+/* What the open backup is for, near the top of the first step. */
+.backing-up {
+  display: grid;
+  gap: var(--space-2);
+  max-width: 720px;
+  margin: 0 0 var(--space-4);
+}
+
+.backing-up-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2) var(--space-3);
+  margin: 0;
+  color: var(--ink-muted);
+}
+
+.backing-up-line strong {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.backing-up-choices {
+  max-width: 420px;
+}
+
+/* A track where a picture would be: a music note, never a blank tile. */
+.picture.file-tile.music-tile {
+  background: color-mix(in srgb, var(--map-music) 70%, var(--surface-raised));
+}
+
+.music-tile .music-note,
+.album-mark .music-note {
+  color: var(--map-music-edge);
+}
+
+.folder-rows .album-mark {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  background: var(--map-music);
+  box-shadow: inset 0 0 0 1px var(--map-music-edge);
+}
+
+/* A line that says everything went well: a green tick, then the words. */
+.went-well {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.went-well > span {
+  min-width: 0;
+}
+
+.went-well-tick {
+  flex: none;
+  /* Sits level with the first line of the words beside it. */
+  margin-top: 0.1em;
+}
+
+.went-well-tick circle {
+  fill: var(--status-done);
+}
+
+.went-well-tick path {
+  fill: none;
+  stroke: var(--surface-raised);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Albums, or folders of files, that sit in one folder: a row that opens to show them. */
+.folder-rows li.folder-group {
+  display: block;
+  padding: 0;
+}
+
+.folder-group-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  min-width: 0;
+}
+
+.folder-group .disclosure {
+  flex: none;
+  width: 14px;
+  text-align: center;
+  color: var(--ink-muted);
+  transition: transform 0.12s ease;
+}
+
+.folder-group .open-folder[aria-expanded='true'] .disclosure {
+  transform: rotate(90deg);
+}
+
+/* What is inside sits a step in, on the page's own ground so each row still reads as a row. */
+.folder-group > .folder-rows {
+  margin: 0;
+  padding: var(--space-2) var(--space-3) var(--space-3) var(--space-6);
+  border-top: 1px solid var(--line);
+  background: var(--surface-sunken);
+  border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .folder-group .disclosure {
+    transition: none;
+  }
+}
+
+/* Look inside as a list: one file to a row, with its kind, size and date. */
+.tiles.list {
+  gap: 0;
+}
+
+.file-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  height: 44px;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.file-row:hover {
+  background: var(--surface-sunken);
+}
+
+.file-row.out .file-row-name {
+  color: var(--ink-muted);
+}
+
+.file-row-mark {
+  flex: none;
+  width: 20px;
+  display: inline-flex;
+  justify-content: center;
+  color: var(--pine);
+}
+
+.file-row-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-row-kind,
+.file-row-size,
+.file-row-date {
+  flex: none;
+  white-space: nowrap;
+}
+
+.file-row-kind {
+  width: 90px;
+}
+
+.file-row-size {
+  width: 80px;
+  text-align: right;
+}
+
+.file-row-date {
+  width: 100px;
+  text-align: right;
+}
+
+/* In a narrow window the name matters most. */
+@media (max-width: 560px) {
+  .file-row-kind,
+  .file-row-date {
+    display: none;
+  }
+}
+
+.file-row > * {
+  margin: 0;
+  line-height: 1.2;
+}
+
+/* The logo is the way home: a button that looks exactly like the logo. */
+button.brand.home {
+  height: auto;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  border-radius: var(--radius-md);
+  align-self: flex-start;
+}
+
+button.brand.home:hover {
+  background: none;
+  opacity: 0.85;
+}
+
+/* Whether a report was a problem or an idea, beside its reference. */
+.report-kind {
+  display: inline-block;
+  margin: 0 var(--space-1);
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--surface-sunken);
+  font-size: 12px;
+  color: var(--ink-muted);
+  vertical-align: 1px;
+}
+
+/* The sentence under "Where are your photos?" is one thought: it keeps to one row wherever the window has room. */
+.find > header p.status {
+  max-width: none;
+}
+
+/* Settings and Help carry the logo too: the same way home as everywhere else. */
+.kv-side > .brand.home {
+  margin-bottom: var(--space-3);
+}
+
+/* A step's name that needs two rows breaks where it reads best. */
+.steps button > span:last-child {
+  text-wrap: balance;
+}
+
+/* A touch less air beside a step's number, so its name has the room. */
+.steps button {
+  gap: 10px;
+  padding-left: 10px;
+  padding-right: 10px;
+}
+
+/* What's new in each version: the changelog, set as a page to read. */
+.changelog {
+  max-width: 75ch;
+}
+
+.changelog section {
+  margin-top: var(--space-5);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--line);
+}
+
+.changelog h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-2);
+}
+
+.changelog h4 {
+  margin: var(--space-3) 0 var(--space-1);
+  font-size: 14px;
+  color: var(--ink-muted);
+}
+
+.changelog ul {
+  margin: 0;
+  padding-left: 1.2em;
+  display: grid;
+  gap: var(--space-2);
+}
+
+.changelog li {
+  overflow-wrap: anywhere;
+}
+
+.changelog code {
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+}
+
+/* "Look inside a folder first": a quiet button with its "i", under the places. */
+.look-first {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: var(--space-3) 0 0;
+}
+
+.look-first .button {
+  margin-top: 0;
+}
+
+/* The file types of a source: its Close sits at the top right of the panel. */
+.types.explain {
+  position: relative;
+}
+
+.types .types-close {
+  float: right;
+  margin: 0 0 var(--space-2) var(--space-3);
+}
+
+/* The sentence about drives, with its two buttons on one row beneath it. */
+p.drives-said {
+  margin: var(--space-3) 0 0;
+}
+
+.look-first {
+  flex-wrap: wrap;
+}
+
+/* Where the space goes: its two choices share one row above the list, level with each other. */
+.space-side .list-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+  margin-bottom: var(--space-2);
+}
+
+.space-side .list-controls .list-tabs {
+  margin-bottom: 0;
+}
+
+/* ---------- Share a gallery (gallery.tsx) ----------
+   One calm column of parts, each a short heading and its control, in the
+   order a person decides, with Publish at the foot. */
+
+/* Lined up with every other screen on the left, kept to a comfortable
+   width for a form. */
+.gallery-screen > * {
+  max-width: 860px;
+}
+
+.gallery-screen .panel,
+.gallery-part {
+  margin-top: var(--space-4);
+}
+
+.gallery-part {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  justify-items: start;
+  padding: var(--space-5);
+  background: var(--surface-raised);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+}
+
+.gallery-part > p,
+.gallery-screen .panel > p {
+  max-width: 68ch;
+}
+
+.gallery-screen .gallery-form {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+/* While publishing, the choices wait: dimmed, and not to be changed. */
+.gallery-form:disabled .gallery-part {
+  opacity: 0.6;
+}
+
+.gallery-screen input[type='checkbox'],
+.gallery-screen input[type='radio'] {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+  accent-color: var(--primary);
+}
+
+.gallery-part-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+  width: 100%;
+}
+
+/* What to show: one row a collection, its tick, its name and its counts
+   on one line, the counts lined up at the right. */
+.gallery-collections {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  border-top: 1px solid var(--line);
+}
+
+.gallery-collections li {
+  border-bottom: 1px solid var(--line);
+  padding: var(--space-3) 0;
+}
+
+.gallery-collections label {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+  cursor: pointer;
+  font-family: var(--font-sans);
+  font-weight: 400;
+}
+
+.gallery-collection-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.gallery-collection-counts {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.gallery-not-ready {
+  margin: var(--space-1) 0 0 calc(18px + var(--space-3));
+  color: var(--sun-ink);
+}
+
+/* A question or a note inside a part of the page is words under a thin
+   line, never a box inside the part's own card. */
+.gallery-question,
+.gallery-note {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+  width: 100%;
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--line);
+}
+
+.gallery-question > p:first-child {
+  color: var(--sun-ink);
+  font-weight: 500;
+}
+
+.gallery-question p,
+.gallery-note p {
+  max-width: 68ch;
+}
+
+.gallery-tick {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  cursor: pointer;
+}
+
+/* How it looks: the looks as picture tiles of one width, however many. */
+.template-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 240px));
+  gap: var(--space-3);
+  width: 100%;
+}
+
+.template-tile {
+  display: grid;
+  gap: var(--space-2);
+  align-content: start;
+  padding: var(--space-2) var(--space-2) var(--space-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  cursor: pointer;
+  font-family: var(--font-sans);
+  font-weight: 400;
+}
+
+.template-tile > span {
+  padding: 0 var(--space-1);
+}
+
+.template-tile.on {
+  border-color: var(--primary);
+  box-shadow: inset 0 0 0 1px var(--primary);
+}
+
+.template-tile:has(input:focus-visible) {
+  box-shadow:
+    0 0 0 2px var(--surface),
+    0 0 0 4px var(--focus-ring);
+}
+
+.template-tile img,
+.template-blank {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  object-fit: cover;
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+}
+
+.template-name {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+/* The title and the look's own settings: names in one column, controls in
+   the next, every row on one centre line. */
+.gallery-fields {
+  display: grid;
+  grid-template-columns: 11rem minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-3) var(--space-4);
+  width: 100%;
+  margin-top: var(--space-2);
+}
+
+.gallery-field-name {
+  font-family: var(--font-display);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+}
+
+.gallery-field-control {
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+  min-width: 0;
+}
+
+.gallery-field-control input,
+.gallery-field-control select {
+  width: min(100%, 360px);
+}
+
+/* Who can see it: a radio a choice, its name and one sentence. */
+.gallery-radios {
+  display: grid;
+  gap: var(--space-3);
+  width: 100%;
+}
+
+.gallery-radio {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-3);
+  cursor: pointer;
+  font-family: var(--font-sans);
+  font-weight: 400;
+}
+
+.gallery-radio input {
+  margin-top: 2px !important;
+}
+
+.gallery-radio > span {
+  display: grid;
+  gap: 2px;
+}
+
+.gallery-radio.later {
+  cursor: default;
+}
+
+.gallery-radio.later b {
+  color: var(--ink-muted);
+}
+
+.gallery-password {
+  display: grid;
+  gap: var(--space-2);
+  margin-left: calc(18px + var(--space-3));
+  max-width: 68ch;
+}
+
+.gallery-password > label {
+  font-size: 14px;
+}
+
+.gallery-password-box,
+.gallery-token-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.gallery-password-box input {
+  flex: 1 1 220px;
+  max-width: 360px;
+}
+
+.gallery-password-box .button.small {
+  min-width: 64px;
+}
+
+/* Originals: the sentence under the switch starts where its words do. */
+.gallery-under-toggle {
+  margin-left: calc(36px + 10px);
+  max-width: 68ch;
+}
+
+.gallery-cost {
+  margin: 0;
+  padding-left: 1.2em;
+  display: grid;
+  gap: var(--space-1);
+  max-width: 68ch;
+}
+
+/* Cloudflare: the token's box, or that it is saved. */
+.gallery-token {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+  width: 100%;
+}
+
+.gallery-token > label {
+  font-size: 14px;
+  margin-top: var(--space-1);
+}
+
+.gallery-token-box {
+  width: 100%;
+}
+
+.gallery-token-box input {
+  flex: 1 1 240px;
+  max-width: 420px;
+}
+
+.gallery-how {
+  margin-top: var(--space-1);
+}
+
+.gallery-how-steps {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+  width: 100%;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+}
+
+.gallery-how-steps ol {
+  margin: 0;
+  padding-left: 1.3em;
+  display: grid;
+  gap: var(--space-2);
+  max-width: 68ch;
+}
+
+.gallery-token-saved {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  width: 100%;
+}
+
+.gallery-token-saved .choices {
+  margin: 0;
+  gap: var(--space-2);
+}
+
+.tick-mark {
+  color: var(--status-done);
+  font-weight: 700;
+}
+
+/* Publish: the summary, then the one button with why it waits beside it. */
+.gallery-summary {
+  font-weight: 500;
+}
+
+.gallery-go {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-4);
+}
+
+.gallery-why {
+  max-width: 44ch;
+}
+
+.gallery-progress {
+  margin: 0;
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+}
+
+.gallery-progress progress {
+  width: 100%;
+}
+
+.gallery-ended {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+}
+
+.gallery-stopped {
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--surface-sunken);
+  user-select: text;
+}
+
+/* The gallery that is up: its address, to read and copy. */
+.gallery-live .choices {
+  margin-top: 0;
+}
+
+.gallery-address {
+  width: 100%;
+  max-width: none !important;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.gallery-new {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.gallery-confirm {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+  width: 100%;
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--line);
+}
+
+.gallery-confirm > :first-child {
+  color: var(--danger);
+  font-weight: 500;
+}
+
+.gallery-confirm .choices {
+  margin-top: 0;
+}
+
+.gallery-was {
+  margin-top: var(--space-4);
+}
+
+.gallery-not-suited .primary {
+  margin-top: var(--space-1);
+}
+
+.badge.danger {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.kv-plugin .kv-row-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.kv-plugins-later {
+  margin-top: var(--space-2);
+}
+
+@media (max-width: 640px) {
+  .gallery-part {
+    padding: var(--space-4);
+  }
+
+  .gallery-fields {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-1);
+  }
+
+  .gallery-fields .gallery-field-control {
+    margin-bottom: var(--space-2);
+  }
+
+  .gallery-collections label {
+    grid-template-columns: 18px minmax(0, 1fr);
+    row-gap: 2px;
+  }
+
+  .gallery-collection-counts {
+    grid-column: 2;
+    text-align: left;
+  }
+
+  .template-tiles {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* `.small` brings a top margin meant for a sentence on its own; beside a
+   name in the gallery's rows it would only open a gap. */
+.gallery-screen span.small,
+.gallery-screen p.small,
+.gallery-screen .gallery-under-toggle,
+.gallery-screen .gallery-not-ready {
+  margin-top: 0;
+}
+
+/* A chosen collection's row: Choose pictures under its name, lined up
+   with it, and, once some are left out, that new ones aren't added. */
+.gallery-collection-more {
+  margin: var(--space-1) 0 0 calc(18px + var(--space-3));
+}
+
+.gallery-screen .gallery-collection-more {
+  margin-top: var(--space-1);
+}
+
+/* Choosing pictures in one collection (galleryPictures.tsx): a page of its
+   own with Back, as looking inside a collection is on the Photos screen:
+   Choose all or none and the view on one line under the heading, and the
+   count and Done in the bar at the foot. */
+.gallery-pictures-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-5);
+  margin-top: var(--space-4);
+}
+
+.gallery-pictures-count {
+  font-variant-numeric: tabular-nums;
+}
+
+.gallery-pictures-bar .choices,
+.gallery-pictures-bar .sort {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.gallery-pictures-bar .sort .small,
+.gallery-pictures-bar .button,
+.gallery-pictures-bar .primary {
+  margin: 0;
+}
+
+.gallery-pictures header > p.small {
+  margin-top: var(--space-3);
+}
+
+.gallery-pictures .gallery-not-ready {
+  margin-left: 0;
+}
+
+.gallery-pictures .virtual-tiles {
+  margin-top: 0;
+}
+
+/* A picture with no preview in the bucket yet: shown, dimmed, and said
+   so where the tick would be, as it can't be chosen. */
+.gallery-pictures .tile.not-ready .why {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  margin: 0;
+  padding: 2px var(--space-2);
+}
+
+/* As a list: a tick, the name, and whether it is a photo or a video. */
+.gallery-pick-row {
+  cursor: pointer;
+  font-family: var(--font-sans);
+  font-weight: 400;
+}
+
+.gallery-pick-row input[type='checkbox'] {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--primary);
+}
+
+.gallery-pick-row:has(input:disabled) {
+  cursor: default;
+}
+
+.gallery-pick-row.out .file-row-name {
+  color: var(--ink-muted);
+}
+
+/* Reset with a gallery still up: which, where, and what a reset would
+   mean for it, before anything else is said. */
+/* What is still up: said first and plainly, as words, not as another box. */
+.resetting .reset-galleries {
+  margin-top: var(--space-3);
+  color: var(--danger);
+  font-weight: 500;
+}
+
+.resetting .reset-galleries .reset-address {
+  color: var(--ink);
+  font-weight: 400;
+}
+
+.resetting .reset-galleries p:first-child {
+  margin-top: 0;
+}
+
+.resetting .reset-address {
+  display: block;
+  margin-top: 2px;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.resetting .reset-refused {
+  color: var(--danger);
+  font-weight: 500;
+}
+
+.resetting .reset-working {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}
+
+.resetting code {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+/* Room between the last sentence and the buttons, and a name that is to be
+   typed or looked for is never broken across lines. */
+.kv-row-below .resetting .choices {
+  margin-top: var(--space-4);
+}
+
+.resetting code {
+  white-space: nowrap;
+}
+
+/* On Share a gallery, what went wrong is said as words in the part it
+   belongs to: red, a little firmer, and never a box inside the card. */
+.gallery-screen .refused,
+.gallery-screen .gallery-stopped {
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  font-weight: 500;
 }

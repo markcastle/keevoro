@@ -26,7 +26,7 @@ fn each(v: &Value) -> impl Iterator<Item = &Value> {
 /// "30 photos and 2 videos", with any other files carried along after:
 /// what was found in `v`, said the one way (`keevoro_api::words`).
 fn found_in(v: &Value) -> String {
-    keevoro_api::words::photos_and_videos(n(v, "photos"), n(v, "videos"), n(v, "others"))
+    keevoro_api::words::in_full(n(v, "photos"), n(v, "videos"), n(v, "music"), n(v, "others"))
 }
 
 /// What a tool for `op` gave back, in a few plain words.
@@ -41,6 +41,12 @@ pub fn summary(op: Op, answer: &Value) -> String {
             s(answer, "name")
         ),
         Op::BackupsRename => format!("It is now called \"{}\".", s(answer, "name")),
+        // Every sentence the API wrote, in order: what is there, or what
+        // opening it did, and what the person must do next.
+        Op::BackupsFindAt | Op::BackupsOpenFrom => each(answer.get("said").unwrap_or(&Value::Null))
+            .filter_map(Value::as_str)
+            .collect::<Vec<_>>()
+            .join(" "),
         Op::SourcesList => listed(answer, "source", |source| {
             let online: String = ["onlineOnlySaid", "colderSaid"]
                 .iter()
@@ -196,6 +202,13 @@ pub fn summary(op: Op, answer: &Value) -> String {
                 "This backup also makes previews, for a gallery to show.".to_string()
             }
         }
+        Op::BackupTinyImages => {
+            if answer.as_bool() == Some(true) {
+                "This backup leaves out tiny pictures, under 300 px, as probably not photos.".to_string()
+            } else {
+                "This backup keeps tiny pictures, under 300 px, like any other photo.".to_string()
+            }
+        }
         Op::JobsStatus => status(answer),
         Op::SourcesLeaveOut => s(answer, "said").to_string(),
         Op::JobsPause => "Paused: Keevoro's heavy work waits once the file in hand is done.".to_string(),
@@ -215,11 +228,82 @@ pub fn summary(op: Op, answer: &Value) -> String {
         Op::AgentsAccess => access(answer),
         Op::FileKindsList => file_kinds(answer),
         Op::BackupHistory => history(answer),
+        Op::ReportsCode => if answer.get("hasCode").and_then(Value::as_bool) == Some(true) {
+            "A reporting code is kept on this computer."
+        } else {
+            "No reporting code is kept on this computer."
+        }
+        .to_string(),
+        Op::PluginsList => listed(answer, "plugin", |p| {
+            format!(
+                "{} {} ({}): {}",
+                s(p, "name"),
+                s(p, "version"),
+                s(p, "mark"),
+                s(p, "purpose")
+            )
+        }),
+        Op::GalleryLook => gallery_look(answer),
+        Op::GalleryPictures => {
+            let all: Vec<&Value> = each(answer.get("pictures").unwrap_or(&Value::Null)).collect();
+            let not_ready = all
+                .iter()
+                .filter(|p| p.get("ready").and_then(Value::as_bool) != Some(true))
+                .count();
+            let mut said = format!("{} in {}.", count(all.len(), "picture"), s(answer, "title"));
+            if not_ready > 0 {
+                said.push_str(&format!(
+                    " {} no preview in the bucket yet, so can't be shown.",
+                    match not_ready {
+                        1 => "1 has".to_string(),
+                        n => format!("{n} have"),
+                    }
+                ));
+            }
+            said
+        }
+        Op::GalleryStatus => s(answer, "said").to_string(),
+        Op::GalleryTakeDown => each(answer.get("said").unwrap_or(&Value::Null))
+            .filter_map(Value::as_str)
+            .collect::<Vec<_>>()
+            .join(" "),
         _ => match answer {
             Value::Array(all) => format!("{}.", count(all.len(), "item")),
             _ => "Done.".to_string(),
         },
     }
+}
+
+/// What a gallery could show, and the one there is, in a few lines.
+fn gallery_look(answer: &Value) -> String {
+    let mut lines = Vec::new();
+    if let Some(p) = answer.get("published").filter(|p| p.is_object()) {
+        lines.push(match p.get("address").and_then(Value::as_str) {
+            Some(address) => format!("Published at {address}: {}", s(p, "said")),
+            None => format!("Not up now. It was last published with {}", s(p, "said").to_lowercase()),
+        });
+    }
+    if answer.get("suits").and_then(Value::as_bool) != Some(true) {
+        lines.push(s(answer, "notSuited").to_string());
+        return lines.join("\n");
+    }
+    let collections = each(answer.get("collections").unwrap_or(&Value::Null)).count();
+    lines.push(format!(
+        "{} in {} can be shown.",
+        count(collections, "collection"),
+        s(answer, "destination")
+    ));
+    if answer.get("tokenSaved").and_then(Value::as_bool) != Some(true) {
+        lines.push(
+            "The person has not given Keevoro their Cloudflare API token yet; only they can, in the Keevoro app or \
+             with keevoro gallery key."
+                .to_string(),
+        );
+    }
+    if let Some(said) = answer.get("notReadySaid").and_then(Value::as_str) {
+        lines.push(said.to_string());
+    }
+    lines.join("\n")
 }
 
 /// One backup in full when one was asked for; otherwise how many, and the
@@ -262,11 +346,20 @@ fn file_kinds(answer: &Value) -> String {
     } else {
         String::new()
     };
+    let unsure = |k: &Value| k.get("unsure").and_then(Value::as_bool).unwrap_or_default();
+    let waiting = if each(answer).any(|k| unsure(k) && !on(k)) {
+        format!(
+            " Off until switched on, as they are often not photos or videos: {}.",
+            endings(&|k| unsure(k) && !on(k))
+        )
+    } else {
+        String::new()
+    };
     format!(
-        "Keevoro looks for these photos: {}. And these videos: {}.{others} Switched off: {}.",
+        "Keevoro looks for these photos: {}. And these videos: {}.{others} Switched off: {}.{waiting}",
         endings(&|k| on(k) && s(k, "kind") == "photo"),
         endings(&|k| on(k) && s(k, "kind") == "video"),
-        endings(&|k| !on(k)),
+        endings(&|k| !on(k) && !unsure(k)),
     )
 }
 
@@ -364,7 +457,7 @@ fn last_word(last: Option<&Said>) -> Vec<String> {
         Some(Said::Scan(e)) if e.unplugged.is_some() => e.unplugged.clone().into_iter().collect(),
         Some(Said::Scan(e)) => {
             let n = |n: u64| usize::try_from(n).unwrap_or(usize::MAX);
-            let found = keevoro_api::words::photos_and_videos(n(e.photos), n(e.videos), n(e.others));
+            let found = keevoro_api::words::in_full(n(e.photos), n(e.videos), n(e.music), n(e.others));
             let mut lines = vec![format!("Looked through {}: found {found}.", e.name)];
             if e.unreadable > 0 {
                 lines.push(format!("{} couldn't be read.", count(e.unreadable, "file")));
@@ -387,7 +480,7 @@ fn last_word(last: Option<&Said>) -> Vec<String> {
                 lines.push(format!(
                     "{}: {}{}",
                     hint.folder,
-                    keevoro_api::words::photos_and_videos(hint.photos, hint.videos, hint.others),
+                    keevoro_api::words::in_full(hint.photos, hint.videos, hint.music, hint.others),
                     if hint.already_a_source {
                         " (a source already)"
                     } else if !hint.likely_photos {
@@ -401,6 +494,14 @@ fn last_word(last: Option<&Said>) -> Vec<String> {
             lines.extend(found.left_out.iter().map(|left| left.said.clone()));
             lines
         }
+        Some(Said::Gallery(e)) => match (&e.address, &e.problem) {
+            (Some(address), _) => vec![format!(
+                "Published, showing {}. Anyone with this address can see it: {address}",
+                count(e.shown.unwrap_or_default(), "picture")
+            )],
+            (None, Some(problem)) => vec![format!("Not published. {problem}")],
+            (None, None) => vec!["Not published.".to_string()],
+        },
         Some(_) => Vec::new(),
         None => vec!["It ended without saying how.".to_string()],
     }
@@ -444,6 +545,15 @@ mod tests {
         assert_eq!(
             summary(Op::FileKindsList, &list),
             "Keevoro looks for these photos: .jpg, .heix. And these videos: none. Switched off: .avi."
+        );
+        let with_unsure = json!([
+            { "ending": "jpg", "kind": "photo", "on": true, "builtIn": true, "unsure": false },
+            { "ending": "dat", "kind": "video", "on": false, "builtIn": true, "unsure": true },
+            { "ending": "ts", "kind": "video", "on": true, "builtIn": true, "unsure": true },
+        ]);
+        assert_eq!(
+            summary(Op::FileKindsList, &with_unsure),
+            "Keevoro looks for these photos: .jpg. And these videos: .ts. Switched off: none. Off until switched on, as they are often not photos or videos: .dat."
         );
     }
 

@@ -9,19 +9,28 @@
 // is set, with the same dialog.
 
 import { useEffect, useState } from 'react'
-import type { Backend, KeepRunningChange, KeepRunningView, ScheduleView, SetSchedule } from '../backend'
-import { ScheduleDialog } from '../schedule'
+import type { Backend, KeepRunningChange, KeepRunningView, MannersChange, MannersView, ScheduleView, SetSchedule } from '../backend'
+import { ScheduleDialog, TIMES } from '../schedule'
 import { Group, Row, RowButton, RowSwitch } from './parts'
 
-export function BackingUpSection(props: { api: Backend; name: string; onProblem: (error: unknown) => void }) {
+export function BackingUpSection(props: {
+  api: Backend
+  /** The open backup's name; none before the first backup is started, when there is no schedule to set. */
+  name: string | null
+  onProblem: (error: unknown) => void
+}) {
   const { api, onProblem } = props
   const [schedule, setSchedule] = useState<ScheduleView | null>(null)
   const [choosing, setChoosing] = useState(false)
   const [view, setView] = useState<KeepRunningView | null>(null)
+  const [manners, setManners] = useState<MannersView | null>(null)
+  const name = props.name
   useEffect(() => {
-    api.schedule().then(setSchedule).catch(onProblem)
+    if (name !== null) api.schedule().then(setSchedule).catch(onProblem)
     api.keepRunning().then(setView).catch(onProblem)
-  }, [api, onProblem])
+    api.backgroundSettings().then(setManners).catch(onProblem)
+  }, [api, name, onProblem])
+  const mind = (asked: MannersChange) => api.backgroundSettings(asked).then(setManners).catch(onProblem)
 
   const change = (asked: KeepRunningChange) => api.setKeepRunning(asked).then(setView).catch(onProblem)
   const save = (request: SetSchedule) =>
@@ -36,10 +45,10 @@ export function BackingUpSection(props: { api: Backend; name: string; onProblem:
 
   return (
     <>
-      {schedule && (
+      {schedule && name !== null && (
         <Group
-          title={`Schedule for “${props.name}”`}
-          footnote="Run now, skipping the next one and the last few runs are on the backup screen."
+          title={`Schedule for “${name}”`}
+          tip="Run now, skipping the next one and the last few runs are on the backup screen."
         >
           <Row
             id="schedule"
@@ -54,7 +63,75 @@ export function BackingUpSection(props: { api: Backend; name: string; onProblem:
             }
             below={
               choosing && (
-                <ScheduleDialog name={props.name} view={schedule} onSave={save} onCancel={() => setChoosing(false)} />
+                <ScheduleDialog name={name} view={schedule} onSave={save} onCancel={() => setChoosing(false)} />
+              )
+            }
+          />
+        </Group>
+      )}
+
+      {manners && (
+        <Group
+          title="Waiting for a good moment"
+          footnote="Only a backup by itself waits. One you start yourself, or Back up now anyway, never does."
+        >
+          <Row
+            id="waitOnBattery"
+            about="Until it is plugged in, when under half charged."
+            control={<RowSwitch on={manners.waitOnBattery} onChange={(on) => mind({ waitOnBattery: on })} />}
+          />
+          <Row
+            id="waitOnMetered"
+            about={
+              manners.meteredKnown
+                ? 'Such as a phone’s hotspot, for cloud storage.'
+                : 'This computer can’t tell, so this is off.'
+            }
+            control={
+              <RowSwitch
+                on={manners.meteredKnown && manners.waitOnMetered}
+                disabled={!manners.meteredKnown}
+                onChange={(on) => mind({ waitOnMetered: on })}
+              />
+            }
+          />
+          <Row
+            id="between"
+            about={
+              manners.between ? `Starts only ${manners.betweenSaid}.` : 'Starts at any hour.'
+            }
+            control={
+              <RowSwitch
+                on={!!manners.between}
+                onChange={(on) => mind(on ? { between: { from: '22:00', to: '07:00' } } : { anyHour: true })}
+              />
+            }
+            below={
+              manners.between && (
+                <div className="between-times">
+                  <label>
+                    From{' '}
+                    <select
+                      value={manners.between.from}
+                      onChange={(e) => mind({ between: { from: e.target.value, to: manners.between?.to ?? '07:00' } })}
+                    >
+                      {TIMES.map((t) => (
+                        <option key={t}>{t}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    until{' '}
+                    <select
+                      value={manners.between.to}
+                      onChange={(e) => mind({ between: { from: manners.between?.from ?? '22:00', to: e.target.value } })}
+                    >
+                      {TIMES.map((t) => (
+                        <option key={t}>{t}</option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
               )
             }
           />
@@ -66,7 +143,7 @@ export function BackingUpSection(props: { api: Backend; name: string; onProblem:
           <Group title="Notifications">
             <Row
               id="notify"
-              about="Only when something was backed up, something waits for your say, or a backup could not be done; never while Keevoro’s window is in front of you."
+              about="When something was backed up, needs your say or could not be done. Never while you are using Keevoro."
               control={<RowSwitch on={view.notify} onChange={(on) => change({ notify: on })} />}
             />
           </Group>
@@ -74,19 +151,21 @@ export function BackingUpSection(props: { api: Backend; name: string; onProblem:
           <Group title="When the window is closed" footnote={view.said}>
             <Row
               id="keepRunning"
-              about={`So backups by themselves happen on time. ${view.whereTheIconIs}`}
+              about="So backups by themselves happen on time."
+              tip={view.whereTheIconIs}
               control={<RowSwitch on={view.keepRunning} disabled={noIcon} onChange={(on) => change({ keepRunning: on })} />}
             />
             <Row
               id="minimise"
-              about="Minimising then hides the window there, instead of leaving it on the taskbar."
+              tip="Minimising then hides the window there, instead of leaving it on the taskbar."
               control={
                 <RowSwitch on={view.minimiseToTray} disabled={noIcon} onChange={(on) => change({ minimiseToTray: on })} />
               }
             />
             <Row
               id="startWithComputer"
-              about="Quietly, as an icon by the clock with no window, so backups by themselves happen without you opening it. Your computer lists it among the programs it starts, as Keevoro."
+              about="Quietly, as an icon by the clock."
+              tip="With no window, so backups by themselves happen without you opening it. Your computer lists it among the programs it starts, as Keevoro."
               control={
                 <RowSwitch on={view.startWithComputer} onChange={(on) => change({ startWithComputer: on })} />
               }

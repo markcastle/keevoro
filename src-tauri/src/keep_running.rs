@@ -142,6 +142,14 @@ pub fn hide_to_tray<R: Runtime>(window: tauri::Window<R>, start_with_computer: b
     window.close().map_err(|e| e.to_string())
 }
 
+/// The first-close explanation was put away with Cancel (or Escape): the
+/// window stays open as it was, nothing is changed, and it is not counted
+/// as read, so it is said again the next time the window is closed.
+#[tauri::command]
+pub fn keep_window_open(shared: State<'_, Shared>) {
+    shared.desk.not_saying();
+}
+
 /// What quitting answered: nothing when it quits, or the question to ask
 /// first when work is in hand.
 #[derive(Debug, Clone, Serialize)]

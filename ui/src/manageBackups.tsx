@@ -14,7 +14,9 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import type { AppState, Backend, Backup, BackupListing, Removal, RemovedBackup } from './backend'
+import { Explained } from './explained'
 import { ago, files, size } from './format'
+import { OpenFrom } from './openFrom'
 
 /** The longest name a backup can have, as the API holds it to. */
 const LONGEST_NAME = 60
@@ -25,10 +27,17 @@ export function ManageBackups(props: {
   /** Keevoro's list of backups changed: a rename, a removal or one put back. */
   onState: (state: AppState) => void
   onOpen: (id: string) => void
+  /** A backup opened from its notes at a destination is open now. */
+  onOpenedFrom: (state: AppState) => void
+  /** Opens on "Open a backup that is already somewhere", as Help's answer does. */
+  opening?: boolean
+  /** Back from opening one to the list. */
+  onOpeningLeft?: () => void
   onBack: () => void
   onProblem: (error: unknown) => void
 }) {
   const { api, state, onProblem } = props
+  const [opening, setOpening] = useState(props.opening ?? false)
   const [details, setDetails] = useState<Record<string, BackupListing>>({})
   const [removed, setRemoved] = useState<RemovedBackup[]>([])
   // Said once something is done: what was removed, put back or cleared away.
@@ -62,6 +71,19 @@ export function ManageBackups(props: {
     props.onState(next)
   }
 
+  if (opening) {
+    return (
+      <OpenFrom
+        api={api}
+        onOpened={props.onOpenedFrom}
+        onBack={() => {
+          setOpening(false)
+          props.onOpeningLeft?.()
+        }}
+      />
+    )
+  }
+
   return (
     <section className="manage-backups">
       <header>
@@ -70,8 +92,8 @@ export function ManageBackups(props: {
         </button>
         <h1>Your backups</h1>
         <p className="status">
-          Each backup has its own sources and its own places to send things. Rename one, open it, or remove one you no
-          longer need. Removing a backup never touches your photos.
+          Each backup has its own sources and places to send things. Removing one never touches your photos, and it can
+          be put back for a week.
         </p>
       </header>
 
@@ -85,7 +107,7 @@ export function ManageBackups(props: {
                 api
                   .putBackBackup(id)
                   .then((s) => {
-                    setDone({ said: 'Put back, exactly as it was.' })
+                    setDone({ said: 'Brought back, exactly as it was.' })
                     changed(s)
                   })
                   .catch(onProblem)
@@ -120,12 +142,25 @@ export function ManageBackups(props: {
         ))}
       </ul>
 
+      <Explained
+        className="open-already"
+        tipAbout="opening a backup that is already somewhere"
+        tip="Keevoro reads the notes it keeps beside every backup and picks the backup up again, without sending anything twice."
+        action={
+          <button className="button" onClick={() => setOpening(true)}>
+            Open a backup that is already somewhere…
+          </button>
+        }
+      >
+        On a new computer, or after reinstalling.
+      </Explained>
+
       {removed.length > 0 && (
         <div className="removed-recently">
           <h2>Removed recently</h2>
           <p className="quiet small">
-            These can be put back exactly as they were. After a week each is cleared away by itself and the room it
-            took is freed.
+            Each can be brought back exactly as it was for a week, then is cleared away by itself. Clear away now frees
+            its room at once, for good.
           </p>
           <ul className="backup-list">
             {removed.map((r) => (
@@ -140,13 +175,13 @@ export function ManageBackups(props: {
                       api
                         .putBackBackup(r.id)
                         .then((s) => {
-                          setDone({ said: `Put back “${r.name}”, exactly as it was.` })
+                          setDone({ said: `Brought back “${r.name}”, exactly as it was.` })
                           changed(s)
                         })
                         .catch(onProblem)
                     }
                   >
-                    Put back
+                    Bring it back
                   </button>
                   <button
                     className="button"

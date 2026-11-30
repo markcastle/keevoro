@@ -13,6 +13,7 @@ use keevoro_catalog::Catalog;
 use keevoro_core::recognise::{Mark, Recognised};
 use keevoro_core::Kinds;
 use keevoro_engine::friendly_path;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
@@ -175,6 +176,12 @@ pub(super) fn what_to_look_again(
             to_look.steps.push(Step::Look(s.root.clone()));
             continue;
         }
+        // One opened from its notes is looked for nowhere until the person
+        // says where it is on this computer.
+        if catalog.elsewhere(&s.root)?.is_some() {
+            to_look.passed_over.push(crate::words::not_connected_yet(&s.name));
+            continue;
+        }
         let mark = catalog.source_mark(&s.root)?;
         if let Some(was_at) = mark.as_ref().and_then(|m| m.was_at.clone()).map(PathBuf::from) {
             if was_at.is_dir() && recognised_at(&catalog, s, mark.as_ref(), &was_at) != Recognised::Different {
@@ -313,6 +320,126 @@ pub(super) struct HowToLook {
     pub(super) for_agent: Option<AgentAccess>,
 }
 
+/// What looking through a backup's sources again, before it sends, did.
+pub(super) struct LookedFirst {
+    /// The names of the sources looked through.
+    pub(super) looked_again: Vec<String>,
+    /// Sentences: the sources passed over, and why.
+    pub(super) passed_over: Vec<String>,
+    /// Sources whose place holds another drive now, not looked through.
+    pub(super) different: Vec<DifferentDrive>,
+    /// True when the person stopped it part-way. Nothing from the source in
+    /// hand was kept.
+    pub(super) stopped: bool,
+}
+
+/// Looks through `backup`'s sources again (only `only`, when given), as a
+/// backup does before it sends anything, whether the person started it or
+/// it runs by itself. Each is looked through quickly, reading only what is
+/// new or changed, except every so often (`may_look_quickly`). A source
+/// that is not there, or that holds another drive now, is passed over and
+/// said, and everything found on it before is kept.
+pub(super) fn look_again_first(
+    ctx: &Context,
+    job: &Arc<Job>,
+    backup: &Named,
+    only: Option<i64>,
+    how: &HowToLook,
+) -> LookedFirst {
+    let home = &backup.home;
+    let to_look = what_to_look_again(backup, only, None)
+        .map(|(to_look, _)| to_look)
+        .unwrap_or_else(|e| ToLook {
+            passed_over: vec![e.message],
+            ..ToLook::default()
+        });
+    let mut looked = LookedFirst {
+        looked_again: Vec::new(),
+        passed_over: to_look.passed_over,
+        different: to_look.different,
+        stopped: false,
+    };
+    for step in &to_look.steps {
+        if job.stopped() {
+            looked.stopped = true;
+            break;
+        }
+        match get_ready(ctx, home, step) {
+            Ok(said) => looked.passed_over.extend(said),
+            Err(e) => {
+                looked.passed_over.push(e.message);
+                continue;
+            }
+        }
+        let place = place_of(step);
+        let line = crate::words::looking_for_anything_new(&name_at(home, place));
+        job.note_line(&line);
+        ctx.jobs.heard(job, Said::Send(super::SendEvent::progress(&line)), true);
+        let quickly = may_look_quickly(home, place, ctx.clock.now().as_second());
+        let said = look_through(ctx, job, home, place, &how.kinds, &how.skip, quickly);
+        let real = std::fs::canonicalize(place).unwrap_or_else(|_| place.to_path_buf());
+        keevoro_engine::surveys::mark_out_of_date(&ctx.cache, &real);
+        let stopped = said.stopped || job.stopped();
+        if !stopped {
+            if let Some(problem) = &said.problem {
+                looked
+                    .passed_over
+                    .push(format!("{} couldn't be looked through: {problem}", said.name));
+            } else {
+                looked.passed_over.extend(said.unplugged.clone());
+                looked.looked_again.push(said.name.clone());
+            }
+        }
+        // Always its last word, so a screen showing the search in hand
+        // never waits on one that has ended.
+        ctx.jobs.heard(job, Said::Scan(said), true);
+        if stopped {
+            looked.stopped = true;
+            break;
+        }
+    }
+    looked
+}
+
+/// Every file found on the backup's sources now, by where it is.
+pub(super) fn found_paths(home: &Path) -> HashSet<PathBuf> {
+    Catalog::open_in_library(home)
+        .and_then(|c| c.load_reports_as_found())
+        .map(|reports| reports.into_iter().flat_map(|r| r.items).map(|i| i.path).collect())
+        .unwrap_or_default()
+}
+
+/// What is found on each source now that was not among `before`, said
+/// one sentence for each source with something new
+/// (`keevoro_core::words::found_new`); nothing when nothing is new.
+pub(super) fn found_new_said(home: &Path, before: &HashSet<PathBuf>) -> Vec<String> {
+    let Ok(catalog) = Catalog::open_in_library(home) else {
+        return Vec::new();
+    };
+    let (Ok(reports), Ok(sources)) = (catalog.load_reports(), catalog.sources()) else {
+        return Vec::new();
+    };
+    reports
+        .iter()
+        .filter_map(|report| {
+            let mut new = keevoro_core::words::Tally::default();
+            for item in report.items.iter().filter(|i| !before.contains(&i.path)) {
+                match item.kind {
+                    keevoro_core::MediaKind::Photo => new.photos += 1,
+                    keevoro_core::MediaKind::Video => new.videos += 1,
+                    keevoro_core::MediaKind::Music => new.music += 1,
+                    keevoro_core::MediaKind::Other => new.others += 1,
+                }
+            }
+            let name = sources
+                .iter()
+                .find(|s| s.root == report.root)
+                .map_or_else(|| name_of(&report.root), |s| s.name.clone());
+            keevoro_core::words::found_new(&name, new)
+        })
+        .collect()
+}
+
 /// Starts looking through what `to_look` says, one place after another.
 pub(super) fn start(
     ctx: &Context,
@@ -327,7 +454,7 @@ pub(super) fn start(
     let handle = job.handle.clone();
     // Said at once, so anyone who asks straight away hears it.
     if let Some(first) = to_look.first_place() {
-        job.note_line(&format!("Looking through {}", name_of(first)));
+        job.note_line(&format!("Looking through {}", name_at(&backup.home, first)));
     }
     for said in to_look
         .passed_over
@@ -350,7 +477,7 @@ pub(super) fn start(
                     passed_over.extend(said);
                     let (Step::Look(place) | Step::SetAsideAndLook { place, .. } | Step::BringBack { place, .. }) =
                         step;
-                    let said = look_through(ctx, job, &backup.home, place, &kinds, &skip);
+                    let said = look_through(ctx, job, &backup.home, place, &kinds, &skip, false);
                     // A remembered map of anywhere this search covers may
                     // now be out of date, so it is surveyed again the next
                     // time it opens.
@@ -400,7 +527,39 @@ fn name_of(source: &Path) -> String {
         .map_or_else(|| source.display().to_string(), |n| n.to_string_lossy().to_string())
 }
 
+/// What the place `place` is called in the backup whose home is `home`:
+/// the name of the source there, which may be one the person gave it, or
+/// for a place not yet a source, its folder's name ([`name_of`]).
+fn name_at(home: &Path, place: &Path) -> String {
+    let root = std::fs::canonicalize(place).unwrap_or_else(|_| place.to_path_buf());
+    Catalog::open_in_library(home)
+        .and_then(|c| c.sources())
+        .ok()
+        .and_then(|sources| sources.into_iter().find(|s| s.root == root || s.root == place))
+        .map_or_else(|| name_of(place), |s| s.name)
+}
+
+/// The catalog setting holding when every file on the source at `root` was
+/// last read, in seconds since 1970: a look that was not quick, and was
+/// neither stopped nor cut short.
+pub(super) fn full_look_key(root: &Path) -> String {
+    format!("full_look:{}", root.display())
+}
+
+/// Whether a backup by itself may look through the source at `place`
+/// quickly now (see `keevoro_core::unattended::look_quickly`).
+pub(super) fn may_look_quickly(home: &Path, place: &Path, now: i64) -> bool {
+    let root = std::fs::canonicalize(place).unwrap_or_else(|_| place.to_path_buf());
+    let last = Catalog::open_in_library(home)
+        .ok()
+        .and_then(|c| c.setting(&full_look_key(&root)).ok().flatten())
+        .and_then(|text| text.trim().parse().ok());
+    keevoro_core::unattended::look_quickly(last, now)
+}
+
 /// Looks through one place, saying how it goes, and gives the last event.
+/// `quickly`, a file whose size and modified time are what the last look
+/// found is taken as it was found, without being opened.
 pub(super) fn look_through(
     ctx: &Context,
     job: &Arc<Job>,
@@ -408,18 +567,12 @@ pub(super) fn look_through(
     source: &Path,
     kinds: &Kinds,
     skip: &keevoro_core::SkipRules,
+    quickly: bool,
 ) -> ScanEvent {
     if keevoro_core::bucket::is_bucket_path(source) {
         return look_through_bucket(ctx, job, home, source, kinds, skip);
     }
-    // A source looked through before keeps the name it has, which a person
-    // may have given it; a new one is called after its folder, or the drive.
-    let root = std::fs::canonicalize(source).unwrap_or_else(|_| source.to_path_buf());
-    let name = Catalog::open_in_library(home)
-        .and_then(|c| c.sources())
-        .ok()
-        .and_then(|sources| sources.into_iter().find(|s| s.root == root))
-        .map_or_else(|| name_of(source), |s| s.name);
+    let name = name_at(home, source);
     // What to call it if it is unplugged part-way: the drive's own name
     // when the place is a whole drive. From the system's quick list, so it
     // costs next to nothing and never waits on a network share.
@@ -429,13 +582,14 @@ pub(super) fn look_through(
     log.say(&format!("Looking through {}", friendly_path(source)));
     job.note_line(&format!("Looking through {name}"));
     let mut every = Every::after(ctx.jobs.progress_every());
-    let mut latest = (0, 0, 0, 0);
+    let mut latest = (0, 0, 0, 0, 0);
     let mut announced: Option<PathBuf> = None;
     let event = |p: &keevoro_scan::ScanProgress, saving: bool| ScanEvent {
         name: name.clone(),
         photos: p.photos,
         videos: p.videos,
         others: p.others,
+        music: p.music,
         files: p.files_seen,
         folder: friendly_path(&p.folder),
         reading: p.reading.as_ref().map(|(path, bytes)| (friendly_path(path), *bytes)),
@@ -445,6 +599,7 @@ pub(super) fn look_through(
     let mut last_progress = keevoro_scan::ScanProgress::default();
     // What an earlier look through this place found, to say which files
     // are no longer offered if Keevoro's own folders are left out now.
+    let root = std::fs::canonicalize(source).unwrap_or_else(|_| source.to_path_buf());
     let found_before: Vec<PathBuf> = Catalog::open_in_library(home)
         .and_then(|c| c.load_reports())
         .map(|reports| {
@@ -455,6 +610,12 @@ pub(super) fn look_through(
                 .collect()
         })
         .unwrap_or_default();
+    let known = quickly
+        .then(|| Catalog::open_in_library(home).and_then(|c| c.found_at(&root)).ok())
+        .flatten()
+        .map(|items| Arc::new(keevoro_scan::Known::from_items(items)))
+        .filter(|known| !known.is_empty());
+    let looked_quickly = known.is_some();
     let result = Catalog::open_in_library(home)
         .map_err(anyhow::Error::from)
         .and_then(|mut catalog| {
@@ -468,10 +629,11 @@ pub(super) fn look_through(
                     stop: Some(job.stop_switch()),
                     kinds: kinds.clone(),
                     skip: skip.clone(),
+                    known: known.clone(),
                     ..Default::default()
                 },
                 &mut |p| {
-                    latest = (p.photos, p.videos, p.files_seen, p.others);
+                    latest = (p.photos, p.videos, p.files_seen, p.others, p.music);
                     **last_progress.borrow_mut() = p.clone();
                     // A large file starting is always said at once: it may
                     // be the last thing to change for minutes.
@@ -525,6 +687,18 @@ pub(super) fn look_through(
             // never taken for it. Not after a look cut short by the drive
             // going, which may have left another in its place.
             if !report.gone {
+                // Every file read: a quick look may be trusted for a while.
+                if !looked_quickly {
+                    let read = Catalog::open_in_library(home).and_then(|c| {
+                        c.set_setting(&full_look_key(&report.root), &ctx.clock.now().as_second().to_string())
+                    });
+                    if let Err(e) = read {
+                        log.say(&format!(
+                            "Couldn't note that every file in {} was read: {e}",
+                            friendly_path(source)
+                        ));
+                    }
+                }
                 let mark = Mark {
                     volume: keevoro_engine::reach::volume_of(&report.root),
                     drive: drive.clone(),
@@ -540,18 +714,18 @@ pub(super) fn look_through(
             }
             let of = |kind| report.items.iter().filter(|i| i.kind == kind).count();
             let carried = of(keevoro_core::MediaKind::Other);
-            // Said as ever, unless other files were carried along too.
-            let (found, rest) = if carried == 0 {
+            let music = of(keevoro_core::MediaKind::Music);
+            // Said as ever, unless music or other files were found too.
+            let (found, rest) = if carried == 0 && music == 0 {
                 (format!("{} photos and videos", report.items.len()), "other files")
             } else {
-                (
-                    keevoro_core::words::files(
-                        of(keevoro_core::MediaKind::Photo),
-                        of(keevoro_core::MediaKind::Video),
-                        carried,
-                    ),
-                    "files Keevoro does not look for",
-                )
+                let tally = keevoro_core::words::Tally {
+                    photos: of(keevoro_core::MediaKind::Photo),
+                    videos: of(keevoro_core::MediaKind::Video),
+                    music,
+                    others: carried,
+                };
+                (tally.said(), "files Keevoro does not look for")
             };
             log.say(&format!(
                 "Looked through {} in {} seconds: {found}, {} {rest}, {} folders skipped, {} unreadable",
@@ -563,6 +737,13 @@ pub(super) fn look_through(
             ));
             if let Some(said) = online_only_said(report) {
                 log.say(&format!("In {}: {said}", friendly_path(source)));
+            }
+            if looked_quickly {
+                log.say(&format!(
+                    "Looked through {} quickly: {} files were the same size and had the same modified time as at the last look, so were not opened again",
+                    friendly_path(source),
+                    report.unchanged
+                ));
             }
             for left in &left_out_of(report, &found_before) {
                 log.say(&left.said);
@@ -582,6 +763,7 @@ pub(super) fn look_through(
         photos: latest.0,
         videos: latest.1,
         others: latest.3,
+        music: latest.4,
         files: latest.2,
         folder: String::new(),
         reading: None,
@@ -661,6 +843,7 @@ fn look_through_bucket(
                     photos: p.photos,
                     videos: p.videos,
                     others: p.others,
+                    music: p.music,
                     files: p.files_seen,
                     folder: place.describe(),
                     ..ScanEvent::default()
@@ -684,6 +867,7 @@ fn look_through_bucket(
         photos: latest.photos,
         videos: latest.videos,
         others: latest.others,
+        music: latest.music,
         files: latest.files_seen,
         stopped: result.as_ref().is_ok_and(|r| r.stopped),
         finished: true,

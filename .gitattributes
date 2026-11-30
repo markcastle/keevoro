@@ -1,0 +1,18 @@
+# Files whose exact bytes are hashed or compared byte for byte, so Git must
+# never change their line endings, on any computer. On Windows Git turns
+# `\n` into `\r\n` on checkout unless told not to, and then a hash or a
+# comparison made there no longer matches the one made where the file was
+# written.
+#
+# A plugin's files are listed with their exact hashes (files.toml), and the
+# Cloudflare gallery's Worker sources (worker/*.js, read into the plugin with
+# include_str!) are uploaded as they are.
+plugins/** -text
+# What the gallery tests compare, byte for byte, with what the plugin
+# uploads, and what the Worker test then runs.
+scripts/worker-sample/** -text
+# The interface the gallery plugin is built against: part of the source its
+# built plugin is checked against, and of what the test plugins are built from.
+crates/keevoro-plugin-host/wit/** -text
+# Built plugins are never text.
+*.wasm binary

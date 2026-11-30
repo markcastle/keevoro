@@ -11,6 +11,13 @@
 //!
 //! Problems never stop a scan. Unreadable files and folders are reported so
 //! the user can try again later.
+//!
+//! Looking again can be quick ([`Known`]): a file still at the same place,
+//! the same size and with the same modified time as the last look found it
+//! is taken as it was found then, without being opened. Anything else (a
+//! new file, one whose size or time changed, one the last look knew only by
+//! a quick fingerprint when a whole one is wanted) is opened and read as
+//! ever.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
@@ -24,8 +31,8 @@ pub use online::{ByAttributes, OnlineCheck};
 
 use keevoro_core::{
     best_date, date_from_filename, folder_hints, folder_made_by_keevoro, holds_originals, is_raw_extension, junk_hint,
-    kind_from_mime, library_album_segments, never_media_extension, photo_library, DateGuess, DateSource, FolderHints,
-    JunkInput, JunkReason, Kinds, MediaKind, PartialDate, SkipReason, SkipRules,
+    kind_from_mime, library_album_segments, photo_library, DateGuess, DateSource, FolderHints, JunkInput, JunkReason,
+    Kinds, MediaKind, PartialDate, SkipReason, SkipRules,
 };
 use serde::Serialize;
 use std::fs::File;
@@ -60,6 +67,61 @@ pub struct ScanOptions {
     /// How a file only in online storage is told apart, so it is never
     /// opened. The file's own attributes unless told otherwise.
     pub online: Arc<dyn OnlineCheck>,
+    /// What the last look through this place found, for looking again
+    /// quickly. `None` reads every file.
+    pub known: Option<Arc<Known>>,
+}
+
+/// What the last look through a place found, by where each file is, for
+/// looking again without opening a file that has not changed.
+#[derive(Debug, Clone, Default)]
+pub struct Known(std::collections::HashMap<PathBuf, FoundItem>);
+
+impl Known {
+    /// From what the last look found. A file whose modified time was not
+    /// kept (found by a version before it was) is not known, so it is read.
+    pub fn from_items(items: impl IntoIterator<Item = FoundItem>) -> Self {
+        Self(
+            items
+                .into_iter()
+                .filter(|item| item.modified.is_some())
+                .map(|item| (item.path.clone(), item))
+                .collect(),
+        )
+    }
+
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// The file as the last look found it, when what the folder listing says
+    /// of it now (its size and modified time) is exactly what it said then,
+    /// and what was found then is all a look now would want: of the same
+    /// sort (a photo or video, or another file a person asked for), and
+    /// with a fingerprint as full as this look asks for.
+    fn unchanged(&self, path: &Path, listing: &std::fs::Metadata, opts: &ScanOptions) -> Option<FoundItem> {
+        let before = self.0.get(path)?;
+        let ending = path.extension().map(|e| e.to_string_lossy()).unwrap_or_default();
+        let same_sort = match opts.kinds.by_ending_alone(&ending) {
+            Some(kind) => before.kind == kind,
+            None => before.kind.is_media(),
+        };
+        let full_enough = before.blake3.is_some() && (before.hashed || opts.quick);
+        let same =
+            listing.len() == before.bytes && modified_of(listing).is_some() && modified_of(listing) == before.modified;
+        (same && same_sort && full_enough && opts.hash).then(|| before.clone())
+    }
+}
+
+/// When a file last changed, in nanoseconds since 1970, as its listing
+/// says. `None` where the system cannot say.
+pub fn modified_of(listing: &std::fs::Metadata) -> Option<i64> {
+    let since = listing.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
+    i64::try_from(since.as_nanos()).ok()
 }
 
 impl ScanOptions {
@@ -77,6 +139,7 @@ impl Default for ScanOptions {
             stop: None,
             kinds: Kinds::default(),
             online: Arc::new(ByAttributes),
+            known: None,
         }
     }
 }
@@ -103,6 +166,11 @@ pub struct FoundItem {
     /// Set when the file is probably not a memory (an app icon, a web page
     /// leftover). It is still listed, just left unticked.
     pub junk: Option<JunkReason>,
+    /// When the file last changed, in nanoseconds since 1970, as its
+    /// listing said when it was found: what tells a quick look again that
+    /// it has not changed. `None` when not known.
+    #[serde(skip)]
+    pub modified: Option<i64>,
 }
 
 impl FoundItem {
@@ -152,6 +220,10 @@ pub struct ScanReport {
     /// could not be read once it had gone are not counted as unreadable.
     #[serde(skip)]
     pub gone: bool,
+    /// How many files were taken as the last look found them, unopened,
+    /// because nothing about them had changed (see [`Known`]).
+    #[serde(skip)]
+    pub unchanged: u64,
 }
 
 /// Live counts for a progress display, and where the search has got to.
@@ -162,7 +234,9 @@ pub struct ScanProgress {
     pub videos: u64,
     /// Other files a person asked for, found so far.
     pub others: u64,
-    /// Bytes of photos, videos and other files read so far.
+    /// Music found so far.
+    pub music: u64,
+    /// Bytes of photos, videos, music and other files read so far.
     pub bytes: u64,
     /// The folder of the file most recently looked at.
     pub folder: PathBuf,
@@ -177,6 +251,8 @@ const WORTH_ANNOUNCING: u64 = 64 * 1024 * 1024;
 /// What became of one thing the walk came across.
 enum Looked {
     Media(Box<FoundItem>),
+    /// As the last look found it: not opened.
+    Unchanged(Box<FoundItem>),
     Other,
     /// Only in online storage: not opened. Its size, from the listing.
     OnlineOnly(u64),
@@ -270,6 +346,7 @@ pub fn scan(root: &Path, opts: &ScanOptions, on_progress: &mut dyn FnMut(&ScanPr
         threads.spawn(move || walk(root, opts, &to_read, &done, has_gone));
 
         for (order, path, looked) in results {
+            let was_unchanged = matches!(looked, Looked::Unchanged(_));
             if progress.reading.as_ref().is_some_and(|(reading, _)| *reading == path) {
                 progress.reading = None;
             }
@@ -297,11 +374,15 @@ pub fn scan(root: &Path, opts: &ScanOptions, on_progress: &mut dyn FnMut(&ScanPr
                 )),
                 Looked::Other => report.other_files += 1,
                 Looked::OnlineOnly(bytes) => online.push((order, path.clone(), bytes)),
-                Looked::Media(item) => {
+                Looked::Media(item) | Looked::Unchanged(item) => {
+                    if was_unchanged {
+                        report.unchanged += 1;
+                    }
                     match item.kind {
                         MediaKind::Photo => progress.photos += 1,
                         MediaKind::Video => progress.videos += 1,
                         MediaKind::Other => progress.others += 1,
+                        MediaKind::Music => progress.music += 1,
                     }
                     progress.bytes += item.bytes;
                     found.push((order, *item));
@@ -396,26 +477,25 @@ fn walk(
         if !entry.file_type().is_file() || opts.skip.skip_file(&name).is_some() {
             continue;
         }
-        let passed_over = entry.path().extension().is_some_and(|ext| {
-            let ext = ext.to_string_lossy();
-            match opts.kinds.looked_for(&ext) {
-                Some(_) => false,
-                None => opts.kinds.switched_off(&ext) || never_media_extension(&ext),
-            }
-        });
+        let passed_over = entry
+            .path()
+            .extension()
+            .is_some_and(|ext| opts.kinds.passed_over(&ext.to_string_lossy()));
         // Only in online storage: opening it would download it. Asked of
         // what the listing says, and only of files that could be photos.
-        let online = if passed_over {
-            None
-        } else {
-            entry
-                .metadata()
-                .ok()
-                .filter(|listing| opts.online.online_only(entry.path(), listing))
-                .map(|listing| listing.len())
+        let listing = if passed_over { None } else { entry.metadata().ok() };
+        let online = listing
+            .as_ref()
+            .filter(|listing| opts.online.online_only(entry.path(), listing))
+            .map(std::fs::Metadata::len);
+        let unchanged = match (&opts.known, &listing) {
+            (Some(known), Some(listing)) if online.is_none() => known.unchanged(entry.path(), listing, opts),
+            _ => None,
         };
         let path = entry.into_path();
-        let sent = if passed_over {
+        let sent = if let Some(item) = unchanged {
+            done.send((order, path, Looked::Unchanged(Box::new(item)))).is_ok()
+        } else if passed_over {
             // Programs, documents and music, and kinds the person switched
             // off, are not opened at all.
             done.send((order, path, Looked::Other)).is_ok()
@@ -433,8 +513,10 @@ fn walk(
 /// Looks at one file. `Ok(None)` means it is not a photo or video.
 fn examine(root: &Path, path: &Path, opts: &ScanOptions) -> std::io::Result<Option<FoundItem>> {
     let ending = path.extension().map(|e| e.to_string_lossy()).unwrap_or_default();
-    if opts.kinds.is_other(&ending) {
-        return examine_other(root, path, opts).map(Some);
+    // Music and other files are found by their ending alone, and never
+    // opened to see what they are: read only to be fingerprinted.
+    if let Some(kind) = opts.kinds.by_ending_alone(&ending) {
+        return examine_other(root, path, opts, kind).map(Some);
     }
     let mut file = File::open(path)?;
     let mut head = vec![0u8; SNIFF_BYTES];
@@ -450,11 +532,14 @@ fn examine(root: &Path, path: &Path, opts: &ScanOptions) -> std::io::Result<Opti
     // is taken at its word when the inside says nothing, or says
     // something Keevoro does not count as a photo.
     let inside = infer::get(&head).map(|t| t.mime_type());
-    let (kind, mime) = match (inside.and_then(kind_from_mime), opts.kinds.by_name(&ext)) {
-        (Some(k), _) => (k, inside.unwrap_or_default().to_string()),
+    let (kind, mime, readable) = match (inside.and_then(kind_from_mime), opts.kinds.by_name(&ext)) {
+        (Some(k), _) => (k, inside.unwrap_or_default().to_string(), true),
         (None, Some(k)) => (
             k,
             inside.map_or_else(|| format!("application/x-{}", ext.to_lowercase()), str::to_string),
+            // A kind Keevoro has no way to read is not tried: no more is
+            // read of it than the little already read to judge it.
+            opts.kinds.read_inside(&ext),
         ),
         (None, None) => return Ok(None),
     };
@@ -488,6 +573,7 @@ fn examine(root: &Path, path: &Path, opts: &ScanOptions) -> std::io::Result<Opti
     let mut guesses = Vec::new();
     let mut size = None;
     match kind {
+        _ if !readable => {}
         MediaKind::Photo => {
             if let Some(d) = exif_date(path) {
                 guesses.push(DateGuess {
@@ -510,7 +596,7 @@ fn examine(root: &Path, path: &Path, opts: &ScanOptions) -> std::io::Result<Opti
                 });
             }
         }
-        MediaKind::Other => {}
+        MediaKind::Other | MediaKind::Music => {}
     }
     let file_name = path
         .file_name()
@@ -558,6 +644,7 @@ fn examine(root: &Path, path: &Path, opts: &ScanOptions) -> std::io::Result<Opti
         folder,
         width: size.map(|s| s.0),
         height: size.map(|s| s.1),
+        modified: modified_of(&meta),
     }))
 }
 
@@ -566,7 +653,7 @@ fn examine(root: &Path, path: &Path, opts: &ScanOptions) -> std::io::Result<Opti
 /// the source's own folder's name down, exactly as the person arranged it,
 /// and its date is when it last changed, as a file manager shows it. It is
 /// never set aside as junk: a person asked for it.
-fn examine_other(root: &Path, path: &Path, opts: &ScanOptions) -> std::io::Result<FoundItem> {
+fn examine_other(root: &Path, path: &Path, opts: &ScanOptions, kind: MediaKind) -> std::io::Result<FoundItem> {
     let mut file = File::open(path)?;
     let meta = file.metadata()?;
     let (blake3, hashed) = if !opts.hash {
@@ -601,8 +688,11 @@ fn examine_other(root: &Path, path: &Path, opts: &ScanOptions) -> std::io::Resul
         });
     Ok(FoundItem {
         path: path.to_path_buf(),
-        kind: MediaKind::Other,
-        mime: "application/octet-stream".to_string(),
+        kind,
+        mime: match kind {
+            MediaKind::Music => music_mime(path),
+            _ => "application/octet-stream".to_string(),
+        },
         bytes: meta.len(),
         blake3,
         hashed,
@@ -615,7 +705,22 @@ fn examine_other(root: &Path, path: &Path, opts: &ScanOptions) -> std::io::Resul
         width: None,
         height: None,
         junk: None,
+        modified: modified_of(&meta),
     })
+}
+
+/// The type of a music file, from its ending alone: it is never opened to
+/// see. `audio/` and the ending, which is all anything later needs.
+fn music_mime(path: &Path) -> String {
+    let ending = path
+        .extension()
+        .map(|e| e.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    match ending.as_str() {
+        "mp3" => "audio/mpeg".to_string(),
+        "m3u" | "m3u8" | "pls" | "cue" => format!("text/x-{ending}"),
+        _ => format!("audio/x-{ending}"),
+    }
 }
 
 /// True when `dir` sits directly inside a Photos, iPhoto or Aperture library.

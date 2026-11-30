@@ -93,7 +93,11 @@ The next thing a person would notice, and the reason the jobs work came first: a
 
 ### 7. The catalog travels with the backup
 
-A copy of Keevoro's record inside each destination, so a backup can be opened on a new computer or after the record here is lost. This matters more once backups run unattended. See "The catalog".
+A copy of Keevoro's record inside each destination, so a backup can be opened on a new computer or after the record here is lost. This matters more once backups run unattended. See "The catalog" and, in docs/developing.md, "The catalog travels with the backup".
+
+- [x] Keevoro's notes at each destination, written safely after a backup, a check and putting it right, and learnt from when another computer wrote them
+- [x] Open a backup from a folder, and from cloud storage, in the app, at the command line and for an agent; its sources connected again by the person
+- [ ] Make the notes again from the files themselves when there are none or both copies are damaged
 
 ### 8. Cloud storage as sure as a folder
 
@@ -104,11 +108,34 @@ A folder backup is fingerprinted as it is sent and read back afterwards. Cloud s
 - [ ] Label an object with its fingerprint when that is only learnt during the upload
 - [ ] Several destinations sent at the same time, each file read once
 
+### 9. Plugins
+
+Agreed in [docs/plugins.md](docs/plugins.md), built in its order of work, one pull request and release for each step. Steps 1 to 4 change nothing a person can see.
+
+- [x] Foundations: the manifest, the package format with its hashes, author signing and checking, the catalogue check, the rules for which mark a plugin gets, and `keevoro plugin keygen`, `pack`, `sign` and `check` for developers
+- [x] The sandbox: Wasmtime, the publisher interface, and the host functions (network calls to declared hosts only, keys attached by Keevoro, a little storage, logging, limits on time and memory)
+- [x] Packs: the loader for data-only plugins, the template format, and the index format written down as a contract (the `template@1` contract in [docs/gallery-templates.md](docs/gallery-templates.md), and the first template, Plain)
+- [x] The Cloudflare gallery: the publisher component, the Worker it deploys, and one template, for anyone with the link and behind a shared password ([docs/gallery-cloudflare.md](docs/gallery-cloudflare.md)). Checked against Cloudflare's documentation; trying it on a real account is the checklist at the end of that page
+- [x] The operations for step 5 (5a): the Plain template and the Cloudflare gallery built into every Keevoro program and opened as plugins are, marked "Built in"; `plugins.list`, `gallery.templates`, `gallery.look`, `gallery.save_key`, `gallery.publish` (a job with progress and Stop), `gallery.status` and `gallery.take_down` in the register, the app, the command line and the agents' tools (publishing and taking down refused for agents unless a person allowed changes); the gallery made from the very index the backup wrote, with only what has previews in the bucket; what was published kept per backup in `galleries.json`; a gallery entry in About's "What leaves this computer"; and the demo backend's stand-ins (`ui/src/demoGallery.ts`)
+- [x] The screens (5b): Settings, Plugins (each built-in plugin with its marks, what it may reach and its keys, with Forget) and Share a gallery, reached from the backup screen, its More menu and Help, built on the operations above and tested against the demo (`ui/src/gallery.tsx`, `ui/src/settings/plugins.tsx`). For the gallery:
+  - [x] The Cloudflare API token typed into a password box (`saveGalleryKey`), with how to make one, its two permissions, opening in place, and the box opened again with the reason when Cloudflare refuses it (`problemAbout`)
+  - [x] Choose collections, the look and its settings, who may see it (a password with Show, rather than typed twice) and whether originals may be downloaded, with what originals carry; pictures with no preview yet asked about only when chosen
+  - [x] Publish with its steps and Stop (`onGallery`), the address to copy, Publish changes, Take down asked once in place, and asking whether it is still up
+  - [x] The cost warning from plugins.md, once before the first publish, and "12 new pictures are not in your gallery yet" when a backup has added to a collection that is up
+- [x] Reset and galleries: while a gallery is up, Reset (Settings, Advanced, and `keevoro reset`) names it and offers Take it down and reset, Reset and leave it up (with the Worker to delete by hand) or Cancel, and resets nothing if taking down fails; `gallery.live` says which are up from what Keevoro keeps; a reset now also removes `galleries.json`, `plugin-state` and the Cloudflare token
+- [x] Choosing single pictures inside a collection for a gallery: "Choose pictures" on a chosen collection's row opens its pictures on a page of their own (`ui/src/galleryPictures.tsx`), ticked to start with, with Choose all or none, pictures or a list, the count and Done; pictures with no preview yet shown and not tickable; every picture ticked is the collection whole, none is the collection not chosen. `gallery.pictures` lists a collection's pictures by id and name for the window, `keevoro gallery pictures` and `look_at_gallery_pictures`, and `keevoro gallery publish --pictures COLLECTION=ID,ID` chooses them from the command line
+- [ ] Choosing your own workers.dev name from the screen when Cloudflare refuses the one Keevoro picked (the operations take `workersName`; the screen says what Cloudflare said and offers Try again)
+- [ ] Installing third-party plugins, with the install and consent screens
+- [ ] Try the Cloudflare gallery on a real account, as listed in docs/gallery-cloudflare.md, and fix what differs
+- [ ] The other shapes (a second public bucket, the backup made public) and named people with Cloudflare Access
+- [ ] Destinations as plugins, moving S3-compatible storage behind the same machinery
+- [ ] Native plugins and the developer kit
+
 ### Later
 
 - [ ] Prove, as a job the person starts, whether every photo in an old library is already in a backup, so it can be removed knowing nothing is lost (see "Keevoro's own folders are never a source")
 - [ ] Show other programs' jobs in the app, and let Pause reach a survey or a check for duplicates running alone in another program
-- [ ] Music done properly: artist and album from the file's tags, cover art as the picture, lengths (see "Other kinds of file"). Only if carrying music along as "other" proves to be used
+- [ ] Music done further: artist and album from the file's tags, cover art as the picture, lengths (see "Other kinds of file"). Music is a kind of its own now; this is only if it proves to be used
 - [ ] Agents on other machines: reaching Keevoro over a network, with sign-in and encryption
 - [ ] The website: what Keevoro is, how to get it, that it is in beta, and where to send feedback (the spec is written; the domain and 16 questions are open)
 - [ ] Windows code signing and Apple notarisation, when certificates exist (the tester saw Microsoft's download warning; the owner has a guide to doing it cheaply and will decide when)
@@ -492,6 +519,14 @@ Step 1: "other" files, carried along
 - [x] The backup's layout at the destination says where other files go (`originals/Other files`, in their folders), and the guide note explains it
 - [x] On the command line and in the API; readable by an AI agent, which cannot change the list
 
+Step 1b: music a kind of its own (asked for by the owner: "I'd quite like music to be a top level type")
+
+- [x] Music is a kind of its own beside photos and videos: 33 built-in endings in two tiers, found by ending alone and never opened, a backup not for music passing it over exactly as before
+- [x] "What do you want to back up?" asked up front with Photos, Videos and Music when a backup is made, a "Backing up: … Change" line on the first step, and Music in Settings and each source's own choices
+- [x] A backup of music alone keeps its folders; music always keeps its folders under `originals/Music`, beside photos arranged by date
+- [x] The words follow the backup: "Find your music", "1,204 tracks", on the screens, the command line and for agents
+- [x] Every backup before is for no music, and endings a person added as other files stay theirs
+
 Step 2: music done properly (later, and only if step 1 is used for music)
 
 - [ ] Read artist, album, title, track and year from the file's tags, without changing the file
@@ -592,6 +627,7 @@ Someone choosing where to back up to often does not have anywhere yet. Stratus, 
 - [x] With no connection, a plain link and a sentence saying prices need one; never stale figures
 - [x] Credit to Stratus and its author where it is shown
 - [x] The page is another site shown inside Keevoro: it must not be able to reach Keevoro's own commands, and nothing about the person's backup is sent to it beyond the size and currency
+- [x] Keevoro's own comparison screen in place of the page: Stratus's prices fetched by Keevoro (through the proxy, with its key lightly hidden, kept nowhere), cheapest first, with the size and currency to change, the cheapest Keevoro can use marked, and "Set this up" for each Keevoro backs up to
 
 Google Cloud Storage
 
@@ -613,7 +649,7 @@ The owner's words: "At work we now have an icon that allows users to report bugs
 - [ ] No account needed to send one: a small receiving service files it as an issue on the project
 - [ ] The owner approves each one: yes, no, or later
 - [ ] An AI builds what was approved and it goes through the same checks on Windows and a Mac as every release
-- [ ] The person who reported it hears when it ships. Keevoro's side is done: "Your reports" in Settings, Help, and `keevoro reports`, ask how each is getting on and say "Done in version 0.47.0"
+- [ ] The person who reported it hears when it ships. Keevoro's side is done: "Your reports" in Help, and `keevoro reports`, ask how each is getting on and say "Done in version 0.47.0"
 - [ ] Decided before building: where reports are received; how much may go out without the owner's say (nothing at first; anything touching how files are copied or proved always waits for the owner); and how abuse and repeats are kept out
 
 ### Scheduled and repeat backups
@@ -621,13 +657,13 @@ The owner's words: "At work we now have an icon that allows users to report bugs
 Today a backup runs when someone presses "Back up now". These make it run by itself, which is what turns a one-off rescue into something that keeps photos safe as new ones are taken.
 
 - [x] Repeat a backup on a schedule: every day, every week, or every month, at a time the person chooses (0.42, while the app is open)
-- [x] Each run looks through the sources again first, then sends only what is new (0.42; a full look each time until quick looking-again, below)
-- [ ] Run when a known source is plugged in (a camera card, a drone's drive), with a choice of "ask me" or "just do it". The first half is built: Keevoro notices a drive arriving (`keevoro_api::places::if_changed` gives the drives that `arrived`, and on Windows `watch_for_drives` hears the system's notice); what is left is matching an arrival against each backup's sources and asking
+- [x] Each run looks through the sources again first, then sends only what is new (0.42; quickly since 0.49, reading only what is new or changed)
+- [x] Run when a known source is plugged in (a camera card, a drone's drive): "Back up when this is plugged in" (0.49; "ask me" is left)
 - [ ] Run when a destination comes back (a backup drive plugged in, the network returns) if a run was missed
 - [x] Carry on in the background with the window closed: an icon by the clock, and a way to start with the computer (0.45: closing hides to the icon where one shows; Pause, Back up now and Settings from its menu)
 - [x] Say what happened: a notification when a run finishes (0.45: when something was sent, waits for your say, or could not be done; quiet otherwise; a setting to turn them off)
 - [ ] Louder when a destination has not been reached for a while (`NOT_REACHED_FOR`), with the attention icon kept until Keevoro is opened
-- [ ] Be a good guest: wait while on battery, on a metered connection, or while the computer is busy, and never start two runs at once
+- [x] Be a good guest: wait while on battery, on a metered connection, or while the computer is busy, and never start two runs at once (0.49: metered on Windows, battery below half, and the hours chosen)
 - [x] Never back up without the person's say on anything new: files a schedule finds are backed up, but newly found duplicates and set-aside pictures still follow the same rules (0.42: `keevoro run --unattended` holds back a backup never asked how to arrange it, reading from cloud storage costing about £1 or more, and a backup drive that looks emptied or replaced; lists set-aside pictures, new copies and another drive at a source's place)
 - [x] Show the next run and the last few on the backup screen, with "Run now" and "Skip the next one" (0.42)
 - [x] A missed run (the computer was off) is caught up at the next chance, once, not once per run missed (0.42, when the app is next open)
@@ -635,20 +671,25 @@ Today a backup runs when someone presses "Back up now". These make it run by its
 
 What is left of backing up by itself, in the order of the plan (the owner's decisions are in the plan's section 9):
 
-- [ ] Quick looking-again: a file whose path, size and modified time match the last look is not opened (catalog step 15, `items.modified`), with a full look every 30 days and "Look through every file again" under Advanced
+- [x] Quick looking-again: a file whose path, size and modified time match the last look is not opened (catalog step 16, `items.modified`, `keevoro_scan::Known`), with every file read again 30 days after the last full look (`full_look:<root>`, `keevoro_core::unattended::look_quickly`). Only a backup by itself looks quickly: Look again, pressed by a person, still reads every file, so no "Look through every file again" button is needed
 - [x] Running with the window closed (0.45): the icon by the clock and its menu (`tray.rs`, from `keevoro_api::glance`), hiding to it on closing and, if asked, on minimising (`closing.rs`), one instance, starting with the computer (`--in-background`, never without the person's say), the first-close dialog, quitting while work is in hand asking first, `window.json` (new file), Settings "When you close Keevoro", off by default on Linux, and a Mac coming back on the new version after an update
 - [ ] Left from running with the window closed: a Mac test of the Launch Agent and menu-bar icon; a timed pause shown in "What Keevoro is doing" as well as the foot; "Update when this backup finishes" waiting with the window closed (today the update waits only while the window is open); on battery and metered choices in Settings; `keevoro background` for the command line
-- [ ] Catching up when a destination returns (`owed`, `Saved::reachable_now`, backoff), louder notices when one has not been reached for `NOT_REACHED_FOR`, and "While you were away" (`schedule.away`, `keevoro away`); "Also when a backup drive comes back" ticked by default
-- [ ] A known source plugged in: `sources.on_arrival` (ask, or just do it), the settle time and one run per ten minutes, Linux and macOS volume ids for `mark:`, moving a source whose drive got a new letter (`Catalog::move_source` is there); "just do it" on battery waits, with "Back up now anyway" (the owner's decision)
-- [ ] The rest of the good guest: a metered connection (`keevoro_frame::network::metered`, WinRT on Windows, Network.framework on a Mac; nothing says a connection is metered yet, so a run never waits for one), macOS battery, the per-file hold in `Going` when the laptop goes onto battery mid-run, and the first run's size and time in the schedule dialog
+- [x] "While you were away" (`schedule.away`, `keevoro away`, `ui/src/away.tsx`): each run since the window was last seen, what it caught up (`Attempt::missed`), a run still to catch up, and what waits for your say
+- [ ] Catching up when a destination returns (`owed`, `Saved::reachable_now`, backoff), louder notices when one has not been reached for `NOT_REACHED_FOR`; "Also when a backup drive comes back" ticked by default
+- [x] A known source plugged in (`sources.on_arrival`, `keevoro sources on-arrival`, `ui/src/onArrival.tsx`): a switch per drive source, the settle time and one run per ten minutes (`keevoro_core::arrival`), looking through that source alone, never paused, never a different drive at its place, a notice as it starts
+- [ ] Left from a known source plugged in: "Ask me" as well as the switch; Linux and macOS volume ids for `mark:` (Linux uses the device number today, which a card may not keep); moving a source whose drive got a new letter (`Catalog::move_source` is there)
+- [x] Good manners (`background.settings`, `background.json`, `keevoro background`): a metered connection (`keevoro_frame::network::metered`, the Network List Manager's connection cost on Windows; elsewhere said as not known), on battery only below half charged (`BATTERY_LOW`, Windows and Linux), "Only between these hours" (`Hours`, for runs that come round by themselves), each wait said on the backup screen and the tray tooltip, with "Back up now anyway" (`run_by_itself_anyway`, `keevoro run --unattended --anyway`)
+- [ ] The rest of the good guest: metered on a Mac (Network.framework) and Linux (NetworkManager), macOS battery, the per-file hold in `Going` when the laptop goes onto battery mid-run, and the first run's size and time in the schedule dialog
 - [ ] `keevoro run --unattended` with no backup named running every backup with a schedule, one after another
 
 ### The catalog (Keevoro's own record of a backup)
 
 The catalog is one SQLite file per backup, `.keevoro/catalog.sqlite`. Losing it never loses a photo, but it does lose choices that cannot be found again by looking: what was unticked, what was rescued from the set-aside list, file-type choices, the destinations and the history.
 
-- [ ] Keep a copy of the catalog inside each destination, written at the end of every backup, so a backup carries its own record
-- [ ] Open a backup from the copy at its destination: on a new computer, or after the catalog here is lost
+- [x] Keep a copy of the catalog inside each destination, written at the end of every backup, so a backup carries its own record
+- [x] Open a backup from the copy at its destination: on a new computer, or after the catalog here is lost
+- [ ] Make the notes again from the files themselves when a backup has none, or both copies are damaged, reading each file for its fingerprint, with Pause and Stop
+- [ ] Connect a cloud storage source again on a new computer, with its keys
 - [ ] Check the catalog for damage when a backup is opened, and say so plainly if it is damaged
 - [ ] Offer to rebuild a damaged catalog: from the copy at a destination if there is one, otherwise by looking through the sources again
 - [x] Use SQLite's write-ahead mode, so the screen can read counts while a backup writes, without queueing

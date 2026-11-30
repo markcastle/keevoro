@@ -123,14 +123,7 @@ fn allowed(keevoro: &Keevoro, op: Op, backup: Option<&str>, mut request: Value) 
         // record by the work itself, so they are checked and not passed on.
         Op::SourcesLookAgain => {
             let one = request.get("source").and_then(Value::as_i64);
-            let sources = keevoro.backups().open(backup)?.sources()?;
-            for source in sources.iter().filter(|s| one.is_none_or(|id| s.id == id)) {
-                if source.bucket.is_some() {
-                    return Err(Error::refused(BUCKET_FOR_THE_PERSON));
-                }
-                // One set aside is looked for where it was.
-                may_look_in(&access, source.set_aside_from.as_ref().unwrap_or(&source.root))?;
-            }
+            may_look_again(&access, &keevoro.backups().open(backup)?.sources()?, one)?;
         }
         Op::PhotosPicture if !text(&request, "file").is_empty() => look_in(&access, &mut request, "file")?,
         Op::SourcesLeaveOut => match text(&request, "folder") {
@@ -145,7 +138,25 @@ fn allowed(keevoro: &Keevoro, op: Op, backup: Option<&str>, mut request: Value) 
                 may_look_in(&access, &file.display().to_string())?;
             }
         }
-        Op::DestinationsAdd => match text(&request, "kind") {
+        // Reading what is at a place: one allowed to look in or back up to.
+        Op::BackupsFindAt => match text(&request, "kind") {
+            "r2" | "s3" | "gcs" | "endpoint" => {}
+            _ => {
+                place(&request)?;
+                let real = checked(
+                    &request,
+                    "place",
+                    |p| {
+                        access
+                            .real_place_to_back_up_to(p)
+                            .or_else(|| access.real_place_to_look_in(p))
+                    },
+                    "look in",
+                )?;
+                put(&mut request, "place", real);
+            }
+        },
+        Op::DestinationsAdd | Op::BackupsOpenFrom => match text(&request, "kind") {
             "r2" | "s3" | "gcs" | "endpoint" => {}
             // A folder, or a kind not understood, which the operation will
             // refuse: either way the place is judged as a folder first.
@@ -164,6 +175,10 @@ fn allowed(keevoro: &Keevoro, op: Op, backup: Option<&str>, mut request: Value) 
                 if let Some(folder) = &destination.folder {
                     may_back_up_to(&access, folder)?;
                 }
+            }
+            // A backup looks through every source for anything new first.
+            if op == Op::BackupRun {
+                may_look_again(&access, &opened.sources()?, None)?;
             }
         }
         _ => {}
@@ -234,6 +249,19 @@ fn asks_for_anything(request: &Value) -> bool {
     }
 }
 
+/// Refuses unless an agent may look through again each of `sources` (only
+/// `one`, when given): never a bucket, which is the person's to read.
+fn may_look_again(access: &AgentAccess, sources: &[keevoro_engine::SourceView], one: Option<i64>) -> Result<()> {
+    for source in sources.iter().filter(|s| one.is_none_or(|id| s.id == id)) {
+        if source.bucket.is_some() {
+            return Err(Error::refused(BUCKET_FOR_THE_PERSON));
+        }
+        // One set aside is looked for where it was.
+        may_look_in(access, source.set_aside_from.as_ref().unwrap_or(&source.root))?;
+    }
+    Ok(())
+}
+
 fn may_look_in(access: &AgentAccess, place: &str) -> Result<()> {
     match access.may_look_in(Path::new(place)) {
         true => Ok(()),
@@ -254,10 +282,10 @@ fn not_allowed(place: &str, to: &str) -> Error {
     ))
 }
 
-/// The storage keys a request carries, so that they can be taken out of
+/// The keys and passwords a request carries, so that they can be taken out of
 /// anything said about it.
 fn keys_in(request: &Value) -> Vec<String> {
-    ["accessKeyId", "secretAccessKey"]
+    ["accessKeyId", "secretAccessKey", "code", "token", "password"]
         .iter()
         .filter_map(|field| request.get(field))
         .map(|key| match key {
@@ -406,6 +434,7 @@ mod tests {
             call_for_agent(k, op, None, json!({})).unwrap();
         }
         assert_eq!(call_for_agent(k, Op::BackupPreviews, None, json!({})).unwrap(), true);
+        assert_eq!(call_for_agent(k, Op::BackupTinyImages, None, json!({})).unwrap(), false);
 
         // Anything that changes something is refused, saying how to allow it.
         for (op, request) in [
@@ -415,6 +444,7 @@ mod tests {
                 json!({ "collection": "Holidays / Cornwall", "keep": false }),
             ),
             (Op::BackupPreviews, json!({ "wanted": false })),
+            (Op::BackupTinyImages, json!({ "leftOut": true })),
             (Op::JobsPause, json!({})),
             (Op::BackupRun, json!({})),
             (
@@ -560,6 +590,11 @@ mod tests {
         let e = refused(call_for_agent(k, Op::BackupRun, None, json!({})));
         assert!(e.contains("back up to"), "{e}");
         refused(call_for_agent(k, Op::BackupCheck, None, json!({})));
+        // A backup looks through its sources first, so an agent may start
+        // one only when it may look in every one of them.
+        allow(k, &[], &[&usb], true);
+        let e = refused(call_for_agent(k, Op::BackupRun, None, json!({})));
+        assert!(e.contains("look in") && e.contains("Card"), "{e}");
         keevoro.wait_for_jobs();
     }
 

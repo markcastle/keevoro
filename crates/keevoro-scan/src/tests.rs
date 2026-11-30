@@ -971,13 +971,19 @@ mod other_files {
         t.add("Documents/notes.txt", b"not on the list");
         t.add("photo.jpg", &plain_jpeg(1));
 
-        let before = t.scan();
+        // A backup that is not for music.
+        let not_music = ScanOptions {
+            kinds: Kinds::default().without_music(),
+            ..ScanOptions::default()
+        };
+        let before = scan(t.root(), &not_music, &mut |_| {});
         let kinds: Vec<MediaKind> = before.items.iter().map(|i| i.kind).collect();
         assert_eq!(
             kinds,
             [MediaKind::Photo, MediaKind::Photo],
             "nothing is carried until a person adds a kind"
         );
+        assert_eq!(before.other_files, 3, "the song passed over unopened, as ever");
         let r = scan_with(&t, &with_others(&["pdf", "flac", "dat"]));
         assert_eq!(r.items.len(), 4, "{:?}", r.items);
         let root_name = t.root().file_name().unwrap().to_string_lossy().to_string();
@@ -1003,6 +1009,54 @@ mod other_files {
             assert_eq!(found.date.map(|d| d.source), Some(DateSource::Modified));
         }
         assert_eq!(item(&r, "photo.jpg").kind, MediaKind::Photo, "photos as ever");
+    }
+
+    #[test]
+    fn music_is_found_by_its_ending_never_opened_and_kept_in_its_folders() {
+        let t = Tree::new();
+        // A JPEG inside, named as music: the ending decides, and nothing
+        // inside is looked at.
+        t.add("Music/The Made-Up Band/Pretend Songs/Track 01.mp3", &plain_jpeg(3));
+        t.add("Music/The Made-Up Band/Pretend Songs/Track 02.flac", &[7u8; 64]);
+        t.add(
+            "Music/The Made-Up Band/Pretend Songs/album.cue",
+            b"FILE \"Track 02.flac\" WAVE",
+        );
+        t.add("Music/Old.mod", &[0u8; 1]);
+        t.add("photo.jpg", &plain_jpeg(1));
+        let music = ScanOptions {
+            kinds: Kinds::default().wanted_by(keevoro_core::Wants::only(MediaKind::Music)),
+            ..ScanOptions::default()
+        };
+        let r = scan(t.root(), &music, &mut |_| {});
+        let names: Vec<&str> = r
+            .items
+            .iter()
+            .map(|i| i.path.file_name().unwrap().to_str().unwrap())
+            .collect();
+        assert_eq!(
+            names.len(),
+            3,
+            "{names:?}: no photo, and .mod is still a camcorder video"
+        );
+        let root_name = t.root().file_name().unwrap().to_string_lossy().to_string();
+        for (name, mime) in [
+            ("Track 01.mp3", "audio/mpeg"),
+            ("Track 02.flac", "audio/x-flac"),
+            ("album.cue", "text/x-cue"),
+        ] {
+            let found = item(&r, name);
+            assert_eq!(found.kind, MediaKind::Music, "{name}");
+            assert_eq!(found.mime, mime, "{name}: from the ending, never sniffed");
+            assert_eq!(
+                found.folder.album,
+                [root_name.as_str(), "Music", "The Made-Up Band", "Pretend Songs"],
+                "{name}: its folders as they are"
+            );
+            assert_eq!(found.date.map(|d| d.source), Some(DateSource::Modified));
+            assert_eq!((found.width, found.height, found.junk), (None, None, None));
+            assert!(found.hashed);
+        }
     }
 
     #[test]
@@ -1136,4 +1190,238 @@ fn a_drive_unplugged_part_way_stops_the_search_and_is_not_taken_for_unreadable_f
     let whole = scan(&card, &ScanOptions::default(), &mut |_| {});
     assert!(!whole.gone);
     assert_eq!(whole.items.len(), 2000);
+}
+
+mod looking_again_quickly {
+    use super::*;
+
+    fn again(t: &Tree, before: &ScanReport) -> ScanReport {
+        scan(
+            t.root(),
+            &ScanOptions {
+                known: Some(Arc::new(Known::from_items(before.items.clone()))),
+                ..ScanOptions::default()
+            },
+            &mut |_| {},
+        )
+    }
+
+    /// Writes other bytes of the same length, and puts its modified time
+    /// back as it was: only a look that opens it can tell.
+    fn change_inside_only(path: &Path, fill: u8) {
+        let when = fs::metadata(path).unwrap().modified().unwrap();
+        fs::write(path, plain_jpeg(fill)).unwrap();
+        fs::File::options()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_modified(when)
+            .unwrap();
+    }
+
+    #[test]
+    fn a_file_with_the_same_size_and_time_is_taken_as_found_without_being_opened() {
+        let t = Tree::new();
+        let photo = t.add("DCIM/IMG_0048.jpg", &plain_jpeg(1));
+        t.add("DCIM/IMG_0049.jpg", &plain_jpeg(2));
+        let first = scan(t.root(), &ScanOptions::default(), &mut |_| {});
+        assert!(item(&first, "IMG_0048.jpg").modified.is_some());
+        assert_eq!(first.unchanged, 0);
+
+        change_inside_only(&photo, 9);
+        let quick = again(&t, &first);
+        assert_eq!(quick.unchanged, 2);
+        assert_eq!(
+            item(&quick, "IMG_0048.jpg").blake3,
+            item(&first, "IMG_0048.jpg").blake3,
+            "not opened, so taken as it was found"
+        );
+        let full = scan(t.root(), &ScanOptions::default(), &mut |_| {});
+        assert_ne!(item(&full, "IMG_0048.jpg").blake3, item(&first, "IMG_0048.jpg").blake3);
+    }
+
+    #[test]
+    fn a_file_whose_size_or_time_changed_or_that_is_new_is_read() {
+        let t = Tree::new();
+        let bigger = t.add("DCIM/IMG_0048.jpg", &plain_jpeg(1));
+        let touched = t.add("DCIM/IMG_0049.jpg", &plain_jpeg(2));
+        let first = scan(t.root(), &ScanOptions::default(), &mut |_| {});
+
+        let mut more = plain_jpeg(3);
+        more.extend_from_slice(&[0; 10]);
+        let when = fs::metadata(&bigger).unwrap().modified().unwrap();
+        fs::write(&bigger, more).unwrap();
+        fs::File::options()
+            .write(true)
+            .open(&bigger)
+            .unwrap()
+            .set_modified(when)
+            .unwrap();
+        let later = fs::metadata(&touched).unwrap().modified().unwrap() + std::time::Duration::from_secs(7);
+        fs::write(&touched, plain_jpeg(4)).unwrap();
+        fs::File::options()
+            .write(true)
+            .open(&touched)
+            .unwrap()
+            .set_modified(later)
+            .unwrap();
+        t.add("DCIM/IMG_0050.jpg", &plain_jpeg(5));
+
+        let quick = again(&t, &first);
+        assert_eq!(quick.unchanged, 0);
+        assert_eq!(quick.items.len(), 3);
+        for name in ["IMG_0048.jpg", "IMG_0049.jpg"] {
+            assert_ne!(item(&quick, name).blake3, item(&first, name).blake3, "{name}");
+        }
+    }
+
+    #[test]
+    fn what_cannot_be_sure_is_read_a_file_with_no_time_kept_or_known_only_by_a_quick_fingerprint() {
+        let t = Tree::new();
+        let photo = t.add("DCIM/IMG_0048.jpg", &big_photo(400_000, 1));
+        let first = scan(t.root(), &quick(), &mut |_| {});
+        assert!(!item(&first, "IMG_0048.jpg").hashed);
+        change_inside_only_big(&photo);
+
+        // Whole fingerprints wanted: a quick one is not enough.
+        let whole = again(&t, &first);
+        assert_eq!(whole.unchanged, 0);
+        assert!(item(&whole, "IMG_0048.jpg").hashed);
+
+        // Found by a version that kept no time: read.
+        let mut no_time = first.clone();
+        no_time.items[0].modified = None;
+        let read = scan(
+            t.root(),
+            &ScanOptions {
+                known: Some(Arc::new(Known::from_items(no_time.items))),
+                ..quick()
+            },
+            &mut |_| {},
+        );
+        assert_eq!(read.unchanged, 0);
+        assert_ne!(item(&read, "IMG_0048.jpg").blake3, item(&first, "IMG_0048.jpg").blake3);
+    }
+
+    fn change_inside_only_big(path: &Path) {
+        let when = fs::metadata(path).unwrap().modified().unwrap();
+        fs::write(path, big_photo(400_000, 2)).unwrap();
+        fs::File::options()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_modified(when)
+            .unwrap();
+    }
+
+    #[test]
+    fn a_kind_switched_off_since_is_still_passed_over() {
+        let t = Tree::new();
+        t.add("DCIM/IMG_0048.jpg", &plain_jpeg(1));
+        let first = scan(t.root(), &ScanOptions::default(), &mut |_| {});
+        let mut kinds = keevoro_core::FileKinds::default();
+        let off = keevoro_core::KindChange {
+            on: Some(false),
+            ..Default::default()
+        };
+        kinds.change("jpg", &off).unwrap();
+        let quick = scan(
+            t.root(),
+            &ScanOptions {
+                known: Some(Arc::new(Known::from_items(first.items.clone()))),
+                kinds: kinds.lookup(),
+                ..ScanOptions::default()
+            },
+            &mut |_| {},
+        );
+        assert!(quick.items.is_empty());
+    }
+}
+
+/// A Photoshop file's header, which says how big the picture is.
+fn psd_header(width: u32, height: u32) -> Vec<u8> {
+    let mut v = b"8BPS".to_vec();
+    v.extend_from_slice(&1u16.to_be_bytes());
+    v.extend_from_slice(&[0; 6]);
+    v.extend_from_slice(&3u16.to_be_bytes());
+    v.extend_from_slice(&height.to_be_bytes());
+    v.extend_from_slice(&width.to_be_bytes());
+    v.extend_from_slice(&8u16.to_be_bytes());
+    v.extend_from_slice(&3u16.to_be_bytes());
+    v.extend(std::iter::repeat_n(0u8, 200));
+    v
+}
+
+/// A movie with a header saying when it was recorded, behind a first box
+/// nothing recognises, so only its name says it is a video.
+fn movie_known_only_by_name() -> Vec<u8> {
+    let movie = video::tests::mp4_recorded_at(1_247_605_802, 0, false);
+    // The ftyp box is the first 24 bytes; an empty box of the same size
+    // takes its place.
+    let mut free = 24u32.to_be_bytes().to_vec();
+    free.extend_from_slice(b"free");
+    free.extend_from_slice(&[0; 16]);
+    [free, movie[24..].to_vec()].concat()
+}
+
+#[test]
+fn a_kind_keevoro_cannot_read_is_found_and_backed_up_without_being_read_for_a_date_or_size() {
+    let t = Tree::new();
+    t.add("Edits/layers.psd", &psd_header(4000, 3000));
+    t.add("Edits/IMG_0048.TGA", &[0u8, 0, 2, 0, 0, 0, 0, 0, 0, 0]);
+    t.add("Film/A001.mxf", &movie_known_only_by_name());
+    t.add("Film/00001.MTS", &movie_known_only_by_name());
+    t.add("Film/script.ts", b"export const take = 1\n");
+    let r = t.scan();
+    assert_eq!(r.items.len(), 4, "{:?}", r.items);
+    let psd = item(&r, "layers.psd");
+    assert_eq!(
+        (psd.kind, psd.mime.as_str()),
+        (MediaKind::Photo, "image/vnd.adobe.photoshop")
+    );
+    assert_eq!(
+        (psd.width, psd.height),
+        (None, None),
+        "its header is not read for a size"
+    );
+    assert!(psd.blake3.is_some(), "fingerprinted, to be backed up exactly");
+    let tga = item(&r, "IMG_0048.TGA");
+    assert_eq!((tga.kind, tga.mime.as_str()), (MediaKind::Photo, "application/x-tga"));
+    assert_eq!(tga.junk, None);
+    // The same movie, read for its date as a camcorder's is, and not as a
+    // kind Keevoro cannot read.
+    let mts = item(&r, "00001.MTS").date.unwrap();
+    assert_eq!(mts.source, DateSource::Video);
+    let mxf = item(&r, "A001.mxf");
+    assert_eq!(mxf.kind, MediaKind::Video);
+    assert_ne!(mxf.date.unwrap().source, DateSource::Video, "not read for a date");
+    // A person's own kind is read, as their kinds always were.
+    let mut kinds = keevoro_core::FileKinds::default();
+    kinds.add("pss", MediaKind::Photo).unwrap();
+    t.add("Edits/copy.pss", &psd_header(4000, 3000));
+    let r = scan_with(&t, &kinds);
+    assert_eq!(item(&r, "copy.pss").width, Some(4000));
+}
+
+#[test]
+fn an_unsure_ending_left_off_is_still_kept_when_a_photo_is_inside_and_found_by_name_once_on() {
+    let t = Tree::new();
+    t.add("Old/renamed.dat", &plain_jpeg(4));
+    t.add("Old/disc.dat", &[9u8; 300]);
+    let r = t.scan();
+    assert_eq!(r.items.len(), 1, "{:?}", r.items);
+    assert_eq!(item(&r, "renamed.dat").kind, MediaKind::Photo);
+    let mut kinds = keevoro_core::FileKinds::default();
+    let on = keevoro_core::KindChange {
+        on: Some(true),
+        ..Default::default()
+    };
+    kinds.change("dat", &on).unwrap();
+    let r = scan_with(&t, &kinds);
+    assert_eq!(
+        item(&r, "renamed.dat").kind,
+        MediaKind::Photo,
+        "what is inside still decides"
+    );
+    assert_eq!(item(&r, "disc.dat").kind, MediaKind::Video);
 }

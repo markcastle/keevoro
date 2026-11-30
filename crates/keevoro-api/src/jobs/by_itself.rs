@@ -22,7 +22,7 @@
 //!   usual lock keeps every other program off the backup while it runs.
 
 use super::backing_up::{send_and_record, ByItselfSoFar};
-use super::looking::{self, ToLook};
+use super::looking;
 use super::{spawn, Context, Job, JobHandle, JobKind, Listener, Outcome, Said, SendEvent};
 use crate::backup::Backup;
 use crate::backups::Named;
@@ -76,8 +76,9 @@ impl Signals for ThisComputer {
         StartFacts {
             on_battery: conditions.on_battery,
             others_cpu: conditions.others_cpu,
-            // Not known yet on any computer: never a reason to wait.
-            metered: None,
+            // Known on Windows; elsewhere never a reason to wait.
+            metered: keevoro_frame::network::metered(),
+            battery_percent: keevoro_frame::quiet::battery_percent(),
             ..StartFacts::default()
         }
     }
@@ -134,6 +135,51 @@ impl Keevoro {
         if_due: bool,
         listener: Option<Listener>,
     ) -> Result<JobHandle> {
+        let asked = Asked {
+            occasion,
+            wait_minutes,
+            if_due,
+            only: None,
+            anyway: false,
+        };
+        self.start_by_itself(backup, asked, listener)
+    }
+
+    /// Backs up by itself now, as the schedule would, without waiting for a
+    /// good moment: "Back up now anyway".
+    pub fn run_by_itself_anyway(&self, backup: &Named, occasion: Occasion) -> Result<JobHandle> {
+        let asked = Asked {
+            occasion,
+            wait_minutes: 0,
+            if_due: false,
+            only: None,
+            anyway: true,
+        };
+        self.start_by_itself(backup, asked, None)
+    }
+
+    /// Backs up by itself because the source `source` was plugged in:
+    /// looks through that source alone, then sends what is new. Waits at
+    /// most `wait_minutes` for a good moment.
+    pub fn run_by_itself_for_source(&self, backup: &Named, source: i64, wait_minutes: u32) -> Result<JobHandle> {
+        let asked = Asked {
+            occasion: Occasion::SourceArrived,
+            wait_minutes,
+            if_due: false,
+            only: Some(source),
+            anyway: false,
+        };
+        self.start_by_itself(backup, asked, None)
+    }
+
+    fn start_by_itself(&self, backup: &Named, asked: Asked, listener: Option<Listener>) -> Result<JobHandle> {
+        let Asked {
+            occasion,
+            wait_minutes,
+            if_due,
+            only,
+            anyway,
+        } = asked;
         let lock = OneAtATime::take(&self.data)?.ok_or_else(|| Error::busy(ONE_AT_A_TIME))?;
         let ctx = self.context();
         let job = ctx.jobs.begin_by_itself(backup, occasion, listener)?;
@@ -147,6 +193,9 @@ impl Keevoro {
             backup: backup.clone(),
             occasion,
             if_due,
+            only,
+            anyway,
+            config: self.backups().config_folder().to_path_buf(),
             wait: Duration::from_secs(u64::from(wait_minutes) * 60),
             signals: self.signals.clone(),
             window_used: self.window_used.clone(),
@@ -160,12 +209,13 @@ impl Keevoro {
             let one_at_a_time = lock;
             // A guest's work: everything else on the computer comes first.
             keevoro_frame::quiet::lower_this_threads_priority();
-            let (last, slot, ran) = match run.what_to_do(ctx) {
-                Plan::NotDue { said, passed } => (run.end(ctx, job, Ending::NotDue(said)), passed, false),
+            let (last, slot, ran, missed) = match run.what_to_do(ctx) {
+                Plan::NotDue { said, passed } => (run.end(ctx, job, Ending::NotDue(said)), passed, false, 0),
                 Plan::Go {
                     slot,
                     occasion,
                     said_first,
+                    missed,
                 } => {
                     let _ = Backup::open(&run.backup.home).and_then(|b| b.forget_last_summary());
                     ctx.log.say(&format!(
@@ -173,10 +223,10 @@ impl Keevoro {
                         run.backup.name,
                         occasion.words()
                     ));
-                    (run.go(ctx, job, &tracker, occasion, said_first), slot, true)
+                    (run.go(ctx, job, &tracker, occasion, said_first), slot, true, missed)
                 }
             };
-            run.remember(ctx, &last, slot, ran);
+            run.remember(ctx, &last, slot, ran, missed);
             if ran {
                 super::duplicates::start(ctx, &run.backup, None, super::duplicates::Why::AfterRunningByItself);
             }
@@ -185,6 +235,19 @@ impl Keevoro {
         })?;
         Ok(handle)
     }
+}
+
+/// How a run by itself was asked for.
+struct Asked {
+    occasion: Occasion,
+    /// How long it may wait for a good moment.
+    wait_minutes: u32,
+    /// Only if its schedule has a run due.
+    if_due: bool,
+    /// Only this source is looked through.
+    only: Option<i64>,
+    /// Start without waiting for a good moment.
+    anyway: bool,
 }
 
 /// What a run by itself does, once it holds the lock.
@@ -200,6 +263,8 @@ enum Plan {
         slot: Option<jiff::Timestamp>,
         occasion: Occasion,
         said_first: Vec<String>,
+        /// How many slots before this one were missed.
+        missed: usize,
     },
 }
 
@@ -208,6 +273,13 @@ struct Run {
     backup: Named,
     occasion: Occasion,
     if_due: bool,
+    /// Only this source is looked through (one just plugged in).
+    only: Option<i64>,
+    /// Start without waiting for a good moment, as the person asked.
+    anyway: bool,
+    /// Keevoro's config folder, where how a backup by itself behaves as a
+    /// guest is kept (`crate::manners`).
+    config: PathBuf,
     wait: Duration,
     signals: Arc<dyn Signals>,
     window_used: Arc<AtomicI64>,
@@ -227,6 +299,7 @@ impl Run {
                 slot: None,
                 occasion: self.occasion,
                 said_first: Vec::new(),
+                missed: 0,
             };
         };
         let schedule = crate::schedule::schedule_of(&catalog).ok().flatten();
@@ -234,6 +307,7 @@ impl Run {
         let mut said_first = Vec::new();
         let mut slot = None;
         let mut occasion = self.occasion;
+        let mut missed_before = 0;
         if self.if_due {
             let Some(schedule) = schedule else {
                 return Plan::NotDue {
@@ -244,6 +318,7 @@ impl Run {
             match keevoro_core::schedule::due(&schedule, &record.rules(), &zone, now) {
                 keevoro_core::schedule::Due::Now { slot: due, missed } => {
                     slot = Some(due);
+                    missed_before = missed;
                     occasion = if missed > 0 {
                         Occasion::CatchUp
                     } else {
@@ -297,12 +372,13 @@ impl Run {
             slot,
             occasion,
             said_first,
+            missed: missed_before,
         }
     }
 
     /// Writes down how a run ended: what its schedule has accounted for,
     /// and a line in its last few.
-    fn remember(&self, ctx: &Context, last: &Said, slot: Option<jiff::Timestamp>, it_ran: bool) {
+    fn remember(&self, ctx: &Context, last: &Said, slot: Option<jiff::Timestamp>, it_ran: bool, missed: usize) {
         let Said::Send(last) = last else { return };
         let (now, zone) = (self.clock.now(), self.clock.zone());
         let (outcome, ran) = if it_ran {
@@ -336,6 +412,7 @@ impl Run {
                     why: self.occasion.words().to_string(),
                     outcome: outcome.to_string(),
                     said: said_in_a_line(last),
+                    missed,
                 });
             }
             crate::schedule::keep_record(&catalog, &record)
@@ -357,52 +434,24 @@ impl Run {
         occasion: Occasion,
         said_first: Vec<String>,
     ) -> Said {
-        if let Some(not_now) = self.wait_for_a_good_moment(job) {
+        if let Some(not_now) = self.wait_for_a_good_moment(job, occasion) {
             return self.end(ctx, job, not_now);
         }
         if job.stopped() {
             return self.end(ctx, job, Ending::Stopped);
         }
-        let home = &self.backup.home;
-        let found_before = found_paths(home);
-        let to_look = looking::what_to_look_again(&self.backup, None, None)
-            .map(|(to_look, _)| to_look)
-            .unwrap_or_else(|e| ToLook {
-                passed_over: vec![e.message],
-                ..ToLook::default()
-            });
-        let mut looked_again = Vec::new();
-        let mut passed_over = said_first;
-        passed_over.extend(to_look.passed_over.iter().cloned());
-        for step in &to_look.steps {
-            match looking::get_ready(ctx, home, step) {
-                Ok(said) => passed_over.extend(said),
-                Err(e) => {
-                    passed_over.push(e.message);
-                    continue;
-                }
-            }
-            let place = looking::place_of(step);
-            let said = looking::look_through(ctx, job, home, place, &self.how.kinds, &self.how.skip);
-            let real = std::fs::canonicalize(place).unwrap_or_else(|_| place.to_path_buf());
-            keevoro_engine::surveys::mark_out_of_date(&ctx.cache, &real);
-            if said.stopped || job.stopped() {
-                return self.end(ctx, job, Ending::Stopped);
-            }
-            if let Some(problem) = &said.problem {
-                passed_over.push(format!("{} couldn't be looked through: {problem}", said.name));
-            } else if let Some(unplugged) = &said.unplugged {
-                passed_over.push(unplugged.clone());
-                looked_again.push(said.name.clone());
-            } else {
-                looked_again.push(said.name.clone());
-            }
-            ctx.jobs.heard(job, Said::Scan(said), true);
+        let found_before = looking::found_paths(&self.backup.home);
+        let looked = looking::look_again_first(ctx, job, &self.backup, self.only, &self.how);
+        if looked.stopped {
+            return self.end(ctx, job, Ending::Stopped);
         }
-        for different in &to_look.different {
+        let looked_again = looked.looked_again;
+        let mut passed_over = said_first;
+        passed_over.extend(looked.passed_over);
+        for different in &looked.different {
             ctx.log.say(&different.said);
         }
-        let (facts, found) = match self.facts(&to_look, &found_before) {
+        let (facts, found) = match self.facts(&looked.different, &found_before) {
             Ok(facts) => facts,
             Err(e) => return self.end(ctx, job, Ending::Problem(e.message)),
         };
@@ -424,9 +473,9 @@ impl Run {
             &self.backup,
             tracker,
             JobKind::BackUp,
+            &passed_over,
             Some(ByItselfSoFar {
                 record,
-                said_first: passed_over,
                 waiting: waits.into_iter().map(|w| w.said).collect(),
             }),
         )
@@ -435,13 +484,20 @@ impl Run {
     /// Waits while the computer is on battery or busy, or the person is in
     /// Keevoro's window, for at most the time allowed. Gives why it did not
     /// run now, if it gave up.
-    fn wait_for_a_good_moment(&self, job: &Arc<Job>) -> Option<Ending> {
+    fn wait_for_a_good_moment(&self, job: &Arc<Job>, occasion: Occasion) -> Option<Ending> {
+        if self.anyway {
+            return None;
+        }
         let started = Instant::now();
         loop {
+            let manners = crate::manners::Manners::read(&self.config);
             let facts = StartFacts {
                 needs_internet: needs_internet(&self.backup.home),
                 window_used: self.window_used_ago(),
                 person_asked: self.occasion.person_asked(),
+                allow_battery: !manners.wait_on_battery,
+                allow_metered: !manners.wait_on_metered,
+                outside_hours: manners.outside_hours(occasion, self.clock.now(), &self.clock.zone()),
                 ..self.signals.now()
             };
             let Err(wait) = may_start(&facts) else {
@@ -468,7 +524,7 @@ impl Run {
 
     /// What the run knows before it sends anything, and what looking again
     /// found new, in words.
-    fn facts(&self, to_look: &ToLook, before: &HashSet<PathBuf>) -> Result<(Facts, Vec<String>)> {
+    fn facts(&self, different: &[super::DifferentDrive], before: &HashSet<PathBuf>) -> Result<(Facts, Vec<String>)> {
         let catalog = Catalog::open_in_library(&self.backup.home)?;
         let reports = catalog.load_reports().map_err(Error::from)?;
         let mut copies: HashMap<&str, usize> = HashMap::new();
@@ -478,6 +534,7 @@ impl Run {
             }
         }
         let (mut photos, mut videos, mut others, mut set_aside, mut new_copies) = (0, 0, 0, 0, 0);
+        let mut music = 0;
         for item in reports
             .iter()
             .flat_map(|r| &r.items)
@@ -487,6 +544,7 @@ impl Run {
                 keevoro_core::MediaKind::Photo => photos += 1,
                 keevoro_core::MediaKind::Video => videos += 1,
                 keevoro_core::MediaKind::Other => others += 1,
+                keevoro_core::MediaKind::Music => music += 1,
             }
             if item.junk.is_some() && !keevoro_engine::wanted(&catalog, item).unwrap_or(false) {
                 set_aside += 1;
@@ -499,13 +557,16 @@ impl Run {
                 new_copies += 1;
             }
         }
-        let found = if photos + videos + others == 0 {
+        let found = if photos + videos + others + music == 0 {
             vec!["Nothing new was found.".to_string()]
         } else {
-            vec![format!(
-                "New since the last look: {}.",
-                keevoro_core::words::files(photos, videos, others)
-            )]
+            let new = keevoro_core::words::Tally {
+                photos,
+                videos,
+                music,
+                others,
+            };
+            vec![format!("New since the last look: {}.", new.said())]
         };
         let reads_a_bucket = catalog.sources()?.iter().any(|s| s.bucket.is_some());
         let cost = if reads_a_bucket {
@@ -523,7 +584,7 @@ impl Run {
                 arrange_asked: catalog.arrange()?.is_some(),
                 new_set_aside: set_aside,
                 new_copies,
-                different_drives: to_look.different.iter().map(|d| d.name.clone()).collect(),
+                different_drives: different.iter().map(|d| d.name.clone()).collect(),
                 cost,
             },
             found,
@@ -584,14 +645,6 @@ enum Ending {
         record: keevoro_engine::history::ByItself,
         waiting: Vec<String>,
     },
-}
-
-/// Every file found on the backup's sources now, by where it is.
-fn found_paths(home: &Path) -> HashSet<PathBuf> {
-    Catalog::open_in_library(home)
-        .and_then(|c| c.load_reports_as_found())
-        .map(|reports| reports.into_iter().flat_map(|r| r.items).map(|i| i.path).collect())
-        .unwrap_or_default()
 }
 
 /// True when the backup reads or sends over the internet: a destination in

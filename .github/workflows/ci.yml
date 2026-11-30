@@ -98,12 +98,21 @@ jobs:
       - name: Install the test browser
         run: npx playwright install --with-deps chromium || npx playwright install chromium
       - run: npm run ui:test
+      # The gallery template that comes with Keevoro, with a made-up
+      # gallery, under the headers a published gallery is served with.
+      # See scripts/template-test.mjs.
+      - run: npm run template:test
+      # The gallery's Worker, exactly as the Cloudflare gallery plugin
+      # uploads it, in Cloudflare's own runtime (Miniflare), with Plain.
+      - run: npm run worker:test
       - name: Keep the screenshots
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: screens
-          path: ui/tests/screens
+          path: |
+            ui/tests/screens
+            ui/tests/template-screens
           if-no-files-found: ignore
 
   coverage:
