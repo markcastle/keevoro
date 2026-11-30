@@ -145,10 +145,9 @@ fn found_elsewhere(
     let mark = mark?;
     let disks = keevoro_engine::reach::disks_now();
     let at = keevoro_core::recognise::found_at(mark.disk.as_deref()?, &disks)?;
-    let place = match &mark.under {
-        Some(under) => at.join(under),
-        None => at.clone(),
-    };
+    // Where on the disk it was; unknown, it is not looked for.
+    let under = mark.under.as_deref()?;
+    let place = if under.is_empty() { at.clone() } else { at.join(under) };
     let place = std::fs::canonicalize(&place).ok()?;
     (place.is_dir() && place != source.root && !sources.iter().any(|s| s.root == place)).then_some(place)
 }
@@ -785,14 +784,16 @@ pub(super) fn look_through(
                 }
                 // And what its disk says of itself, with where on the
                 // disk the source is, so it is known under another letter.
-                let disks = keevoro_engine::reach::disks_now();
-                let on = keevoro_engine::reach::on_which(&report.root, &disks);
+                let disk = keevoro_engine::reach::disk_of(&report.root);
+                let under = disk.as_deref().and_then(|said| {
+                    keevoro_engine::reach::on_which(&report.root, said, &keevoro_engine::reach::disks_now())
+                });
                 let mark = Mark {
                     volume: keevoro_engine::reach::volume_of(&report.root),
                     drive: drive.clone(),
                     was_at: None,
-                    disk: on.as_ref().map(|((_, said), _)| said.clone()),
-                    under: on.and_then(|(_, under)| under),
+                    disk,
+                    under,
                 };
                 let kept = Catalog::open_in_library(home).and_then(|c| c.set_source_mark(&report.root, &mark));
                 if let Err(e) = kept {

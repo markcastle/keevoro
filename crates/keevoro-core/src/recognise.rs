@@ -53,9 +53,10 @@ pub struct Mark {
     /// this was remembered has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub disk: Option<String>,
-    /// Where the source is on its disk, for a folder rather than a whole
-    /// drive, such as "Photos/Dad": what is looked for on the disk when it
-    /// is found at another place.
+    /// Where the source is on its disk: empty for a whole drive, else the
+    /// folder, such as "Photos/Dad". It is what is looked for on the disk
+    /// when the disk is found at another place. `None` when that cannot be
+    /// said, and then the source is never followed anywhere.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub under: Option<String>,
 }

@@ -10,6 +10,9 @@
 
 use std::path::{Path, PathBuf};
 
+#[cfg(target_os = "linux")]
+mod linux;
+
 /// How many files to send at once to a folder across a network. Fewer than
 /// to cloud storage: a file share copes less well with many writers.
 pub const AT_ONCE_ACROSS_A_NETWORK: usize = 4;
@@ -65,13 +68,14 @@ fn pretended() -> Vec<(PathBuf, String)> {
 }
 
 /// What the disk a folder is on says of itself, as a name to remember and
-/// compare: the kind of filesystem, the serial number written into it when
-/// it was formatted, and its size (`keevoro_frame::drives::disk_of`). It is
-/// on the disk, not given by this computer, so it is the same under any
-/// letter and in any reader. `None` when the system cannot say: a folder
-/// that is not there, a folder across a network (a share is known by its
-/// name, and asking can wait on a server that is switched off), and, for
-/// now, anywhere but Windows.
+/// compare: the kind of filesystem, what is written into it to tell it
+/// from any other (the serial number from when it was formatted on
+/// Windows, the volume's UUID on a Mac, the filesystem's UUID on Linux),
+/// and its size. It is on the disk, not given by this computer, so it is
+/// the same under any letter or name and in any reader. `None` when the
+/// system cannot say: a folder that is not there, a folder across a
+/// network (a share is known by its name, and asking can wait on a server
+/// that is switched off), and a disk that says nothing of itself.
 pub fn disk_of(folder: &Path) -> Option<String> {
     if let Some((_, disk)) = pretended()
         .into_iter()
@@ -83,38 +87,70 @@ pub fn disk_of(folder: &Path) -> Option<String> {
     if is_across_a_network(folder) {
         return None;
     }
-    keevoro_frame::drives::disk_of(folder)
+    read_disk_of(folder)
+}
+
+/// What this computer reads of the disk `folder` is on: from the system's
+/// own files on Linux, by asking the system on Windows and a Mac.
+fn read_disk_of(folder: &Path) -> Option<String> {
+    #[cfg(target_os = "linux")]
+    {
+        linux::disk_of(folder)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        keevoro_frame::drives::disk_of(folder)
+    }
+}
+
+/// The disks this computer has now that say what they are, and where each
+/// is mounted in its real form.
+fn read_disks_now() -> Vec<(PathBuf, String)> {
+    #[cfg(target_os = "linux")]
+    {
+        linux::disks_now()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let disks = sysinfo::Disks::new_with_refreshed_list_specifics(sysinfo::DiskRefreshKind::nothing());
+        disks
+            .list()
+            .iter()
+            .filter_map(|disk| {
+                let at = std::fs::canonicalize(disk.mount_point()).ok()?;
+                let said = keevoro_frame::drives::disk_of(&at)?;
+                Some((at, said))
+            })
+            .collect()
+    }
 }
 
 /// The disks in this computer now that say what they are: where each is
 /// mounted, in its real form (as a source's place is kept), and what it
-/// says of itself. From the system's quick list, which leaves out drive
-/// letters that lead across a network, so it never waits on a server.
+/// says of itself. From the system's own list, which leaves out drive
+/// letters and folders that lead across a network, so it never waits on a
+/// server.
 pub fn disks_now() -> Vec<(PathBuf, String)> {
-    let disks = sysinfo::Disks::new_with_refreshed_list_specifics(sysinfo::DiskRefreshKind::nothing());
-    let mut now: Vec<(PathBuf, String)> = disks
-        .list()
-        .iter()
-        .filter_map(|disk| {
-            let at = std::fs::canonicalize(disk.mount_point()).ok()?;
-            let said = keevoro_frame::drives::disk_of(&at)?;
-            Some((at, said))
-        })
-        .collect();
+    let mut now = read_disks_now();
     now.extend(pretended());
     now
 }
 
-/// The disk `place` is on, among `disks`, and where on that disk it is:
-/// nothing for the whole disk, else its path under the disk's root, such
-/// as "Photos/Dad". `None` when it is on none of them.
-pub fn on_which<'a>(place: &Path, disks: &'a [(PathBuf, String)]) -> Option<(&'a (PathBuf, String), Option<String>)> {
-    let disk = disks
+/// Where on its disk `place` is, given what that disk says of itself
+/// (`said`, from [`disk_of`]) and the disks here now: nothing for the whole
+/// disk, else its path under the disk's root, such as "Photos/Dad".
+///
+/// `None` when the disk is not mounted anywhere above `place`. That
+/// happens: a Mac keeps the home folders on one volume and shows them
+/// under another's root, and a folder of a disk can be mounted on its own.
+/// Then the source is still known by its disk, but where on the disk it is
+/// cannot be said, so it is never followed anywhere.
+pub fn on_which(place: &Path, said: &str, disks: &[(PathBuf, String)]) -> Option<String> {
+    let (root, _) = disks
         .iter()
-        .filter(|(root, _)| place.starts_with(root))
+        .filter(|(root, disk)| disk == said && place.starts_with(root))
         .max_by_key(|(root, _)| root.as_os_str().len())?;
-    let under = place.strip_prefix(&disk.0).ok()?.to_string_lossy().into_owned();
-    Some((disk, (!under.is_empty()).then_some(under)))
+    Some(place.strip_prefix(root).ok()?.to_string_lossy().into_owned())
 }
 
 /// Is a source there to be read: the one rule for "plugged in", used by a
@@ -178,13 +214,15 @@ mod tests {
         // It is among the disks here now, and a folder on it is known by
         // where it is on the disk.
         let disks = disks_now();
-        let ((root, said), under) = on_which(&inside, &disks).unwrap();
-        assert_eq!((root, said.as_str()), (&card, "exFAT 1A2B3C4D 63864569856"));
+        let said = "exFAT 1A2B3C4D 63864569856";
         assert_eq!(
-            under,
+            on_which(&inside, said, &disks),
             Some(Path::new("Photos").join("Dad").to_string_lossy().into_owned())
         );
-        assert_eq!(on_which(&card, &disks).unwrap().1, None, "the whole disk");
+        assert_eq!(on_which(&card, said, &disks).as_deref(), Some(""), "the whole disk");
+        // A disk that is not mounted above the folder: where on it the
+        // folder is cannot be said.
+        assert_eq!(on_which(&inside, "APFS 5E6F7A8B 1", &disks), None);
 
         // Another card in the same reader says something else.
         pretend_disk(&card, "exFAT 5E6F7A8B 63864569856");
