@@ -307,6 +307,27 @@ export function demoBackend(): Backend {
       : opening.get('page')
         ? { page: opening.get('page') ?? undefined }
         : null
+  // Closing the window, as the app decides it (closing.rs, window.rs): the
+  // first time, the explanation is said; closing again while it is, or once
+  // it has been read, hides the window. A test closes it with
+  // `keevoroCloseWindow()` and sees what the window asked in
+  // `keevoroWindowCalls`.
+  let explainedClose = false
+  let sayingClose = opening.has('closing')
+  const windowAskListeners = new Set<() => void>()
+  const closing = window as unknown as { keevoroCloseWindow?: () => 'hidden' | 'explained'; keevoroWindowCalls?: string[] }
+  const windowCall = (name: string) => (closing.keevoroWindowCalls = [...(closing.keevoroWindowCalls ?? []), name])
+  closing.keevoroCloseWindow = () => {
+    if (explainedClose || sayingClose) {
+      if (sayingClose) explainedClose = true
+      sayingClose = false
+      return 'hidden'
+    }
+    sayingClose = true
+    windowAsked = { closing: keepRunning.whereTheIconIs }
+    windowAskListeners.forEach((listener) => listener())
+    return 'explained'
+  }
   const firstHome = 'C:\\Users\\You\\AppData\\Keevoro\\backups\\s1'
   let library: string | null = mode === 'new' ? null : firstHome
   const collections: Collection[] = mode === 'new' || mode === 'empty' ? [] : FOUND.slice(0, 5).map((make) => make())
@@ -2122,19 +2143,23 @@ export function demoBackend(): Backend {
     },
     // Made-up prices, after a moment. A test sees what was asked, and can
     // have Stratus unreachable (`keevoroStratusOffline`) or slow
-    // (`keevoroStratusSlow`, in milliseconds).
+    // (`keevoroStratusSlow`, in milliseconds), or answer only some options,
+    // by their ids (`keevoroStratusOnly`).
     compareStorage: async (gigabytes, currency, kind, bigFourOnly) => {
       const stratus = window as unknown as {
         keevoroStratusAsked?: { gigabytes: number; currency: string; kind: string; bigFourOnly: boolean }[]
         keevoroStratusOffline?: boolean
         keevoroStratusSlow?: number
+        keevoroStratusOnly?: string[]
       }
       stratus.keevoroStratusAsked = [...(stratus.keevoroStratusAsked ?? []), { gigabytes, currency, kind, bigFourOnly }]
       await later(stratus.keevoroStratusSlow ?? 120 * pace)
       if (stratus.keevoroStratusOffline) {
         throw new Error("Couldn't fetch the prices from Stratus just now. This computer's network would not let Keevoro connect to Stratus.")
       }
-      return demoComparison(gigabytes, currency, new Date(), kind, bigFourOnly)
+      const answer = demoComparison(gigabytes, currency, new Date(), kind, bigFourOnly)
+      const only = stratus.keevoroStratusOnly
+      return only ? { ...answer, options: answer.options.filter((o) => only.includes(o.id)) } : answer
     },
     async keepCollection(key, keep) {
       otherRowsIn(key).forEach((row) => (row.kept = keep))
@@ -2815,14 +2840,26 @@ export function demoBackend(): Backend {
       windowAsked = null
       return asked
     },
-    onWindowAsk: () => () => {},
+    onWindowAsk: (listener) => {
+      windowAskListeners.add(listener)
+      return () => windowAskListeners.delete(listener)
+    },
     hideToTray: async (startWithComputer) => {
+      windowCall('hideToTray')
+      explainedClose = true
+      sayingClose = false
       // A browser has no icon by the clock to hide to.
       if (startWithComputer) keepRunning = { ...keepRunning, startWithComputer: true }
     },
-    quitKeevoro: async (stop) =>
-      new URLSearchParams(window.location.search).has('busy') && !stop
+    keepWindowOpen: async () => {
+      windowCall('keepWindowOpen')
+      sayingClose = false
+    },
+    quitKeevoro: async (stop) => {
+      windowCall('quitKeevoro')
+      return new URLSearchParams(window.location.search).has('busy') && !stop
         ? { asked: 'A backup is running. Stop it after the file in hand and quit? Nothing is lost.' }
-        : {},
+        : {}
+    },
   }
 }

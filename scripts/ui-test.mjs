@@ -1245,6 +1245,7 @@ try {
   await page.evaluate(() => {
     localStorage.removeItem('keevoro-compare-kind')
     localStorage.removeItem('keevoro-compare-big-four')
+    localStorage.removeItem('keevoro-compare-usable-only')
   })
   const askedBefore = (await page.evaluate(() => window.keevoroStratusAsked ?? [])).length
   await page.getByRole('button', { name: 'Compare providers' }).click()
@@ -1274,10 +1275,12 @@ try {
   assert.deepEqual(await lastAsk(), { gigabytes: 1000, currency: await helpCompare.getByLabel('Currency').inputValue(), kind: 'objectStorage', bigFourOnly: false })
   assert.ok((await helpCompare.locator('.compare-kind').allInnerTexts()).every((said) => /^(Storage you rent by the GB|Archive storage)/.test(said)), 'object storage only')
   assert.equal(await helpCompare.locator('tbody tr.cheapest').count(), 1, 'the cheapest Keevoro can use is still marked')
-  // All four sit level on one row, under what it compares for.
+  // Under what it compares for: the size and the currency level on one row,
+  // then what to show of it (the kinds and both switches) level on the next.
+  assert.ok((await centresApart(['.compare-choose > label:nth-of-type(1) select', '.compare-choose > label:nth-of-type(2) select'])) <= 2, 'the size and the currency sit level')
   assert.ok(
-    (await centresApart(['.compare-choose > label:nth-of-type(1) select', '.compare-choose > label:nth-of-type(2) select', '.compare-show .segmented', '.compare-big-four .kv-switch'])) <= 2,
-    'the size, the currency, the kinds and the big four sit level',
+    (await centresApart(['.compare-show .segmented', '.compare-big-four .kv-switch', '.compare-usable .kv-switch'])) <= 2,
+    'the kinds, the big four and only what Keevoro can use sit level',
   )
   assert.deepEqual(await centredOnSwitch(helpCompare.locator('.compare-big-four .kv-switch')), [])
   // The "i" names the four.
@@ -1362,7 +1365,7 @@ try {
     await page.setViewportSize({ width, height: 800 })
     await settled()
     const broken = await page.evaluate(() =>
-      ['.compare-choose > label', '.compare-show', '.compare-big-four'].flatMap((selector) =>
+      ['.compare-choose > label', '.compare-show', '.compare-big-four', '.compare-usable'].flatMap((selector) =>
         [...document.querySelectorAll(selector)].flatMap((el) => {
           const panel = el.closest('.panel').getBoundingClientRect()
           const box = el.getBoundingClientRect()
@@ -1374,6 +1377,8 @@ try {
       ),
     )
     assert.deepEqual(broken, [], `at ${width} pixels wide`)
+    // The two switches keep together: level with each other wherever they both fit on one line.
+    if (width > 400) assert.ok((await centresApart(['.compare-big-four .kv-switch', '.compare-usable .kv-switch'])) <= 2, `the two switches sit level at ${width} pixels wide`)
     await shot(`K1033-compare-choices-${width}-check`)
   }
   await page.setViewportSize({ width: 1440, height: 900 })
@@ -1388,6 +1393,127 @@ try {
   await helpCompare.getByRole('table').waitFor()
   await shot('K1033-compare-object-storage')
   // ===== end of K-1033 =====
+
+  // ===== K-1035: only what Keevoro can use =====
+  // A second switch, level with the big four: it hides every option Keevoro
+  // can't back up to. Off until asked, remembered on this computer, and
+  // decided in the window: Stratus is asked nothing again.
+  const usableOnly = helpCompare.getByRole('switch', { name: 'Only what Keevoro can use' })
+  kindAsked = (await kindAsks()).length
+  assert.equal(await usableOnly.getAttribute('aria-checked'), 'false', 'off until asked')
+  assert.ok((await centresApart(['.compare-big-four .kv-switch', '.compare-usable .kv-switch'])) <= 2, 'level with the big four')
+  assert.deepEqual(await centredOnSwitch(helpCompare.locator('.compare-usable .kv-switch')), [])
+  assert.equal(
+    await tipSays('what Keevoro can use', helpCompare),
+    'Hides plans for phones and computers, archive storage that must be restored before it can be read, and storage of a kind Keevoro doesn’t speak, as Keevoro can’t back up to any of them.',
+  )
+  // Everything shown: the archive storage, a plan and Azure among them, with the cheapest Keevoro can use marked.
+  await kindChoice.getByRole('radio', { name: 'Everything' }).click()
+  await askedNow(++kindAsked)
+  await helpCompare.getByRole('table').waitFor()
+  await page.waitForFunction(() => !document.querySelector('.compare-table.stale'))
+  const everyName = await helpRows.locator('th').allInnerTexts()
+  assert.ok(everyName.some((said) => said.includes('Glacier Deep Archive')) && everyName.some((said) => said.includes('iCloud+')) && everyName.some((said) => said.includes('Azure')))
+  const cheapestBefore = await helpRows.locator('.compare-best').count()
+  await usableOnly.click()
+  assert.equal(await usableOnly.getAttribute('aria-checked'), 'true')
+  assert.equal((await kindAsks()).length, kindAsked, 'Stratus is not asked again')
+  const usableNames = await helpRows.locator('th').allInnerTexts()
+  assert.ok(usableNames.length > 0 && usableNames.length < everyName.length)
+  assert.equal(await helpRows.getByRole('button', { name: /^Set this up: / }).count(), usableNames.length, 'every row left is one Keevoro can set up')
+  assert.equal(await helpCompare.getByText('Keevoro can’t back up to this', { exact: true }).count(), 0)
+  assert.equal(await helpRows.locator('.compare-best').count(), cheapestBefore, 'the cheapest Keevoro can use is still marked')
+  assert.equal(await helpCompare.locator('.compare-none-usable').count(), 0)
+  await shot('K1035-compare-usable-only')
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await shot('K1035-compare-usable-only-dark')
+  await page.emulateMedia({ colorScheme: 'light' })
+  // Subscriptions leave nothing: said in one sentence, with one press to object storage. The line
+  // that Keevoro can back up to none of these never shows with it, as nothing is listed.
+  await kindChoice.getByRole('radio', { name: 'Subscriptions' }).click()
+  await askedNow(++kindAsked)
+  const nothingUsable = helpCompare.locator('.compare-empty')
+  await nothingUsable.waitFor()
+  assert.equal(await nothingUsable.locator('p').innerText(), 'Keevoro can’t back up to a subscription; it backs up to object storage.')
+  assert.equal(await helpCompare.getByRole('table').count(), 0)
+  assert.equal(await helpCompare.locator('.compare-none-usable').count(), 0, 'never both')
+  await shot('K1035-compare-usable-only-nothing')
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await shot('K1035-compare-usable-only-nothing-dark')
+  await page.emulateMedia({ colorScheme: 'light' })
+  await narrowShots('K1035-compare-usable-only-nothing', helpCompare)
+  // By the keyboard: the way out is pressed with Enter, and the focus lands on the kind it chose.
+  await nothingUsable.getByRole('button', { name: 'Show object storage' }).focus()
+  await page.keyboard.press('Enter')
+  await askedNow(++kindAsked)
+  assert.equal((await lastAsk()).kind, 'objectStorage')
+  await helpCompare.getByRole('table').waitFor()
+  assert.equal(await shownKind(), 'Object storage')
+  assert.equal(await usableOnly.getAttribute('aria-checked'), 'true', 'still only what Keevoro can use')
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Object storage', 'the focus is on the kind chosen')
+  // From the big four's switch, Tab reaches its "i", then this switch, which Space turns off and on.
+  await bigFour.focus()
+  await page.keyboard.press('Tab')
+  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'More about the big four')
+  await page.keyboard.press('Tab')
+  assert.equal(await page.evaluate(() => document.activeElement?.closest('.compare-usable') !== null && document.activeElement?.getAttribute('role')), 'switch')
+  await page.keyboard.press('Space')
+  assert.equal(await usableOnly.getAttribute('aria-checked'), 'false')
+  await page.keyboard.press('Space')
+  assert.equal(await usableOnly.getAttribute('aria-checked'), 'true')
+  await page.keyboard.press('Tab')
+  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'More about what Keevoro can use', 'then its “i”')
+  // Remembered on this computer, after the window is opened again.
+  await page.reload()
+  await page.getByRole('button', { name: 'Help', exact: true }).click()
+  await helpSection('Compare cloud storage providers')
+  await page.getByRole('button', { name: 'Compare providers' }).click()
+  await helpCompare.getByRole('table').waitFor()
+  assert.equal(await usableOnly.getAttribute('aria-checked'), 'true', 'remembered')
+  assert.equal(await helpRows.getByRole('button', { name: /^Set this up: / }).count(), await helpRows.count(), 'still only what Keevoro can use')
+  kindAsked = (await kindAsks()).length
+  // A list with something in it but nothing Keevoro can use, from Stratus: the way out shows them anyway.
+  await page.evaluate(() => (window.keevoroStratusOnly = ['s3-deep', 'azure-hot']))
+  await helpCompare.getByLabel('Size').selectOption('2000')
+  await askedNow(++kindAsked)
+  await nothingUsable.waitFor()
+  assert.equal(await nothingUsable.locator('p').innerText(), 'Stratus has 2 options for 2 TB just now, and Keevoro can’t back up to any of them.')
+  await shot('K1035-compare-usable-only-none-of-these')
+  await nothingUsable.getByRole('button', { name: 'Show them anyway' }).click()
+  await helpCompare.getByRole('table').waitFor()
+  assert.equal(await usableOnly.getAttribute('aria-checked'), 'false', 'switched off')
+  // The focus is on the switch it turned off.
+  await page.waitForFunction(() => document.activeElement?.closest('.compare-usable') && document.activeElement.getAttribute('role') === 'switch')
+  assert.equal(await helpRows.count(), 2)
+  assert.equal(await helpCompare.locator('.compare-none-usable').innerText(), 'Keevoro can’t back up to any of these.', 'now said once above the list')
+  assert.equal((await kindAsks()).length, kindAsked, 'and Stratus is not asked again')
+  await page.evaluate(() => (window.keevoroStratusOnly = undefined))
+  await helpCompare.getByLabel('Size').selectOption('1000')
+  await askedNow(++kindAsked)
+  await helpCompare.getByRole('table').waitFor()
+  // In a narrow window the two switches stay whole, and level wherever they fit side by side.
+  await usableOnly.click()
+  for (const width of [400, 560, 760]) {
+    await page.setViewportSize({ width, height: 800 })
+    await settled()
+    const box = await page.evaluate(() => {
+      const panel = document.querySelector('.compare-sheet .panel').getBoundingClientRect()
+      return [...document.querySelectorAll('.compare-big-four, .compare-usable')].map((el) => {
+        const r = el.getBoundingClientRect()
+        // Whole: inside the sheet, and its words on one line beside the switch.
+        return { inside: r.left >= panel.left && r.right <= panel.right, oneLine: r.height < 40 }
+      })
+    })
+    assert.deepEqual(box, [{ inside: true, oneLine: true }, { inside: true, oneLine: true }], `the switches at ${width} pixels wide`)
+    if (width > 400) assert.ok((await centresApart(['.compare-big-four .kv-switch', '.compare-usable .kv-switch'])) <= 2, `level at ${width} pixels wide`)
+    await shot(`K1035-compare-usable-only-${width}`)
+  }
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await fitsNarrow('Comparing cloud storage, only what Keevoro can use')
+  // Off again, for what follows.
+  await usableOnly.click()
+  assert.equal(await usableOnly.getAttribute('aria-checked'), 'false')
+  // ===== end of K-1035 =====
   // Escape closes the sheet, and only the sheet.
   await helpCompare.getByRole('heading', { name: 'Compare cloud storage' }).click()
   await page.keyboard.press('Escape')
@@ -2350,9 +2476,57 @@ try {
   assert.deepEqual(await centredOnSwitch(explained.getByRole('switch')), [], 'its words beside the switch, with no box around them')
   await shot('9x3-closing-keeps-running')
   await fitsNarrow('The first-close explanation')
+
+  // ===== K-1037: a way back from the first-close explanation =====
+  // Cancel, or Escape, puts it away and leaves the window open as it was:
+  // nothing hidden, nothing quit, nothing changed, and not counted as read,
+  // so it is said again the next time the window is closed. Its buttons are
+  // ordered as the question about quitting orders them: the main one last.
+  const windowCalls = () => page.evaluate(() => window.keevoroWindowCalls ?? [])
+  const closeWindow = () => page.evaluate(() => window.keevoroCloseWindow())
+  const behind = await page.locator('main h1').first().innerText()
+  assert.deepEqual(await explained.locator('.choices button').allInnerTexts(), ['Quit Keevoro instead', 'Cancel', 'OK'])
+  assert.equal(await explained.evaluate((panel) => panel.contains(document.activeElement)), true, 'it takes the focus as it opens')
+  assert.ok((await centresApart(['.window-ask .choices button:nth-of-type(1)', '.window-ask .choices button:nth-of-type(2)', '.window-ask .choices button:nth-of-type(3)'])) <= 2, 'its three buttons sit level')
+  await shot('K1037-close-explained')
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await shot('K1037-close-explained-dark')
+  await page.emulateMedia({ colorScheme: 'light' })
+  // In a narrow window the three stay on one row.
+  await page.setViewportSize({ width: 400, height: 800 })
+  await settled()
+  assert.ok((await centresApart(['.window-ask .choices button:nth-of-type(1)', '.window-ask .choices button:nth-of-type(3)'])) <= 2, 'one row at 400 pixels wide')
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await narrowShots('K1037-close-explained', explained)
+  // Ticked, then Cancel: the tick is not kept, and nothing was asked of Keevoro but to keep the window.
+  await explained.getByRole('switch', { name: 'Start Keevoro when this computer starts' }).check()
+  await explained.getByRole('button', { name: 'Cancel' }).click()
+  await explained.waitFor({ state: 'detached' })
+  assert.deepEqual(await windowCalls(), ['keepWindowOpen'], 'not hidden, not quit, not counted as read')
+  assert.equal(await page.locator('main h1').first().innerText(), behind, 'the window is as it was')
+  await shot('K1037-after-cancel')
+  // Closed again, from a button that had the focus: said again, and Escape takes the way back, with the focus back where it was.
+  const hadFocus = page.locator('.sidebar .foot').getByRole('button', { name: 'Help', exact: true })
+  await hadFocus.focus()
+  assert.equal(await closeWindow(), 'explained', 'said again')
+  await explained.waitFor()
+  assert.equal(await explained.getByRole('switch', { name: 'Start Keevoro when this computer starts' }).isChecked(), false, 'the tick was not kept')
+  assert.equal(await explained.evaluate((panel) => panel.contains(document.activeElement)), true)
+  await page.keyboard.press('Escape')
+  await explained.waitFor({ state: 'detached' })
+  assert.deepEqual(await windowCalls(), ['keepWindowOpen', 'keepWindowOpen'])
+  assert.equal(await hadFocus.evaluate((b) => b === document.activeElement), true, 'the focus is back where it was')
+  assert.equal(await page.locator('main h1').first().innerText(), behind, 'Escape did not go back a page either')
+  await hadFocus.evaluate((b) => b.blur())
+  // Closed once more: said again, and this time OK, which counts it as read and hides the window.
+  assert.equal(await closeWindow(), 'explained', 'said again')
+  await explained.waitFor()
+  // ===== end of K-1037 =====
   await explained.getByRole('switch', { name: 'Start Keevoro when this computer starts' }).check()
   await explained.getByRole('button', { name: 'OK' }).click()
   await explained.waitFor({ state: 'detached' })
+  assert.deepEqual(await windowCalls(), ['keepWindowOpen', 'keepWindowOpen', 'hideToTray'])
+  assert.equal(await closeWindow(), 'hidden', 'read, so from now on closing hides the window')
   // Settings says the same, under Backing up by itself.
   await page.getByRole('button', { name: 'Settings' }).click()
   await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Backing up by itself' }).click()
@@ -2386,6 +2560,13 @@ try {
   const quitAsked = page.getByRole('dialog', { name: 'A backup is running. Stop it after the file in hand and quit? Nothing is lost.' })
   await quitAsked.waitFor()
   await shot('9x5-quit-asks-first')
+  // K-1037: Escape takes its way back too, keeping it running.
+  assert.deepEqual(await quitAsked.locator('.choices button').allInnerTexts(), ['Keep it running', 'Stop it and quit'])
+  await page.keyboard.press('Escape')
+  await quitAsked.waitFor({ state: 'detached' })
+  assert.deepEqual(await page.evaluate(() => window.keevoroWindowCalls ?? []), [], 'nothing quit')
+  await page.goto(`${base}/?quitting&busy&fast`)
+  await quitAsked.waitFor()
   await quitAsked.getByRole('button', { name: 'Keep it running' }).click()
   await quitAsked.waitFor({ state: 'detached' })
 

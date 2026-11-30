@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { chooseBigFourOnly, chooseCompareKind, savedBigFourOnly, savedCompareKind } from './compareView.ts'
+import { chooseBigFourOnly, chooseCompareKind, chooseUsableOnly, savedBigFourOnly, savedCompareKind, savedUsableOnly } from './compareView.ts'
 
 /** This computer's storage, as the window has it, in memory. */
 function storage(): Map<string, string> {
@@ -16,6 +16,7 @@ test('the comparison opens on object storage, from everyone, until another is ch
   storage()
   assert.equal(savedCompareKind(), 'objectStorage')
   assert.equal(savedBigFourOnly(), false)
+  assert.equal(savedUsableOnly(), false, 'every row, until only what Keevoro can use is asked for')
 })
 
 test('the kind and the big four are remembered on this computer', () => {
@@ -28,15 +29,21 @@ test('the kind and the big four are remembered on this computer', () => {
   chooseBigFourOnly(false)
   assert.equal(savedCompareKind(), 'everything')
   assert.equal(savedBigFourOnly(), false)
-  assert.deepEqual([...kept.keys()].sort(), ['keevoro-compare-big-four', 'keevoro-compare-kind'])
+  chooseUsableOnly(true)
+  assert.equal(savedUsableOnly(), true)
+  chooseUsableOnly(false)
+  assert.equal(savedUsableOnly(), false)
+  assert.deepEqual([...kept.keys()].sort(), ['keevoro-compare-big-four', 'keevoro-compare-kind', 'keevoro-compare-usable-only'])
 })
 
 test('anything odd kept, or no storage at all, gives the usual', () => {
   const kept = storage()
   kept.set('keevoro-compare-kind', 'cheap')
   kept.set('keevoro-compare-big-four', 'maybe')
+  kept.set('keevoro-compare-usable-only', 'yes')
   assert.equal(savedCompareKind(), 'objectStorage')
   assert.equal(savedBigFourOnly(), false)
+  assert.equal(savedUsableOnly(), false)
   ;(globalThis as { localStorage?: unknown }).localStorage = {
     getItem: () => {
       throw new Error('no storage here')
@@ -46,5 +53,7 @@ test('anything odd kept, or no storage at all, gives the usual', () => {
     },
   }
   assert.equal(savedCompareKind(), 'objectStorage')
+  assert.equal(savedUsableOnly(), false)
   assert.doesNotThrow(() => chooseCompareKind('everything'))
+  assert.doesNotThrow(() => chooseUsableOnly(true))
 })

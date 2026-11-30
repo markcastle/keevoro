@@ -1736,6 +1736,8 @@ export interface Backend {
   onWindowAsk(listener: () => void): () => void
   /** The first-close explanation was read: hides the window to the icon, starting with the computer if ticked. */
   hideToTray(startWithComputer: boolean): Promise<void>
+  /** The first-close explanation was put away with Cancel: the window stays, nothing changes, and it is said again next time. */
+  keepWindowOpen(): Promise<void>
   /** Quits Keevoro; with work in hand, answers the question to ask first unless `stop`. */
   quitKeevoro(stop: boolean): Promise<QuitAnswer>
 }
@@ -1923,6 +1925,7 @@ async function tauriBackend(): Promise<Backend> {
     windowAsk: () => invoke('window_ask'),
     onWindowAsk: (listener) => subscribe('window_ask', () => listener()),
     hideToTray: (startWithComputer) => invoke('hide_to_tray', { startWithComputer }),
+    keepWindowOpen: () => invoke('keep_window_open'),
     quitKeevoro: (stop) => invoke('quit_keevoro', { stop }),
   }
 }

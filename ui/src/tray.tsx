@@ -4,6 +4,8 @@
 // short, and anything the icon's menu could not do. The words that depend
 // on the computer (where its icon is, what quitting would cut short) come
 // from the app; each is shown over the window, so it cannot be missed.
+// The explanation and the question each have a way back (Cancel, Keep it
+// running), which Escape takes too, leaving the window as it was.
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
@@ -49,6 +51,10 @@ export function WindowAsks(props: { api: Backend; onPage: (page: string) => void
         whereTheIconIs={asked.closing}
         onQuitAsked={(question) => setAsked({ ...asked, closing: undefined, quitting: question })}
         onDone={() => setAsked({ ...asked, closing: undefined })}
+        onCancel={() => {
+          setAsked({ ...asked, closing: undefined })
+          api.keepWindowOpen().catch(() => {})
+        }}
         onSettings={() => {
           setAsked({ ...asked, closing: undefined })
           onPage.current(SETTINGS_WHEN_CLOSED)
@@ -72,23 +78,56 @@ export function WindowAsks(props: { api: Backend; onPage: (page: string) => void
   return null
 }
 
-/** A small panel over the window. */
-function Over(props: { labelledBy: string; children: ReactNode }) {
+/**
+ * A small panel over the window. It takes the focus as it opens and gives
+ * it back to what had it as it goes. With `onCancel`, Escape takes the way
+ * back; it is said as handled, so the page behind does not go back too.
+ */
+function Over(props: { labelledBy: string; onCancel?: () => void; children: ReactNode }) {
+  const panel = useRef<HTMLDivElement>(null)
+  // The latest way back, so the focus is taken only once, as it opens.
+  const cancel = useRef(props.onCancel)
+  useEffect(() => {
+    cancel.current = props.onCancel
+  })
+  useEffect(() => {
+    const had = document.activeElement
+    const opener = had instanceof HTMLElement && had !== document.body ? had : null
+    panel.current?.focus()
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || !cancel.current) return
+      event.preventDefault()
+      cancel.current()
+    }
+    window.addEventListener('keydown', escape)
+    return () => {
+      window.removeEventListener('keydown', escape)
+      if (opener?.isConnected) opener.focus()
+    }
+  }, [])
   return (
     <div className="window-ask">
-      <div className="panel" role="dialog" aria-modal="true" aria-labelledby={props.labelledBy}>
+      <div className="panel" role="dialog" aria-modal="true" aria-labelledby={props.labelledBy} tabIndex={-1} ref={panel}>
         {props.children}
       </div>
     </div>
   )
 }
 
-/** Said once, the first time the window is closed: Keevoro keeps running by the clock. */
+/**
+ * Said once, the first time the window is closed: Keevoro keeps running by
+ * the clock. OK is what counts it as read (`hideToTray`); Cancel, or
+ * Escape, puts it away with the window left open and nothing changed, so
+ * it is said again the next time the window is closed.
+ */
 export function CloseExplained(props: {
   api: Backend
   whereTheIconIs: string
   onQuitAsked: (question: string) => void
+  /** OK was pressed: read, and the window hidden. */
   onDone: () => void
+  /** Cancel or Escape: the window stays as it was. */
+  onCancel: () => void
   /** Leaves the window open, on these choices in Settings. */
   onSettings: () => void
   onProblem: (error: unknown) => void
@@ -97,7 +136,7 @@ export function CloseExplained(props: {
   // Never ticked for the person: Keevoro starts with the computer only on their say.
   const [withComputer, setWithComputer] = useState(false)
   return (
-    <Over labelledBy="close-explained-title">
+    <Over labelledBy="close-explained-title" onCancel={props.onCancel}>
       <h2 id="close-explained-title">Keevoro keeps running</h2>
       <p>It stays by the clock, so your backups happen on time.</p>
       <p>{props.whereTheIconIs}</p>
@@ -113,6 +152,7 @@ export function CloseExplained(props: {
       </p>
       <p className="quiet small">Quit instead, and nothing backs up by itself until you open Keevoro again.</p>
       <p className="choices">
+        {/* As the question below orders them: the other way out first, then the way back, then OK, the main choice, last. */}
         <button
           onClick={() =>
             api
@@ -123,6 +163,7 @@ export function CloseExplained(props: {
         >
           Quit Keevoro instead
         </button>
+        <button onClick={props.onCancel}>Cancel</button>
         <button
           className="primary"
           onClick={() =>
@@ -143,7 +184,7 @@ export function CloseExplained(props: {
 export function QuitAsked(props: { api: Backend; question: string; onDone: () => void; onProblem: (error: unknown) => void }) {
   const [stopping, setStopping] = useState(false)
   return (
-    <Over labelledBy="quit-asked">
+    <Over labelledBy="quit-asked" onCancel={stopping ? undefined : props.onDone}>
       <p id="quit-asked">{props.question}</p>
       <p className="choices">
         <button onClick={props.onDone} disabled={stopping}>

@@ -129,6 +129,18 @@ impl Desk {
         self.seen_since.load(Ordering::SeqCst)
     }
 
+    /// The first-close explanation was put away with Cancel: it is no
+    /// longer being said, so closing the window again says it again
+    /// rather than hiding it (see `closing::on_close`).
+    pub fn not_saying(&self) {
+        self.saying.store(false, Ordering::SeqCst);
+    }
+
+    /// Whether the first-close explanation is being said just now.
+    pub fn is_saying(&self) -> bool {
+        self.saying.load(Ordering::SeqCst)
+    }
+
     /// Takes what waits for the window, if anything does.
     pub fn take_ask(&self) -> Option<Ask> {
         let ask = std::mem::take(&mut *self.asks.lock().unwrap_or_else(PoisonError::into_inner));
@@ -274,7 +286,7 @@ pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
     match event {
         WindowEvent::CloseRequested { api, .. } => {
             let said = shared.keevoro.window_settings().explained_close;
-            let saying = shared.desk.saying.load(Ordering::SeqCst);
+            let saying = shared.desk.is_saying();
             match closing::on_close(keeps_running(&shared), said, saying, in_hand(&shared)) {
                 // The close goes ahead; Keevoro stays (see `on_run_event`).
                 Close::Hide => {
@@ -398,5 +410,19 @@ mod tests {
         assert_eq!(desk.take_ask(), None, "taken once");
         let shape = serde_json::to_value(Ask::note("x")).unwrap();
         assert_eq!(shape, serde_json::json!({ "note": "x" }));
+    }
+
+    #[test]
+    fn cancelling_the_first_close_explanation_says_it_again_next_time() {
+        let desk = Desk::new(Arc::new(crate::startup::InMemory::default()), Tray::Shown, None);
+        // Closed the first time: it is said, and the window stays.
+        assert_eq!(closing::on_close(true, false, desk.is_saying(), None), Close::SayFirst);
+        desk.saying.store(true, Ordering::SeqCst);
+        // Closed again while it is said: hidden, as before.
+        assert_eq!(closing::on_close(true, false, desk.is_saying(), None), Close::Hide);
+        // Put away with Cancel instead: not read, so closing says it again.
+        desk.not_saying();
+        assert!(!desk.is_saying());
+        assert_eq!(closing::on_close(true, false, desk.is_saying(), None), Close::SayFirst);
     }
 }
