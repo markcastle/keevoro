@@ -216,6 +216,8 @@ fn a_source_remembers_its_drive_and_forgets_it_with_the_source() {
         volume: Some("device 7".into()),
         drive: Some("KINGSTON".into()),
         was_at: None,
+        disk: Some("exFAT 1A2B3C4D 63864569856".into()),
+        under: Some("Photos/Dad".into()),
     };
     c.set_source_mark(root, &mark).unwrap();
     assert_eq!(c.source_mark(root).unwrap(), Some(mark.clone()));
@@ -247,9 +249,17 @@ fn a_source_moved_keeps_everything_found_on_it_and_every_choice() {
         ..Mark::default()
     };
     c.set_source_mark(Path::new("/media/card"), &mark).unwrap();
+    let on_arrival = |root: &str| keevoro_core::arrival::key(Path::new(root));
+    c.set_setting(&on_arrival("/media/card"), "go").unwrap();
     let before = c.load_reports_as_found().unwrap();
     let away = Path::new("/home/me/.keevoro/away/1");
     c.move_source(id, away).unwrap();
+    // Whether it is backed up when plugged in goes with it.
+    assert_eq!(c.setting(&on_arrival("/media/card")).unwrap(), None);
+    assert_eq!(
+        c.setting(&on_arrival("/home/me/.keevoro/away/1")).unwrap().as_deref(),
+        Some("go")
+    );
     let s = c.sources().unwrap();
     assert_eq!((s.len(), s[0].id, s[0].root.as_path(), s[0].items), (1, id, away, 3));
     let after = c.load_reports_as_found().unwrap();

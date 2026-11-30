@@ -44,6 +44,17 @@ pub fn volume_of(folder: &Path) -> Option<String> {
     imp::volume_of(folder)
 }
 
+/// What the disk `folder` is on says of itself, on Windows: the kind of
+/// filesystem, the serial number written into it when it was formatted,
+/// and its size, such as "exFAT 1A2B3C4D 63864569856". Unlike the volume's
+/// name, which this computer gives, this is on the disk, so it is the same
+/// in any reader, under any letter and on any computer, and two cards in
+/// turn in one reader differ. `None` elsewhere, for a folder that is not
+/// there, and for a disk that gives no serial number.
+pub fn disk_of(folder: &Path) -> Option<String> {
+    imp::disk_of(folder)
+}
+
 #[cfg(windows)]
 mod imp {
     use super::Notice;
@@ -52,7 +63,9 @@ mod imp {
     use std::sync::OnceLock;
     use windows::core::{w, PCWSTR};
     use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
-    use windows::Win32::Storage::FileSystem::{GetVolumeNameForVolumeMountPointW, GetVolumePathNameW};
+    use windows::Win32::Storage::FileSystem::{
+        GetDiskFreeSpaceExW, GetVolumeInformationW, GetVolumeNameForVolumeMountPointW, GetVolumePathNameW,
+    };
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, RegisterClassW, TranslateMessage,
@@ -169,6 +182,45 @@ mod imp {
         let len = name.iter().position(|&c| c == 0).unwrap_or(name.len());
         Some(String::from_utf16_lossy(&name[..len]))
     }
+
+    pub fn disk_of(folder: &Path) -> Option<String> {
+        if !folder.exists() {
+            return None;
+        }
+        let wide: Vec<u16> = folder.as_os_str().encode_wide().chain([0]).collect();
+        let mut root = [0u16; 1024];
+        // SAFETY: the path ends in a nul, and the buffer's length is given.
+        unsafe { GetVolumePathNameW(PCWSTR(wide.as_ptr()), &mut root) }.ok()?;
+        let mut serial = 0u32;
+        let mut filesystem = [0u16; 64];
+        // SAFETY: the mount point came back nul-terminated from Windows;
+        // the serial number is written to a u32 that outlives the call,
+        // and the filesystem's name to a buffer whose length is given.
+        unsafe {
+            GetVolumeInformationW(
+                PCWSTR(root.as_ptr()),
+                None,
+                Some(&mut serial),
+                None,
+                None,
+                Some(&mut filesystem),
+            )
+        }
+        .ok()?;
+        // No serial number says nothing of which disk this is.
+        if serial == 0 {
+            return None;
+        }
+        let mut bytes = 0u64;
+        // SAFETY: as above, and the size is written to a u64 that outlives
+        // the call.
+        unsafe { GetDiskFreeSpaceExW(PCWSTR(root.as_ptr()), None, Some(&mut bytes), None) }.ok()?;
+        let len = filesystem.iter().position(|&c| c == 0).unwrap_or(filesystem.len());
+        Some(format!(
+            "{} {serial:08X} {bytes}",
+            String::from_utf16_lossy(&filesystem[..len])
+        ))
+    }
 }
 
 #[cfg(not(windows))]
@@ -181,6 +233,10 @@ mod imp {
     }
 
     pub fn volume_of(_folder: &Path) -> Option<String> {
+        None
+    }
+
+    pub fn disk_of(_folder: &Path) -> Option<String> {
         None
     }
 }
@@ -203,5 +259,27 @@ mod tests {
         } else {
             assert_eq!(named, None, "the standard library says it there");
         }
+    }
+
+    #[test]
+    fn a_disk_says_what_it_is_where_the_system_reads_it() {
+        let dir = std::env::temp_dir();
+        let said = disk_of(&dir);
+        if cfg!(windows) {
+            // The kind of filesystem, its serial number and its size.
+            let said = said.unwrap_or_default();
+            let parts: Vec<&str> = said.split(' ').collect();
+            assert_eq!(parts.len(), 3, "{said}");
+            assert!(
+                parts[1].len() == 8 && u32::from_str_radix(parts[1], 16).is_ok(),
+                "{said}"
+            );
+            assert!(parts[2].parse::<u64>().is_ok_and(|bytes| bytes > 0), "{said}");
+            // The same for a folder on it, and nothing for one not there.
+            assert_eq!(disk_of(&dir.join(".")), Some(said));
+        } else {
+            assert_eq!(said, None);
+        }
+        assert_eq!(disk_of(&dir.join("not there at all")), None);
     }
 }

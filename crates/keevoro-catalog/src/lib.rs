@@ -833,7 +833,8 @@ impl Catalog {
     /// Moves a source, with everything found on it and every choice made
     /// for it, to another place: its files, the settings kept by its place
     /// (what it is for, how it is arranged, the endings left out, its mark,
-    /// what was only online), and the lists of what was passed by. Nothing
+    /// what was only online, whether it is backed up when plugged in), and
+    /// the lists of what was passed by. Nothing
     /// on any disk is touched; this is Keevoro's own record only. Refused
     /// when another source is at `to` already.
     pub fn move_source(&mut self, id: i64, to: &Path) -> Result<()> {
@@ -865,7 +866,16 @@ impl Catalog {
             }
         }
         tx.execute("UPDATE sources SET root = ?2 WHERE id = ?1", params![id, to_text])?;
-        for key in [wants_key, arrange_key, online_only_key, left_out_key, mark_key] {
+        let arrival_key = |root: &str| keevoro_core::arrival::key(Path::new(root));
+        let keys: [&dyn Fn(&str) -> String; 6] = [
+            &wants_key,
+            &arrange_key,
+            &online_only_key,
+            &left_out_key,
+            &mark_key,
+            &arrival_key,
+        ];
+        for key in keys {
             tx.execute(
                 "UPDATE OR REPLACE settings SET key = ?2 WHERE key = ?1",
                 params![key(&from), key(&to_text)],

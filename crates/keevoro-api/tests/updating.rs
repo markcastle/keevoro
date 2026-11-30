@@ -486,6 +486,44 @@ fn a_source_0_37_1_looked_through_is_looked_through_as_before_and_its_drive_reme
     );
 }
 
+/// From 0.70 a source's mark also holds what its disk says of itself
+/// (`disk`) and where on the disk the source is (`under`), so a card given
+/// another letter is followed. A mark an earlier Keevoro wrote has
+/// neither: it reads as it did, the source is looked through as before,
+/// and from then on its mark says its disk wherever this computer reads
+/// one.
+#[test]
+fn a_mark_written_before_disks_said_what_they_are_reads_as_it_did() {
+    let dir = tempfile::tempdir().unwrap();
+    let (keevoro, places) = as_0_37_1_left_it(dir.path());
+    let card = places.card.clone();
+    let family = Some("Family photos");
+    let home = places.folders.data.join("backups").join("backup-1");
+    std::fs::create_dir_all(card.join("DCIM")).unwrap();
+    let catalog = || keevoro_catalog::Catalog::open_in_library(&home).unwrap();
+    // Exactly as 0.42 to 0.69 wrote it.
+    let volume = keevoro_engine::reach::volume_of(&card);
+    let written = json!({ "volume": volume, "drive": "KINGSTON (E:)" });
+    catalog()
+        .set_setting(&format!("mark:{}", card.display()), &written.to_string())
+        .unwrap();
+    let read = catalog().source_mark(&card).unwrap().expect("read as before");
+    assert_eq!(
+        (read.volume, read.drive.as_deref(), read.disk, read.under),
+        (volume.clone(), Some("KINGSTON (E:)"), None, None)
+    );
+
+    let job = ask(&keevoro, Op::SourcesLookAgain, family, json!({ "source": 1 }));
+    keevoro.wait(serde_json::from_value(job["id"].clone()).unwrap());
+    keevoro.wait_for_jobs();
+    let sources = ask(&keevoro, Op::SourcesList, family, Value::Null);
+    assert_eq!(names(&sources), ["Mum's card", "Beach"]);
+    assert_eq!(sources[0]["id"], 1, "{sources}");
+    let now = catalog().source_mark(&card).unwrap().expect("still remembered");
+    assert_eq!(now.volume, volume);
+    assert_eq!(now.disk, keevoro_engine::reach::disk_of(&card));
+}
+
 /// Backing up by itself (0.42) keeps its schedule and its record in each
 /// backup's catalog, never in `settings.json`. A backup 0.37.1 kept has
 /// neither: it has no schedule, nothing runs by itself, and the settings
