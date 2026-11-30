@@ -13,6 +13,11 @@
 //
 // It can be left out of the backup from here, and each folder in it;
 // whatever would not be backed up is marked, and the closer look says why.
+//
+// A cloud source is looked inside as a list, from a list of what is in it
+// that costs requests to make: it is made only when the person says so,
+// after being told the cost. No picture is made, since each would have to
+// be downloaded, and nothing that writes or shows a folder is offered.
 
 import { useCallback, useRef, useState } from 'react'
 import type { Backend, FilesShow, FilesSort, FileView, LeftOutFolder } from './backend'
@@ -24,7 +29,8 @@ import { fileKey } from './pictureQueue'
 import { Picture, Viewer } from './pictures'
 import { FileTile, MusicNote, kindOfFile } from './otherFiles'
 import { FILE_MANAGER } from './mapWords'
-import { SurveyingPanel, useAfterSurvey } from './surveyFirst'
+import { archivedSaid, inCloud, listingCostAnyway, picturesNotShown, providerOf } from './cloudWords'
+import { ListFirst, ListingEnded, ListingPanel, SurveyingPanel, useAfterSurvey } from './surveyFirst'
 import { VirtualTiles } from './tiles'
 import type { TileSection } from './tiles'
 
@@ -71,6 +77,8 @@ export function LookInside(props: {
   name?: string
   /** What the main button says: "Look through this folder", or for a source, "Look through it again". */
   lookThrough?: string
+  /** For a cloud source, what listing it costs, in one sentence, said before it is first listed. */
+  cost?: string
   onBack: () => void
   /** A folder was left out or put back, so what the backup holds has changed. */
   onChanged?: () => void
@@ -102,11 +110,15 @@ export function LookInside(props: {
 
   // Finding what is in it first, when Keevoro has not surveyed it.
   const ask = useCallback(() => api.foldersInside(place), [api, place])
-  const { answer, surveying, stop } = useAfterSurvey(api, place, ask, String(version), onProblem)
+  const cloud = inCloud(place)
+  const { answer, surveying, stop, mapAgain, ended } = useAfterSurvey(api, place, ask, String(version), onProblem, cloud)
+  // Cloud storage not listed yet is asked about first, rather than shown empty.
   const outline =
-    answer === undefined
+    answer === undefined || (cloud && answer === null)
       ? null
       : (answer ?? { place, surveyedAt: 0, complete: false, folders: [], photos: 0, videos: 0, bytes: 0, onlineOnly: 0 })
+  // In cloud storage, a folder is looked through only as the source it is.
+  const offerLookThrough = !cloud || props.lookThrough !== undefined
 
   const choose = (next: { sort?: FilesSort; only?: FilesShow }) => {
     // A new order or kind starts the grid afresh.
@@ -131,7 +143,8 @@ export function LookInside(props: {
   // in a folder of music alone, neither are photos and videos.
   const musicHere = (outline?.music ?? 0) > 0
   const picturesHere = (outline?.photos ?? 0) + (outline?.videos ?? 0) > 0 || !musicHere
-  const asList = (view ?? (picturesHere ? 'tiles' : 'list')) === 'list'
+  // Cloud storage is a list: a picture of each file would mean downloading it.
+  const asList = cloud || (view ?? (picturesHere ? 'tiles' : 'list')) === 'list'
   const shows = SHOWS.filter(
     (show) =>
       (show.value !== 'others' || (outline?.others ?? 0) > 0) &&
@@ -148,7 +161,7 @@ export function LookInside(props: {
           <b>{folder.relative || name}</b>
           <span className="quiet small">{files(folder.photos, folder.videos, folder.others ?? 0, folder.music ?? 0)}</span>
           {folder.leftOut && <span className="badge">Left out</span>}
-          {!outline?.leftOut && (
+          {!outline?.leftOut && !cloud && (
             <LeaveOutButton
               api={api}
               folder={folder.folder}
@@ -191,7 +204,14 @@ export function LookInside(props: {
           </button>
           <h1>Inside {name}</h1>
         </header>
-        {surveying && <SurveyingPanel name={name} surveying={surveying} onStop={stop} />}
+        {surveying && cloud && <ListingPanel name={name} surveying={surveying} onStop={stop} />}
+        {surveying && !cloud && <SurveyingPanel name={name} surveying={surveying} onStop={stop} />}
+        {cloud && answer === null && !surveying && (
+          <>
+            <ListingEnded ended={ended} kept={false} />
+            <ListFirst name={name} cost={props.cost ?? listingCostAnyway(place)} onList={mapAgain} onNotNow={props.onBack} />
+          </>
+        )}
       </section>
     )
   }
@@ -206,7 +226,10 @@ export function LookInside(props: {
         <p className="status">
           {`${files(outline.photos, outline.videos, outline.others ?? 0, outline.music ?? 0, holds)} · ${size(outline.bytes)}. Nothing is added or changed until you choose.`}
         </p>
-        {outline.onlineOnly > 0 && (
+        {cloud && outline.onlineOnly > 0 && (
+          <p className="online-only small">{archivedSaid(outline.onlineOnly, providerOf(place))}</p>
+        )}
+        {!cloud && outline.onlineOnly > 0 && (
           <p className="online-only small">
             {thousands(outline.onlineOnly)} {outline.onlineOnly === 1 ? 'file is' : 'files are'} in {SERVICE} only, not
             on this computer, so Keevoro does not open {outline.onlineOnly === 1 ? 'it' : 'them'}. To include{' '}
@@ -225,6 +248,14 @@ export function LookInside(props: {
             </p>
             <LeaveOutButton api={api} folder={outline.leftOut} leftOut onChanged={changed} onProblem={onProblem} />
           </div>
+        ) : cloud ? (
+          offerLookThrough && (
+            <p className="choices within">
+              <button className="primary" onClick={() => props.onLookThrough(place)}>
+                {lookThrough}
+              </button>
+            </p>
+          )
         ) : (
           <p className="choices within">
             <button className="primary" onClick={() => props.onLookThrough(place)}>
@@ -233,6 +264,7 @@ export function LookInside(props: {
             <LeaveOutButton api={api} folder={place} leftOut={false} onChanged={changed} onProblem={onProblem} />
           </p>
         )}
+        {cloud && <p className="quiet small pictures-note">{picturesNotShown(place)}</p>}
         <LeftOutSaid done={said} />
         {outline.folders.length > 0 && (
           <div className="arrange">
@@ -256,6 +288,7 @@ export function LookInside(props: {
               </div>
             </span>
             )}
+            {!cloud && (
             <span className="sort">
               <span className="quiet small" id="inside-view">
                 View
@@ -269,6 +302,7 @@ export function LookInside(props: {
                 </button>
               </div>
             </span>
+            )}
             <label className="sort">
               <span className="quiet small">Sort by</span>
               <select value={sort} onChange={(e) => choose({ sort: e.target.value as FilesSort })}>
@@ -285,10 +319,11 @@ export function LookInside(props: {
         )}
         {sort !== 'name' && (
           <p className="quiet small">
-            By when each file was last changed or copied.
+            {cloud ? 'By when each file was put in the bucket.' : 'By when each file was last changed or copied.'}
             <InfoTip about="the dates shown">
-              A file’s date is when it was last changed or copied, which is not always when it was taken. Each folder
-              stays together.
+              {cloud
+                ? 'A file’s date here is when it was put in the bucket, which is not always when it was taken. Each folder stays together.'
+                : 'A file’s date is when it was last changed or copied, which is not always when it was taken. Each folder stays together.'}
             </InfoTip>
           </p>
         )}
@@ -306,7 +341,24 @@ export function LookInside(props: {
         list={asList}
         tile={(file, at, section) =>
           asList ? (
-            file ? (
+            file && cloud ? (
+              // Nothing to look at closer: no picture is made, and nothing is downloaded.
+              <div className={file.leftOut ? 'file-row still out' : 'file-row still'}>
+                <span className="file-row-mark" aria-hidden="true">
+                  {file.isMusic ? <MusicNote /> : null}
+                </span>
+                <span className="file-row-name">{file.name}</span>
+                {file.leftOut && (
+                  <span className="badge" title={`Left out: ${file.leftOut}`}>
+                    Left out
+                  </span>
+                )}
+                {file.onlineOnly && <span className="badge">Archived</span>}
+                <span className="file-row-kind quiet small">{kindOf(file)}</span>
+                <span className="file-row-size quiet small">{size(file.bytes)}</span>
+                <span className="file-row-date quiet small">{dayOf(file.modified)}</span>
+              </div>
+            ) : file ? (
               <button
                 className={file.leftOut ? 'file-row out' : 'file-row'}
                 onClick={() => setLooking({ folder: section.key, at, file })}

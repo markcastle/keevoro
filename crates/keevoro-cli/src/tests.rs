@@ -1318,6 +1318,32 @@ fn a_folder_is_looked_inside_and_a_picture_saved_without_adding_anything() {
 }
 
 #[test]
+fn a_cloud_source_is_listed_for_its_map_only_with_yes_and_the_cost_is_said_first() {
+    let _turn = one_at_a_time();
+    let dir = tempfile::tempdir().unwrap();
+    let at = At::new(dir.path());
+    let api = keevoro_in(dir.path(), FrontEnd::App);
+    let named = api.start_backup("Family photos").unwrap();
+    let place = r#"{"kind":"s3","place":"eu-west-2","bucket":"family-photos","prefix":"Photos"}"#;
+    keevoro_catalog::Catalog::open_in_library(&named.home)
+        .unwrap()
+        .add_bucket_source("Photos", "s3://family-photos/Photos", place, 1)
+        .unwrap();
+    let asked = at.keevoro(&["survey", "s3://family-photos/Photos", "--backup", "Family photos"]);
+    assert_eq!(asked.code, Code::Refused, "{}", asked.err);
+    assert!(
+        asked.err.contains(
+            "Listing it takes one request to Amazon S3 for each 1,000 files in it, and Amazon S3 may charge for them. \
+             Add --yes to go ahead."
+        ),
+        "{}",
+        asked.err
+    );
+    let map = at.keevoro(&["map", "s3://family-photos/Photos", "--backup", "Family photos"]);
+    assert_ne!(map.code, Code::Worked, "never listed, so no map");
+}
+
+#[test]
 fn where_the_space_goes_is_said_from_the_survey_by_folder_and_by_kind() {
     let _turn = one_at_a_time();
     let dir = tempfile::tempdir().unwrap();

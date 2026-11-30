@@ -5,7 +5,7 @@
 // Answered the way the real `places.map` answers: to a depth, with what
 // is too small to see merged, and what would not be backed up said.
 
-import type { KindView, MapNode, MapRequest, MapView } from './backend'
+import type { FileView, FolderView, KindView, MapNode, MapRequest, MapView } from './backend'
 
 type Kind = 'photo' | 'video' | 'other' | 'carried'
 const KINDS: Kind[] = ['photo', 'video', 'carried', 'other']
@@ -20,6 +20,12 @@ let carriedNow = new Set<string>()
 /** The kind a made-up folder's files of `kind` count as now. */
 const now = (folder: string, kind: Kind, file?: string): Kind =>
   kind === 'other' && carriedNow.has(endingOf(folder, 'other', file)) ? 'carried' : kind
+
+/**
+ * What goes between folders in the place being answered: a backslash on
+ * the made-up Windows disks, and `/` in cloud storage. Set for each answer.
+ */
+let sep = '\\'
 
 /** A made-up folder. */
 type Made = {
@@ -176,6 +182,60 @@ const anyPlace = (name: string): Made => ({
   ],
 })
 
+/** The made-up cloud source: the folder Photos in the Amazon S3 bucket family-photos. */
+export const CLOUD_ROOT = 's3://family-photos/Photos'
+
+/**
+ * What is in it, 48,210 files in all: years of photos, holiday videos, a
+ * year kept in archive storage, an old phone's backup, and folders Keevoro
+ * never looks through (hidden thumbnails, an old Keevoro backup).
+ */
+const CLOUD: Made = {
+  name: 'Photos',
+  source: true,
+  rest: { photo: [6, 18 * MB], other: [2, 30 * KB] },
+  folders: [
+    {
+      name: '2018',
+      folders: [
+        {
+          name: 'Holiday videos',
+          files: [
+            ['VID_20180812_1015.mp4', 2.4 * GB],
+            ['VID_20180814_1630.mp4', 1.9 * GB],
+          ],
+          rest: { video: [62, 21 * GB], photo: [140, 0.5 * GB] },
+        },
+        { name: 'Garden', rest: { photo: [930, 2.9 * GB] } },
+      ],
+    },
+    {
+      name: '2019',
+      folders: [
+        { name: 'Cornwall', files: [['VID_20190704_1402.mp4', 1.1 * GB]], rest: { photo: [1_204, 3.7 * GB], video: [35, 0.6 * GB], other: [12, 2 * MB] } },
+        { name: 'Mum’s card', rest: { photo: [812, 2.4 * GB] } },
+        { name: 'Größe & #1 (copy)', rest: { photo: [48, 140 * MB] } },
+      ],
+    },
+    { name: '2020', rest: { photo: [9_318, 28 * GB], video: [274, 14 * GB] }, onlineOnly: 4.2 * GB },
+    {
+      name: 'Old phone backup',
+      files: [
+        ['backup-2017.zip', 38 * GB],
+        ['backup-2016.zip', 31 * GB],
+      ],
+      rest: { other: [21_592, 9 * GB], photo: [2_330, 6.1 * GB] },
+    },
+    { name: '.thumbnails', skipped: 'Hidden folder', rest: { photo: [8_000, 0.4 * GB] } },
+    {
+      name: 'Keevoro backup 2021',
+      skipped: 'A Keevoro backup',
+      madeByKeevoro: true,
+      rest: { photo: [3_400, 10 * GB], other: [40, 12 * MB] },
+    },
+  ],
+}
+
 /** The ending each kind of file has in a made-up folder. */
 const endingOf = (folder: string, kind: Kind, file?: string) =>
   file
@@ -232,7 +292,7 @@ function backedUpIn(made: Made): [number, number] {
 /** Is a made-up path a source, or inside one? */
 function sourceOf(tree: Made, top: string, path: string): 'source' | 'inSource' | null {
   if (find(tree, top, path)?.source) return 'source'
-  for (let up = path.slice(0, path.lastIndexOf('\\')); up.includes('\\') || up === top; up = up.slice(0, up.lastIndexOf('\\'))) {
+  for (let up = path.slice(0, path.lastIndexOf(sep)); up.includes(sep) || up === top; up = up.slice(0, up.lastIndexOf(sep))) {
     if (find(tree, top, up)?.source) return 'inSource'
     if (up === top) break
   }
@@ -252,9 +312,9 @@ const kindOf = (file: string): Kind => (/\.(mp4|mov)$/i.test(file) ? 'video' : /
 /** The made-up folder at `path`, given the place the tree is of. */
 function find(tree: Made, top: string, path: string): Made | null {
   if (path === top) return tree
-  if (!path.startsWith(`${top}\\`)) return null
+  if (!path.startsWith(`${top}${sep}`)) return null
   let at: Made | undefined = tree
-  for (const part of path.slice(top.length + 1).split('\\')) {
+  for (const part of path.slice(top.length + 1).split(sep)) {
     at = at?.folders?.find((f) => f.name === part)
     if (!at) return null
   }
@@ -263,6 +323,7 @@ function find(tree: Made, top: string, path: string): Made | null {
 
 /** The tree a place's map is drawn from, and the folder it is at. */
 function treeFor(place: string): { tree: Made; top: string } {
+  if (place === CLOUD_ROOT || place.startsWith(`${CLOUD_ROOT}/`)) return { tree: CLOUD, top: CLOUD_ROOT }
   if (/^C:\\?$/.test(place) || place.startsWith('C:\\')) return { tree: DISK, top: 'C:' }
   if (/\\Pictures$/.test(place)) return { tree: PICTURES, top: place }
   if (/^E:\\?$/.test(place) || place.startsWith('E:\\')) return { tree: FAMILY_DRIVE, top: 'E:' }
@@ -277,6 +338,7 @@ export function demoMap(
   carried: Set<string> = new Set(),
 ): MapView | null {
   carriedNow = carried
+  sep = request.place.includes('://') ? '/' : '\\'
   const place = request.place.replace(/[\\/]+$/, '')
   const folder = (request.folder ?? request.place).replace(/[\\/]+$/, '')
   const { tree, top } = treeFor(place)
@@ -329,7 +391,7 @@ export function demoMap(
     for (const inside of made.folders ?? []) {
       const t = sums(inside)
       const b = t.photo[1] + t.video[1] + t.other[1] + t.carried[1]
-      if (b >= smallest) children.push(node(inside, `${path}\\${inside.name}`, level - 1, skipped))
+      if (b >= smallest) children.push(node(inside, `${path}${sep}${inside.name}`, level - 1, skipped))
       else {
         smaller.bytes += b
         smaller.folders += 1 + t.folders
@@ -446,10 +508,10 @@ export function demoMap(
 
   const trail: { name: string; folder: string }[] = []
   const placePath = place === 'C:' ? 'C:' : place
-  for (let path = folder; ; path = path.slice(0, path.lastIndexOf('\\'))) {
+  for (let path = folder; ; path = path.slice(0, path.lastIndexOf(sep))) {
     const made = find(tree, top, path)
     trail.unshift({ name: made === tree && top === 'C:' ? 'Windows (C:)' : (made?.name ?? path), folder: path === 'C:' ? 'C:\\' : path })
-    if (path === placePath || !path.includes('\\')) break
+    if (path === placePath || !path.includes(sep)) break
   }
 
   return {
@@ -468,9 +530,80 @@ export function demoMap(
 
 /** The folder Keevoro never looks through that `path` is inside, if any. */
 function ancestorsSkipped(tree: Made, top: string, path: string): Made | null {
-  for (let up = path.slice(0, path.lastIndexOf('\\')); up.length >= top.length && up.includes('\\'); up = up.slice(0, up.lastIndexOf('\\'))) {
+  for (let up = path.slice(0, path.lastIndexOf(sep)); up.length >= top.length && up.includes(sep); up = up.slice(0, up.lastIndexOf(sep))) {
     const made = find(tree, top, up)
     if (made?.skipped) return made
   }
   return null
+}
+
+/** Every file in the made-up cloud source, and how many of them a look through counts (none in folders it passes by). */
+export function cloudFiles(): { all: number; counted: number } {
+  const count = (made: Made, passed: boolean): [number, number] => {
+    const own = (['photo', 'video', 'other'] as Kind[]).reduce((n, kind) => n + (made.rest?.[kind]?.[0] ?? 0), 0) + (made.files?.length ?? 0)
+    const skipped = passed || Boolean(made.skipped)
+    return (made.folders ?? [])
+      .map((f) => count(f, skipped))
+      .reduce(([a, b], [c, d]) => [a + c, b + d], [own, skipped ? 0 : own])
+  }
+  const [all, counted] = count(CLOUD, false)
+  return { all, counted }
+}
+
+/** The made-up cloud folder at `path`, if it is one. */
+const cloudFolder = (path: string) => {
+  sep = '/'
+  return find(CLOUD, CLOUD_ROOT, path.replace(/\/+$/, ''))
+}
+
+/** The folders inside a made-up cloud folder holding photos or videos themselves, as `places.folders` answers. */
+export function cloudFoldersInside(place: string): FolderView[] | null {
+  const top = cloudFolder(place)
+  if (!top) return null
+  const out: FolderView[] = []
+  const visit = (made: Made, path: string, relative: string[]) => {
+    if (made.skipped) return
+    const photos = (made.rest?.photo?.[0] ?? 0) + (made.files ?? []).filter(([n]) => kindOf(n) === 'photo').length
+    const videos = (made.rest?.video?.[0] ?? 0) + (made.files ?? []).filter(([n]) => kindOf(n) === 'video').length
+    if (photos + videos > 0) {
+      const bytes =
+        (made.rest?.photo?.[1] ?? 0) + (made.rest?.video?.[1] ?? 0) + (made.files ?? []).filter(([n]) => kindOf(n) !== 'other').reduce((n, [, b]) => n + b, 0)
+      out.push({ folder: path, relative: relative.join(' › '), photos, videos, bytes, onlineOnly: made.onlineOnly ? Math.round((photos + videos) / 10) : 0 })
+    }
+    for (const inside of made.folders ?? []) visit(inside, `${path}/${inside.name}`, [...relative, inside.name])
+  }
+  visit(top, place.replace(/\/+$/, ''), [])
+  return out
+}
+
+/** The photos and videos directly in a made-up cloud folder, by name, as `places.files` lists them. */
+export function cloudFilesIn(place: string): FileView[] {
+  const made = cloudFolder(place)
+  if (!made || made.skipped) return []
+  const folder = place.replace(/\/+$/, '')
+  const archived = (i: number, of: number) => Boolean(made.onlineOnly) && i < Math.round(of / 10)
+  const photos = made.rest?.photo?.[0] ?? 0
+  const videos = made.rest?.video?.[0] ?? 0
+  const each = (kind: 'photo' | 'video') => Math.round((made.rest?.[kind]?.[1] ?? 0) / Math.max(1, made.rest?.[kind]?.[0] ?? 1))
+  const files: FileView[] = [
+    ...Array.from({ length: photos }, (_, i) => ({
+      path: `${folder}/IMG_${String(48 + i).padStart(4, '0')}.jpg`,
+      name: `IMG_${String(48 + i).padStart(4, '0')}.jpg`,
+      isVideo: false,
+      bytes: each('photo'),
+      modified: 1_560_000_000 + i * 3_600,
+      ...(archived(i, photos) ? { onlineOnly: true } : {}),
+    })),
+    ...Array.from({ length: videos }, (_, i) => ({
+      path: `${folder}/VID_${String(i + 1).padStart(4, '0')}.mp4`,
+      name: `VID_${String(i + 1).padStart(4, '0')}.mp4`,
+      isVideo: true,
+      bytes: each('video'),
+      modified: 1_560_000_000 + i * 7_200,
+    })),
+    ...(made.files ?? [])
+      .filter(([n]) => kindOf(n) !== 'other')
+      .map(([name, bytes], i) => ({ path: `${folder}/${name}`, name, isVideo: kindOf(name) === 'video', bytes, modified: 1_565_000_000 + i * 600 })),
+  ]
+  return files.sort((a, b) => a.name.localeCompare(b.name))
 }

@@ -30,6 +30,15 @@
 //!
 //! The last map read is kept in memory, so going in and out of folders on
 //! a map does not read the file again each time.
+//!
+//! **Cloud sources.** A bucket source's map is made from its listing, which
+//! costs requests, and is remembered here exactly as a disk's is, under the
+//! source's own place (`s3://family-photos/Photos`). Beside it, in a file
+//! of its own ([`save_objects`]), every object's name, size and date, by
+//! folder, so a look inside a folder lists its files from here and never
+//! lists the bucket again. Both are forgotten together, and a cloud map is
+//! never mapped again by itself: that costs requests, so the person is
+//! asked.
 
 use keevoro_core::SkipReason;
 use keevoro_scan::map::{Ending, EndingSum, FolderNode, Kind, KindSum, Map, NamedFile, Totals, Uncounted};
@@ -179,6 +188,11 @@ fn folder(cache: &Path) -> PathBuf {
 fn file_for(cache: &Path, root: &Path) -> PathBuf {
     let hash = blake3::hash(root.to_string_lossy().as_bytes()).to_hex();
     folder(cache).join(format!("{}.jsonl", &hash.as_str()[..16]))
+}
+
+/// The file beside a cloud map that holds its objects, folder by folder.
+fn objects_for(file: &Path) -> PathBuf {
+    file.with_extension("objects")
 }
 
 /// The mark beside a survey's file that says a source inside it has been
@@ -471,6 +485,7 @@ pub fn forget_oldest(cache: &Path, keep: usize, most_bytes: u64) {
 fn forget(file: &Path) {
     let _ = std::fs::remove_file(file);
     let _ = std::fs::remove_file(mark_for(file));
+    let _ = std::fs::remove_file(objects_for(file));
     LAST_READ
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -487,12 +502,17 @@ pub fn forget_all(cache: &Path) -> usize {
     // Marks left beside surveys already gone.
     if let Ok(entries) = std::fs::read_dir(folder(cache)) {
         for entry in entries.flatten() {
-            if entry.path().extension().is_some_and(|x| x == "searched") {
+            if entry
+                .path()
+                .extension()
+                .is_some_and(|x| x == "searched" || x == "objects")
+            {
                 let _ = std::fs::remove_file(entry.path());
             }
         }
     }
     *LAST_READ.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+    *LAST_OBJECTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
     surveys.len()
 }
 
@@ -512,6 +532,98 @@ pub fn mark_out_of_date(cache: &Path, place: &Path) {
 /// was made?
 pub fn searched_since(cache: &Path, root: &Path) -> bool {
     mark_for(&file_for(cache, root)).is_file()
+}
+
+/// One object of a cloud listing, as remembered beside its map: its name
+/// in its folder, its size, when it was last written (seconds since 1970,
+/// 0 when the listing did not say) and whether it is in archive storage,
+/// which cannot be read until it is restored.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Object(pub String, pub u64, pub i64, pub bool);
+
+impl Object {
+    pub fn name(&self) -> &str {
+        &self.0
+    }
+    pub fn bytes(&self) -> u64 {
+        self.1
+    }
+    pub fn modified(&self) -> i64 {
+        self.2
+    }
+    pub fn archived(&self) -> bool {
+        self.3
+    }
+}
+
+/// A cloud map's objects by folder: each folder by where it is inside the
+/// place mapped (`2019/Cornwall`; empty for the place itself), with the
+/// objects directly in it.
+pub type ByFolder = std::collections::BTreeMap<String, Vec<Object>>;
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ObjectsHeader {
+    version: u32,
+    root: PathBuf,
+    folders: usize,
+}
+
+/// Remembers a cloud map's objects beside it. Save these first, then the
+/// map with [`save`], so a map is never there without them. Written whole
+/// and moved in, as a map is.
+pub fn save_objects(cache: &Path, root: &Path, by_folder: &ByFolder) -> std::io::Result<()> {
+    let mut text = String::new();
+    line(
+        &mut text,
+        &ObjectsHeader {
+            version: VERSION,
+            root: root.to_path_buf(),
+            folders: by_folder.len(),
+        },
+    )?;
+    for (folder, objects) in by_folder {
+        line(&mut text, &(folder, objects))?;
+    }
+    let file = objects_for(&file_for(cache, root));
+    LAST_OBJECTS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .take_if(|(kept, _, _)| *kept == file);
+    std::fs::create_dir_all(folder(cache))?;
+    keevoro_media::write_rendition(&file, text.as_bytes())
+}
+
+/// The last objects read, as [`LAST_READ`] keeps the last map.
+type KeptObjects = Option<(PathBuf, (std::time::SystemTime, u64), Arc<ByFolder>)>;
+static LAST_OBJECTS: Mutex<KeptObjects> = Mutex::new(None);
+
+/// The objects remembered beside the cloud map of `root`, by folder; `None`
+/// when there are none, or they are of another version or another place.
+pub fn objects(cache: &Path, root: &Path) -> Option<Arc<ByFolder>> {
+    let file = objects_for(&file_for(cache, root));
+    let listed = std::fs::metadata(&file).ok()?;
+    let written = (listed.modified().ok()?, listed.len());
+    let mut last = LAST_OBJECTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some((kept, when, by_folder)) = last.as_ref() {
+        if *kept == file && *when == written {
+            return Some(by_folder.clone());
+        }
+    }
+    let reader = std::io::BufReader::new(std::fs::File::open(&file).ok()?);
+    let mut lines = reader.lines();
+    let header: ObjectsHeader = serde_json::from_str(&lines.next()?.ok()?).ok()?;
+    if header.version != VERSION || header.root != root {
+        return None;
+    }
+    let mut by_folder = ByFolder::new();
+    for text in lines {
+        let (folder, objects): (String, Vec<Object>) = serde_json::from_str(&text.ok()?).ok()?;
+        by_folder.insert(folder, objects);
+    }
+    let by_folder = Arc::new(by_folder);
+    *last = Some((file, written, by_folder.clone()));
+    Some(by_folder)
 }
 
 #[cfg(test)]
@@ -754,5 +866,35 @@ mod tests {
             }
         }
         out
+    }
+
+    #[test]
+    fn a_cloud_maps_objects_are_remembered_beside_it_and_forgotten_with_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = dir.path().join("cache");
+        let root = PathBuf::from("s3://family/Photos");
+        let mut by_folder = ByFolder::new();
+        by_folder.insert(
+            "2019/Größe & #1".into(),
+            vec![Object("IMG_0048.jpg".into(), 3_000, 1_560_000_000, false)],
+        );
+        by_folder.insert(String::new(), vec![Object("old.jpg".into(), 7_000, 0, true)]);
+        save_objects(&cache, &root, &by_folder).unwrap();
+        save(&cache, &surveyed(&root)).unwrap();
+        assert_eq!(*objects(&cache, &root).unwrap(), by_folder, "read back exactly");
+        let inside = covering(&cache, Path::new("s3://family/Photos/Users/You")).unwrap();
+        assert_eq!(inside.survey.map.root, root, "a folder inside it is answered from it");
+        assert!(covering(&cache, Path::new("s3://family/Elsewhere")).is_none());
+        assert!(objects(&cache, Path::new("s3://family/Other")).is_none());
+        // Kept to the number allowed, a map and its objects go together.
+        forget_oldest(&cache, 1, 0);
+        assert!(objects(&cache, &root).is_some(), "the newest is always kept");
+        assert_eq!(forget_all(&cache), 1);
+        assert!(objects(&cache, &root).is_none());
+        assert_eq!(
+            std::fs::read_dir(folder(&cache)).unwrap().count(),
+            0,
+            "nothing left behind"
+        );
     }
 }

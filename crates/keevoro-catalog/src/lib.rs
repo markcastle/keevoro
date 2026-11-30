@@ -605,6 +605,18 @@ impl Catalog {
         Ok(source)
     }
 
+    /// How many files the last look through a source saw that were none
+    /// of the kinds it looked for; 0 for a source not known.
+    pub fn other_files(&self, source: i64) -> Result<u64> {
+        let n: Option<i64> = self
+            .conn
+            .query_row("SELECT other_files FROM sources WHERE id = ?1", params![source], |r| {
+                r.get(0)
+            })
+            .optional()?;
+        Ok(n.map_or(0, |n| u64::try_from(n).unwrap_or(0)))
+    }
+
     /// Every source scanned so far, in the order they were first added.
     pub fn sources(&self) -> Result<Vec<Source>> {
         let mut q = self.conn.prepare(

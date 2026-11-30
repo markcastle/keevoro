@@ -1441,6 +1441,9 @@ pub fn last_word(io: &mut Io<'_>, last: Option<&Said>) -> std::io::Result<()> {
                 writeln!(io.err, "{problem}")?;
             }
         }
+        Some(Said::Surveyed(found)) if found.failed.is_some() => {
+            writeln!(io.err, "{}", found.failed.as_deref().unwrap_or_default())?;
+        }
         Some(Said::Surveyed(found)) => {
             writeln!(
                 io.out,

@@ -398,6 +398,8 @@ export function MapCanvas(props: {
   onOpenGathered?: (node: MapNode) => void
   /** Hears below what share of the folder shown its folders are gathered, as the room changes. */
   onShare?: (share: number) => void
+  /** A map of cloud storage, whose notes say so. */
+  cloud?: boolean
 }) {
   const { top, keys } = props
   const wrap = useRef<HTMLDivElement>(null)
@@ -584,7 +586,7 @@ export function MapCanvas(props: {
     if (tipNow) {
       if (deepest) {
         const node = deepest.item
-        const notes = notesOn(node)
+        const notes = notesOn(node, props.cloud)
         tipNow.textContent = node.gathered
           ? gatheredWords(node)
           : `${called(node)}: ${size(node.bytes)}${node.node === 'files' ? '' : `, ${holds(node)}`}${

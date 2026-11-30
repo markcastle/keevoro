@@ -426,9 +426,19 @@ pub static ROWS: &[Row] = &[
     Row {
         words: &["survey"],
         ops: &[Op::PlacesSurvey],
-        about: None,
-        args: |c| c.arg(arg("place", "A drive or folder").required(true)),
-        ask: |_, m, _| Ok((Op::PlacesSurvey, json!({ "place": required(m, "place") }))),
+        about: Some(
+            "Finds which folders in a drive or folder hold photos and videos, reading folder listings only. Given a cloud source of the backup (its root, such as s3://family-photos/Photos), lists it instead for `keevoro map` and `keevoro folders`: that costs about one request for each 1,000 files, which the storage may charge for, so Keevoro says the cost and lists it only with --yes.",
+        ),
+        args: |c| {
+            c.arg(arg("place", "A drive or folder, or a cloud source").required(true))
+                .arg(flag("yes", "For a cloud source: list it, knowing what the requests may cost"))
+        },
+        ask: |_, m, _| {
+            Ok((
+                Op::PlacesSurvey,
+                json!({ "place": required(m, "place"), "costAgreed": m.get_flag("yes") }),
+            ))
+        },
         show: show::nothing_more,
     },
     Row {

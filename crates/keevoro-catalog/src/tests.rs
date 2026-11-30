@@ -74,6 +74,16 @@ fn a_scan_comes_back_exactly_as_it_went_in() {
 }
 
 #[test]
+fn the_files_a_look_saw_that_were_not_looked_for_are_counted_by_source() {
+    let mut c = Catalog::in_memory().unwrap();
+    c.save_scan("Dad's old Dell", &report("/media/dell"), 1_700_000_000)
+        .unwrap();
+    let id = c.sources().unwrap()[0].id;
+    assert_eq!(c.other_files(id).unwrap(), 41);
+    assert_eq!(c.other_files(id + 1).unwrap(), 0, "a source not known");
+}
+
+#[test]
 fn a_tiny_image_is_set_aside_only_while_the_person_asks_and_is_always_remembered_as_tiny() {
     let mut c = Catalog::in_memory().unwrap();
     let mut original = report("/media/dell");

@@ -3242,6 +3242,7 @@ name = "keevoro-api"
 version = "0.69.0"
 dependencies = [
  "anyhow",
+ "async-trait",
  "blake3",
  "dirs 7.0.0",
  "flate2",
@@ -3259,6 +3260,7 @@ dependencies = [
  "keevoro-plugin",
  "keevoro-plugin-host",
  "keevoro-scan",
+ "keevoro-storage",
  "keevoro-update",
  "rusqlite",
  "schemars 1.2.3",
@@ -3316,6 +3318,7 @@ dependencies = [
  "clap",
  "image",
  "keevoro-api",
+ "keevoro-catalog",
  "keevoro-mcp",
  "keevoro-plugin",
  "keevoro-update",

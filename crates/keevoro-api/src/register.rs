@@ -543,7 +543,8 @@ impl Op {
             Op::BackupsRename => schema::<RenameBackupRequest>(),
             Op::BackupsForget => schema::<ForgetBackupRequest>(),
             Op::BackupsPutBack | Op::BackupsClearAway => schema::<RemovedBackupRequest>(),
-            Op::PlacesSurvey | Op::SourcesLook | Op::PlacesFolders => schema::<PlaceRequest>(),
+            Op::PlacesSurvey => schema::<crate::SurveyRequest>(),
+            Op::SourcesLook | Op::PlacesFolders => schema::<PlaceRequest>(),
             Op::PlacesFiles => schema::<crate::inside::FilesRequest>(),
             Op::PlacesMap => schema::<crate::space::MapRequest>(),
             Op::SourcesLookAgain => schema::<LookAgainRequest>(),
@@ -676,14 +677,20 @@ impl Op {
                 "Finds which folders in a drive or folder hold photos and videos. Reads folder listings only and \
                  opens no file, so it is quick. Use it to decide what to look through. It starts a job and gives \
                  back its id at once; ask job_status with that id, and waitSeconds, for the folders it found. \
-                 Changes nothing. Only works in folders the person has allowed (see my_access).",
+                 Changes nothing. Only works in folders the person has allowed (see my_access). Given a cloud \
+                 source of the backup (its root, such as s3://family-photos/Photos), it lists it instead, for \
+                 where_the_space_goes and folders_inside: that costs about one request for each 1,000 files, \
+                 which the storage may charge for, so it is refused, saying the cost, unless costAgreed is true; \
+                 ask the person first. An agent's allowed folders cannot hold cloud storage, so an agent is \
+                 refused it either way.",
             ),
             Op::PlacesFolders => (
                 "folders_inside",
                 "Lists the folders inside a drive or folder that hold photos or videos themselves, with how many of \
                  each, their size, and how many are only in online storage, from what survey_place found there \
                  (survey it first). Use it to look inside a suggestion before choosing it. Changes nothing and adds \
-                 nothing. Only works in folders the person has allowed (see my_access).",
+                 nothing. Only works in folders the person has allowed (see my_access). A cloud source is \
+                 answered from its last listing (see survey_place), never listed again here.",
             ),
             Op::PlacesFiles => (
                 "files_in_folder",
@@ -694,7 +701,9 @@ impl Op {
                  whether it is only in online storage. Music is listed only for a backup that is for music; other \
                  files the person put on the kinds list are listed too. \
                  Give a path to show_picture as file to see one. Reads the folder's listing only; changes nothing \
-                 and adds nothing to a backup. Only works in folders the person has allowed (see my_access).",
+                 and adds nothing to a backup. Only works in folders the person has allowed (see my_access). In a \
+                 cloud source, the files come from its last listing (see survey_place): nothing is downloaded, so \
+                 no video's length is said and show_picture cannot show one.",
             ),
             Op::PlacesMap => (
                 "where_the_space_goes",
@@ -704,7 +713,8 @@ impl Op {
                  ones merged; and the files by ending. Give folder, inside place, to go into one. Says which \
                  folders Keevoro never looks through or made itself, and what the backup would leave out and \
                  why. Answered from the survey, so nothing is walked or opened; changes nothing. Only works in \
-                 folders the person has allowed (see my_access).",
+                 folders the person has allowed (see my_access). A cloud source is answered from its last listing \
+                 (see survey_place), never listed again here; its answer says what listing it again would cost.",
             ),
             Op::SourcesList => (
                 "list_sources",

@@ -3,6 +3,7 @@
 // always say the same.
 
 import type { MapKind, MapNode } from './backend'
+import { archivedNote } from './cloudWords'
 import { count, size } from './format'
 
 /** The online storage a person here would know by name. */
@@ -125,15 +126,16 @@ export function gatheredWords(node: MapNode) {
   return `Smaller folders: ${count(node.folders ?? 0, 'folder')}, ${size(node.bytes)}, each under ${under}% of ${node.gatheredIn}. Put together so the map stays readable. Click to open them.`
 }
 
-/** The notes said beside a box, in words. */
-export function notesOn(node: MapNode) {
+/** The notes said beside a box, in words. In cloud storage, what is "online only" is in archive storage. */
+export function notesOn(node: MapNode, cloud = false) {
   const notes: string[] = []
   if (node.source) notes.push('A source of this backup')
   else if (node.inSource) notes.push('In a source of this backup')
   if (node.backedUp && node.backedUp.of > 0) notes.push(backedUpWords(node.backedUp))
   if (node.skipped) notes.push(`${node.skipped}: Keevoro never looks through it`)
   else if (node.leftOut) notes.push(`Not backed up: ${node.leftOut}`)
-  if (node.onlineOnlyBytes) notes.push(`${size(node.onlineOnlyBytes)} in ${SERVICE} only, not on this computer`)
+  if (node.onlineOnlyBytes)
+    notes.push(cloud ? archivedNote(size(node.onlineOnlyBytes)) : `${size(node.onlineOnlyBytes)} in ${SERVICE} only, not on this computer`)
   if (node.unreadable) notes.push('Couldn’t be read')
   if (node.notSized) notes.push('Not all measured')
   if (node.moreFolders) notes.push(`${count(node.moreFolders, 'more folder')} counted in`)

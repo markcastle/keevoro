@@ -54,6 +54,12 @@ pub struct SourceView {
     /// Nearline, Coldline or Archive), which cost more to read, in words.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub colder_said: Option<String>,
+    /// For cloud storage, what listing it for the map of where the space
+    /// goes and the look inside costs, in one sentence, to say before it is
+    /// listed: about one request for each 1,000 files, with how many it
+    /// held when last looked through.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub listing_cost: Option<String>,
     /// Folders left out of this backup that are in it, or that it is in,
     /// as a person would write them, each with Put back beside it.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -115,9 +121,14 @@ fn is_none_of_them(n: &usize) -> bool {
 }
 
 /// A path as a person would write it. Windows gives long paths back as
-/// `\\?\C:\Users\...`, which means nothing to most people.
+/// `\\?\C:\Users\...`, which means nothing to most people. A place in
+/// cloud storage keeps `/` between its folders on every computer, however
+/// it was joined.
 pub fn friendly_path(path: &Path) -> String {
     let shown = path.display().to_string();
+    if cfg!(windows) && keevoro_core::bucket::is_bucket_path(path) {
+        return shown.replace('\\', "/");
+    }
     if let Some(share) = shown.strip_prefix(r"\\?\UNC\") {
         format!(r"\\{share}")
     } else if let Some(plain) = shown.strip_prefix(r"\\?\") {
@@ -555,6 +566,8 @@ pub fn discover(library: &Path, catalog: &Catalog) -> Result<Discover> {
                 .and_then(|m| m.was_at)
                 .map(|at| friendly_path(Path::new(&at)));
             let waiting_from = catalog.elsewhere(&s.root).ok().flatten().map(|e| e.was_at);
+            let listing_cost =
+                crate::bucket::place_of(s.bucket.as_deref()).map(|p| crate::bucket::listing_cost(catalog, &s, &p));
             SourceView {
                 waiting_said: waiting_from.as_deref().map(crate::notes::waiting_words),
                 waiting_from,
@@ -592,6 +605,7 @@ pub fn discover(library: &Path, catalog: &Catalog) -> Result<Discover> {
                 online_only_bytes: s.online_only_bytes,
                 colder_said: crate::bucket::place_of(s.bucket.as_deref())
                     .and_then(|p| crate::bucket::colder_said(catalog, &p)),
+                listing_cost,
                 bucket: crate::bucket::place_of(s.bucket.as_deref()).map(|p| p.describe()),
             }
         })

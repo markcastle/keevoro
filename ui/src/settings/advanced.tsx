@@ -99,7 +99,7 @@ export function AdvancedSection(props: {
         <Row
           id="maps"
           about="Folder names and sizes, kept on this computer."
-          tip="What Keevoro saw while finding your photos, the names of folders and how much each holds, so looking inside opens at once. Kept only on this computer; forgetting touches nothing on any drive."
+          tip="What Keevoro saw while finding your photos, the names of folders and how much each holds, so looking inside opens at once, and the list of any cloud storage you chose to list, so it isn’t listed again. Kept only on this computer; forgetting touches nothing on any drive or in any cloud storage."
           status={forgot}
           control={<RowButton onClick={forget}>Forget them</RowButton>}
         />
