@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.69.0] - 2026-11-30
+
 ### Added
 
 - **Show only what Keevoro can use, when comparing cloud storage.** Beside **Big four only**, Compare cloud storage now has an **Only what Keevoro can use** switch, which hides plans for phones and computers, archive storage that must be restored before it can be read, and storage of a kind Keevoro doesn't speak. It starts off and is remembered on this computer. If it leaves nothing to show, it says why, with **Show object storage** or **Show them anyway** to see something again. Thanks to Adam Sparshott for the idea.
@@ -1103,7 +1107,8 @@ Posters and conversion use ffmpeg, which needs to be installed on the computer. 
 - **An index of every backup.** Each backup ends by writing one file that lists every album and photo, under a long random name that cannot be guessed, plus a `gallery.json` for the existing gallery site.
 - **Install in one line, update in one command.** A one-line installer for Windows, macOS and Linux, and `keevoro update` to move to the newest version. Every download is checked against the release's checksum before it is installed. Keevoro only contacts the internet for this when you ask it to.
 
-[Unreleased]: https://github.com/markcastle/keevoro/compare/v0.68.0...HEAD
+[Unreleased]: https://github.com/markcastle/keevoro/compare/v0.69.0...HEAD
+[0.69.0]: https://github.com/markcastle/keevoro/compare/v0.68.0...v0.69.0
 [0.68.0]: https://github.com/markcastle/keevoro/compare/v0.67.0...v0.68.0
 [0.67.0]: https://github.com/markcastle/keevoro/compare/v0.66.2...v0.67.0
 [0.66.2]: https://github.com/markcastle/keevoro/compare/v0.66.1...v0.66.2
