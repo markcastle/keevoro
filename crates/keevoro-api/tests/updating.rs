@@ -1595,7 +1595,7 @@ fn galleries_kept_before_records_and_records_kept_now_read_back_and_leave_the_re
     );
 }
 
-/// A cloud source's map (0.69) is remembered in Keevoro's cache as any map
+/// A cloud source's map (0.70) is remembered in Keevoro's cache as any map
 /// is, with its objects in a file of its own beside it, never in a catalog
 /// or `settings.json`. A Keevoro 0.37.1 left has no such map: a cloud
 /// source added after updating says it has not been listed and what
