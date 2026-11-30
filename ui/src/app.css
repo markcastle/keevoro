@@ -5419,6 +5419,12 @@ tr[aria-selected='true'] .share-bar .carried {
   }
 }
 
+/* Where the letters are too wide for one row they go onto a second, but a
+   button never breaks its own words. */
+.window-ask .choices button {
+  white-space: nowrap;
+}
+
 /* Keeping a collection or not: one button, what it is now and the way to
    change it, side by side on one line. */
 button.toggle {

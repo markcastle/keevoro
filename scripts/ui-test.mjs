@@ -2492,10 +2492,16 @@ try {
   await page.emulateMedia({ colorScheme: 'dark' })
   await shot('K1037-close-explained-dark')
   await page.emulateMedia({ colorScheme: 'light' })
-  // In a narrow window the three stay on one row.
+  // In a narrow window the three fit: on one row where the letters allow,
+  // on two where they are wider, but never with a button's words broken
+  // over two lines or anything pushed off the side.
   await page.setViewportSize({ width: 400, height: 800 })
   await settled()
-  assert.ok((await centresApart(['.window-ask .choices button:nth-of-type(1)', '.window-ask .choices button:nth-of-type(3)'])) <= 2, 'one row at 400 pixels wide')
+  const narrowButtons = await explained.locator('.choices button').evaluateAll((buttons) =>
+    buttons.map((b) => ({ tall: b.getBoundingClientRect().height, right: b.getBoundingClientRect().right })),
+  )
+  assert.ok(narrowButtons.every((b) => b.tall < 60), 'no button breaks its words over two lines at 400 pixels wide')
+  assert.ok(narrowButtons.every((b) => b.right <= 400), 'no button is pushed off the side at 400 pixels wide')
   await page.setViewportSize({ width: 1440, height: 900 })
   await narrowShots('K1037-close-explained', explained)
   // Ticked, then Cancel: the tick is not kept, and nothing was asked of Keevoro but to keep the window.
