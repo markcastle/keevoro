@@ -50,6 +50,10 @@ await page.addInitScript(mapByFolder)
 // with made-up prices. Anything the window asks of Stratus is noted here,
 // and it must stay empty.
 const STRATUS = /^https?:\/\/[^/]*stratus[^/]*\//
+// Its address and its old one, and its own page, are all caught.
+for (const address of ['https://stratus-api.thesparkyworld.com/api/v1/quote', 'https://stratus-api.adam-sparshott.workers.dev/api/v1/quote', 'https://stratus.adam-sparshott.workers.dev/']) {
+  assert.match(address, STRATUS, address)
+}
 const windowAskedStratus = []
 await page.route(STRATUS, (route) => {
   windowAskedStratus.push(route.request().url())
@@ -627,11 +631,14 @@ try {
   assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('role')), 'dialog', 'the focus goes into the sheet')
   const priceTable = compare.getByRole('table', { name: /^Cloud storage for .+, cheapest first$/ })
   await priceTable.waitFor()
-  // It says what it compares for, the size of this backup, and asks Stratus that and a currency, nothing else.
+  // It says what it compares for, the size of this backup, and asks Stratus that, a currency and
+  // which kinds, nothing else. It starts on object storage, from everyone: places Keevoro can back up to.
   assert.match(await text('.compare-for'), /^For about [\d.,]+ (GB|TB), the size of this backup\.$/)
   const firstAsk = await stratusAsks()
   assert.equal(firstAsk.length, 1)
-  assert.deepEqual(Object.keys(firstAsk[0]).sort(), ['currency', 'gigabytes'])
+  assert.deepEqual(Object.keys(firstAsk[0]).sort(), ['bigFourOnly', 'currency', 'gigabytes', 'kind'])
+  assert.equal(firstAsk[0].kind, 'objectStorage')
+  assert.equal(firstAsk[0].bigFourOnly, false)
   assert.match(firstAsk[0].currency, /^(GBP|USD|EUR)$/)
   assert.equal(String(firstAsk[0].gigabytes), await compare.getByLabel('Size').inputValue())
   assert.equal(firstAsk[0].currency, await compare.getByLabel('Currency').inputValue())
@@ -665,18 +672,21 @@ try {
   await shot('7b-compare-storage')
   await fitsNarrow('Comparing cloud storage')
   await narrowShots('7b-compare-storage', compare)
+  // Everything, subscriptions too, for what follows.
+  await compare.getByRole('radio', { name: 'Everything' }).click()
+  await page.waitForFunction(() => window.keevoroStratusAsked?.length === 2)
   // Changing the size asks again, for that size.
   await compare.getByLabel('Size').selectOption('2000')
   await compare.getByText('For 2 TB of storage.', { exact: true }).waitFor()
-  await page.waitForFunction(() => window.keevoroStratusAsked?.length === 2)
-  assert.equal((await stratusAsks())[1].gigabytes, 2000)
+  await page.waitForFunction(() => window.keevoroStratusAsked?.length === 3)
+  assert.equal((await stratusAsks())[2].gigabytes, 2000)
   await priceTable.locator('tbody tr').filter({ hasText: 'iCloud+ 2TB' }).waitFor()
   assert.equal(await priceRow('iCloud+ 2TB').locator('td.num').first().innerText(), '2 TB')
   assert.equal(await priceRow('B2 Cloud Storage').locator('td.num').first().innerText(), '2 TB')
   // And changing the currency, in that currency.
   await compare.getByLabel('Currency').selectOption('EUR')
-  await page.waitForFunction(() => window.keevoroStratusAsked?.length === 3)
-  assert.deepEqual((await stratusAsks())[2], { gigabytes: 2000, currency: 'EUR' })
+  await page.waitForFunction(() => window.keevoroStratusAsked?.length === 4)
+  assert.deepEqual((await stratusAsks())[3], { gigabytes: 2000, currency: 'EUR', kind: 'everything', bigFourOnly: false })
   await page.waitForFunction(() => [...document.querySelectorAll('.compare-table tbody td.month')].every((td) => td.innerText.startsWith('€')))
   // Something Keevoro can't back up to has no button, says so, and links to its own page.
   const icloud = priceRow('iCloud+ 2TB')
@@ -1168,7 +1178,7 @@ try {
   ])
   assert.match(
     await page.locator('#setting-privacy').innerText(),
-    /^Your photos go only where you send them\s+You need no Keevoro account\..*If you choose to compare cloud storage providers, in Help or on the backup screen, it fetches prices from Stratus.*tells it only the size and your currency\. A report of a problem or an idea goes to Keevoro’s maker only when you send one, and you see exactly what it holds first\./s,
+    /^Your photos go only where you send them\s+You need no Keevoro account\..*If you choose to compare cloud storage providers, in Help or on the backup screen, it fetches prices from Stratus.*tells it only three things: the size, your currency, and which kinds of storage to show\. A report of a problem or an idea goes to Keevoro’s maker only when you send one, and you see exactly what it holds first\./s,
   )
   assert.match(
     await page.locator('#setting-privacy').innerText(),
@@ -1225,12 +1235,17 @@ try {
   // same way.
   await helpSection('Compare cloud storage providers')
   assert.match(await text('.kv-page'), /Stratus, made by Adam Sparshott, compares what it costs/)
-  assert.match(await text('.kv-page'), /Keevoro shows its prices, cheapest first, for the size you choose\.[\s\S]*Keevoro fetches the prices from Stratus each time, and tells it only the size and your currency\. The prices are Stratus’, not Keevoro’s\./)
+  assert.match(await text('.kv-page'), /Keevoro shows its prices, cheapest first, for the size you choose\.[\s\S]*Keevoro fetches the prices from Stratus each time, and tells it only three things: the size, your currency, and which kinds of storage to show\. The prices are Stratus’, not Keevoro’s\./)
   await shot('9q-help-compare')
   await fitsNarrow('Help, Compare cloud storage providers')
   await page.setViewportSize({ width: 400, height: 800 })
   await shot('9q-help-compare-400')
   await page.setViewportSize({ width: 1440, height: 900 })
+  // Nothing chosen before on this computer: the kinds the sheet shows start as they would for anyone.
+  await page.evaluate(() => {
+    localStorage.removeItem('keevoro-compare-kind')
+    localStorage.removeItem('keevoro-compare-big-four')
+  })
   const askedBefore = (await page.evaluate(() => window.keevoroStratusAsked ?? [])).length
   await page.getByRole('button', { name: 'Compare providers' }).click()
   const helpCompare = page.getByRole('dialog', { name: 'Compare cloud storage' })
@@ -1241,6 +1256,138 @@ try {
   assert.match(await helpCompare.innerText(), /Comparison by Stratus, made by Adam Sparshott\./)
   assert.equal((await page.evaluate(() => window.keevoroStratusAsked ?? [])).length, askedBefore + 1, 'asked once, as it opened')
   await shot('9q-help-compare-sheet')
+
+  // ===== K-1033: which kinds of storage, and the big four only =====
+  // Beside the size and the currency, level with them: Show (Everything,
+  // Subscriptions, Object storage) and a switch, Big four only. It opens on
+  // object storage from everyone, the places Keevoro can back up to.
+  const kindAsks = () => page.evaluate(() => window.keevoroStratusAsked ?? [])
+  const lastAsk = async () => (await kindAsks()).at(-1)
+  const askedNow = async (count) => page.waitForFunction((n) => (window.keevoroStratusAsked ?? []).length === n, count)
+  const kindChoice = helpCompare.getByRole('radiogroup', { name: 'Show' })
+  const bigFour = helpCompare.getByRole('switch', { name: 'Big four only' })
+  const helpRows = helpCompare.locator('tbody tr')
+  const shownKind = async () => (await kindChoice.getByRole('radio', { checked: true }).allInnerTexts()).join()
+  assert.deepEqual(await kindChoice.getByRole('radio').allInnerTexts(), ['Everything', 'Subscriptions', 'Object storage'])
+  assert.equal(await shownKind(), 'Object storage', 'it opens on object storage')
+  assert.equal(await bigFour.getAttribute('aria-checked'), 'false', 'from everyone')
+  assert.deepEqual(await lastAsk(), { gigabytes: 1000, currency: await helpCompare.getByLabel('Currency').inputValue(), kind: 'objectStorage', bigFourOnly: false })
+  assert.ok((await helpCompare.locator('.compare-kind').allInnerTexts()).every((said) => /^(Storage you rent by the GB|Archive storage)/.test(said)), 'object storage only')
+  assert.equal(await helpCompare.locator('tbody tr.cheapest').count(), 1, 'the cheapest Keevoro can use is still marked')
+  // All four sit level on one row, under what it compares for.
+  assert.ok(
+    (await centresApart(['.compare-choose > label:nth-of-type(1) select', '.compare-choose > label:nth-of-type(2) select', '.compare-show .segmented', '.compare-big-four .kv-switch'])) <= 2,
+    'the size, the currency, the kinds and the big four sit level',
+  )
+  assert.deepEqual(await centredOnSwitch(helpCompare.locator('.compare-big-four .kv-switch')), [])
+  // The "i" names the four.
+  assert.equal(await tipSays('the big four', helpCompare), 'Only Apple, Google, Amazon and Microsoft, as Stratus counts the big four.')
+  assert.equal(await helpCompare.isVisible(), true, 'Escape puts the tip away, not the sheet')
+  // The big four only: kindAsked again, with the older prices left in sight, faded, while the new ones come.
+  let kindAsked = (await kindAsks()).length
+  await page.evaluate(() => (window.keevoroStratusSlow = 1500))
+  await bigFour.click()
+  await helpCompare.locator('.compare-table.stale').waitFor()
+  await page.waitForFunction(() => !document.querySelector('.compare-table.stale'))
+  await page.evaluate(() => (window.keevoroStratusSlow = undefined))
+  await askedNow(++kindAsked)
+  assert.deepEqual(await lastAsk(), { gigabytes: 1000, currency: await helpCompare.getByLabel('Currency').inputValue(), kind: 'objectStorage', bigFourOnly: true })
+  assert.deepEqual(
+    [...new Set(await helpRows.locator('.compare-name b').allInnerTexts())].sort(),
+    ['Amazon S3', 'Azure Blob Storage', 'Google Cloud Storage'],
+  )
+  // Subscriptions: none Keevoro can back up to, said once above the list, not on every row, and none marked.
+  await kindChoice.getByRole('radio', { name: 'Subscriptions' }).click()
+  await askedNow(++kindAsked)
+  assert.equal((await lastAsk()).kind, 'subscriptions')
+  await helpCompare.locator('.compare-none-usable').waitFor()
+  assert.equal(
+    await helpCompare.locator('.compare-none-usable').innerText(),
+    'Keevoro can’t back up to any of these. Subscriptions are for your phone and computer; Keevoro backs up to object storage.',
+  )
+  assert.equal(await helpCompare.getByText('Keevoro can’t back up to this', { exact: true }).count(), 0, 'not said again on every row')
+  assert.equal(await helpCompare.locator('tbody tr.cheapest').count(), 0)
+  assert.ok((await helpRows.count()) >= 2)
+  assert.equal(await helpRows.filter({ hasText: 'Microsoft 365 Personal 1TB' }).getByRole('button', { name: 'Their website: Microsoft 365' }).count(), 1, 'its website is still there')
+  await shot('K1033-compare-subscriptions')
+  // A choice that leaves nothing says so, with one press back to everything.
+  await helpCompare.getByLabel('Size').selectOption('10000')
+  await askedNow(++kindAsked)
+  const nothingShown = helpCompare.locator('.compare-empty')
+  await nothingShown.waitFor()
+  assert.equal(await nothingShown.locator('p').innerText(), 'None of the big four has a subscription that holds 10 TB just now.')
+  assert.equal(await helpCompare.getByRole('table').count(), 0)
+  assert.equal(await helpCompare.locator('.compare-none-usable').count(), 0)
+  await shot('K1033-compare-nothing')
+  await nothingShown.getByRole('button', { name: 'Show everything' }).click()
+  await askedNow(++kindAsked)
+  assert.deepEqual(await lastAsk(), { gigabytes: 10000, currency: await helpCompare.getByLabel('Currency').inputValue(), kind: 'everything', bigFourOnly: false })
+  await helpCompare.getByRole('table').waitFor()
+  assert.equal(await shownKind(), 'Everything')
+  assert.equal(await bigFour.getAttribute('aria-checked'), 'false')
+  assert.equal(await helpCompare.locator('tbody tr.cheapest').count(), 1)
+  // By the keyboard alone: from the currency, Tab reaches the kinds and then the switch, and Space chooses.
+  await helpCompare.getByLabel('Currency').focus()
+  await page.keyboard.press('Tab')
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Everything')
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Tab')
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Object storage')
+  await page.keyboard.press('Space')
+  await askedNow(++kindAsked)
+  assert.equal(await shownKind(), 'Object storage')
+  await page.keyboard.press('Tab')
+  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('role')), 'switch')
+  await page.keyboard.press('Space')
+  await askedNow(++kindAsked)
+  assert.equal(await bigFour.getAttribute('aria-checked'), 'true')
+  assert.equal((await lastAsk()).bigFourOnly, true)
+  await page.keyboard.press('Tab')
+  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'More about the big four', 'then the “i”')
+  // Remembered on this computer, after the window is opened again.
+  await kindChoice.getByRole('radio', { name: 'Subscriptions' }).click()
+  await askedNow(++kindAsked)
+  await page.reload()
+  await page.getByRole('button', { name: 'Help', exact: true }).click()
+  await helpSection('Compare cloud storage providers')
+  await page.getByRole('button', { name: 'Compare providers' }).click()
+  await helpCompare.getByRole('table').waitFor()
+  assert.equal(await shownKind(), 'Subscriptions', 'remembered')
+  assert.equal(await bigFour.getAttribute('aria-checked'), 'true', 'remembered')
+  assert.deepEqual(await lastAsk(), { gigabytes: 1000, currency: await helpCompare.getByLabel('Currency').inputValue(), kind: 'subscriptions', bigFourOnly: true })
+  kindAsked = (await kindAsks()).length
+  // In a narrow window the four wrap a whole control at a time, each left whole.
+  await fitsNarrow('Comparing cloud storage, with its choices')
+  for (const width of [400, 560, 760]) {
+    await page.setViewportSize({ width, height: 800 })
+    await settled()
+    const broken = await page.evaluate(() =>
+      ['.compare-choose > label', '.compare-show', '.compare-big-four'].flatMap((selector) =>
+        [...document.querySelectorAll(selector)].flatMap((el) => {
+          const panel = el.closest('.panel').getBoundingClientRect()
+          const box = el.getBoundingClientRect()
+          const tops = new Set([...el.querySelectorAll('select, .segmented button, .kv-switch')].map((c) => Math.round(c.getBoundingClientRect().top)))
+          // A choice whose words wrap inside it spills out of its fixed height.
+          const squeezed = [...el.querySelectorAll('.segmented button')].filter((b) => b.scrollHeight > b.clientHeight + 1).map((b) => `“${b.innerText}” wraps`)
+          return [box.right > panel.right ? `${selector} reaches past the sheet` : null, tops.size > 1 ? `${selector} is broken over two lines` : null, ...squeezed].filter(Boolean)
+        }),
+      ),
+    )
+    assert.deepEqual(broken, [], `at ${width} pixels wide`)
+    await shot(`K1033-compare-choices-${width}-check`)
+  }
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await narrowShots('K1033-compare-choices', helpCompare)
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await shot('K1033-compare-subscriptions-dark')
+  await page.emulateMedia({ colorScheme: 'light' })
+  // Back to how it opens for anyone, for what follows.
+  await kindChoice.getByRole('radio', { name: 'Object storage' }).click()
+  await bigFour.click()
+  await askedNow(kindAsked + 2)
+  await helpCompare.getByRole('table').waitFor()
+  await shot('K1033-compare-object-storage')
+  // ===== end of K-1033 =====
   // Escape closes the sheet, and only the sheet.
   await helpCompare.getByRole('heading', { name: 'Compare cloud storage' }).click()
   await page.keyboard.press('Escape')

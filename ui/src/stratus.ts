@@ -14,6 +14,23 @@ export const STRATUS_PAGE = 'https://stratus.adam-sparshott.workers.dev/'
 
 export type Currency = 'GBP' | 'USD' | 'EUR'
 
+/**
+ * Which kinds of storage the comparison shows: subscriptions (a plan of a
+ * fixed size, such as iCloud+), object storage (rented by the GB, what
+ * Keevoro backs up to), or both. keevoro-api asks Stratus in its own words.
+ */
+export type StorageKind = 'everything' | 'subscriptions' | 'objectStorage'
+
+/** The kinds to choose from, as the sheet says them. */
+export const STORAGE_KINDS: { kind: StorageKind; said: string }[] = [
+  { kind: 'everything', said: 'Everything' },
+  { kind: 'subscriptions', said: 'Subscriptions' },
+  { kind: 'objectStorage', said: 'Object storage' },
+]
+
+/** Who Stratus counts as the big four. */
+export const BIG_FOUR = 'Apple, Google, Amazon and Microsoft'
+
 /** The countries that pay in euros, by their two-letter code. */
 const EURO_COUNTRIES = new Set([
   'AT', 'BE', 'CY', 'DE', 'EE', 'ES', 'FI', 'FR', 'GR', 'HR', 'IE', 'IT', 'LT', 'LU', 'LV', 'MT', 'NL', 'PT', 'SI', 'SK',
@@ -208,4 +225,26 @@ export function rowsOf(comparison: Comparison): Row[] {
       storage: sizeSaid(option.metered || option.capacityGB === null ? comparison.gigabytes : option.capacityGB),
     }
   })
+}
+
+/** Why the list is empty, in a sentence that names what was chosen. */
+export function nothingSaid(kind: StorageKind, bigFourOnly: boolean, gigabytes: number): string {
+  const size = sizeSaid(gigabytes)
+  const who = bigFourOnly ? 'None of the big four has' : 'Stratus has'
+  const what = {
+    everything: bigFourOnly ? `anything that fits ${size}` : `nothing that fits ${size}`,
+    subscriptions: bigFourOnly ? `a subscription that holds ${size}` : `no subscription that holds ${size}`,
+    objectStorage: bigFourOnly ? `object storage for ${size}` : `no object storage for ${size}`,
+  }[kind]
+  return `${who} ${what} just now.`
+}
+
+/**
+ * Said once above a list that holds nothing Keevoro can back up to, so no
+ * row needs to say it again; or null when something in it will do.
+ */
+export function noneUsableSaid(rows: Row[], kind: StorageKind): string | null {
+  if (rows.length === 0 || rows.some((r) => r.setUp !== null)) return null
+  const none = 'Keevoro can’t back up to any of these.'
+  return kind === 'subscriptions' ? `${none} Subscriptions are for your phone and computer; Keevoro backs up to object storage.` : none
 }

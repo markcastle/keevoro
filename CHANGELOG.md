@@ -6,7 +6,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
-Nothing yet.
+### Added
+
+- **Narrow the comparison of cloud storage.** Beside the size and the currency, Compare cloud storage now has **Show**, with Everything, Subscriptions and Object storage, and a **Big four only** switch for Apple, Google, Amazon and Microsoft alone. It opens on Object storage from everyone, the places Keevoro can back up to, and remembers what you chose on this computer. When a choice leaves nothing to show, it says so, with **Show everything** to go back; a list of subscriptions says once, above it, that Keevoro can't back up to them. Thanks to Adam Sparshott for the idea.
+
+### Changed
+
+- **The comparison of cloud storage asks Stratus at its new address.** Stratus has moved, so Keevoro now fetches its prices from stratus-api.thesparkyworld.com. If that can't be reached at all, Keevoro tries the old address once, and you see the prices as usual. Thanks to Adam Sparshott for the idea.
 
 ## [0.67.0] - 2026-11-29
 

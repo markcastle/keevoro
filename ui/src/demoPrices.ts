@@ -2,7 +2,7 @@
 // keevoro-api gives Stratus's answer to the window (`storage.compare`).
 // The figures are invented and round, so nobody takes them for real ones.
 
-import type { Comparison, Currency, StorageOption } from './stratus'
+import type { Comparison, Currency, StorageKind, StorageOption } from './stratus'
 
 /** Made-up rates from US dollars. */
 const RATES: Record<Currency, number> = { USD: 1, GBP: 0.8, EUR: 0.92 }
@@ -26,13 +26,27 @@ const RENTED: Rented[] = [
 const PLANS: Plan[] = [
   { id: 'icloud-200gb', provider: 'apple', providerName: 'Apple iCloud+', name: 'iCloud+ 200GB', capacityGB: 200, monthly: 3, url: 'https://support.apple.com/en-us/108047' },
   { id: 'icloud-2tb', provider: 'apple', providerName: 'Apple iCloud+', name: 'iCloud+ 2TB', capacityGB: 2000, monthly: 10, url: 'https://support.apple.com/en-us/108047' },
-  { id: 'icloud-12tb', provider: 'apple', providerName: 'Apple iCloud+', name: 'iCloud+ 12TB', capacityGB: 12000, monthly: 60, url: 'https://support.apple.com/en-us/108047' },
+  { id: 'icloud-6tb', provider: 'apple', providerName: 'Apple iCloud+', name: 'iCloud+ 6TB', capacityGB: 6000, monthly: 30, url: 'https://support.apple.com/en-us/108047' },
+  { id: 'm365-1tb', provider: 'microsoft', providerName: 'Microsoft 365', name: 'Microsoft 365 Personal 1TB', capacityGB: 1000, monthly: 8, url: 'https://www.microsoft.com/microsoft-365/onedrive/compare-onedrive-plans' },
   { id: 'gone-2tb', provider: 'google', providerName: 'Google One', name: 'Google One 2TB', capacityGB: 2000, monthly: 10, url: 'https://one.google.com/about/plans' },
   { id: 'pcloud-2tb-life', provider: 'pcloud', providerName: 'pCloud', name: 'pCloud Lifetime 2TB', capacityGB: 2000, monthly: 7, lifetime: true, url: 'https://www.pcloud.com/plans' },
 ]
 
-/** What the demo's Stratus answers for a size and a currency. */
-export function demoComparison(gigabytes: number, currency: Currency, now: Date = new Date()): Comparison {
+/** Who the demo's Stratus counts as the big four: Apple, Google, Amazon and Microsoft. */
+const BIG_FOUR = new Set(['apple', 'google', 'gcs', 'aws-s3', 'azure', 'microsoft'])
+
+/**
+ * What the demo's Stratus answers for a size and a currency, of one kind or
+ * both, and from the big four alone when asked. No subscription holds
+ * 10 TB, so that choice shows nothing.
+ */
+export function demoComparison(
+  gigabytes: number,
+  currency: Currency,
+  now: Date = new Date(),
+  kind: StorageKind = 'everything',
+  bigFourOnly = false,
+): Comparison {
   const rate = RATES[currency]
   // To a hundredth of a penny, so a small size is not shown as free.
   const cents = (n: number) => Math.round(n * rate * 10000) / 10000
@@ -75,6 +89,8 @@ export function demoComparison(gigabytes: number, currency: Currency, now: Date 
     currency,
     fetchedAt: fetched.toISOString(),
     notRefreshed: ['gcs', 'apple'],
-    options: [...rented, ...plans].sort((a, b) => a.monthly - b.monthly),
+    options: [...(kind === 'subscriptions' ? [] : rented), ...(kind === 'objectStorage' ? [] : plans)]
+      .filter((o) => !bigFourOnly || BIG_FOUR.has(o.provider))
+      .sort((a, b) => a.monthly - b.monthly),
   }
 }

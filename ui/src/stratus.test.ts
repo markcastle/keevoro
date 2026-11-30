@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
+  BIG_FOUR,
+  STORAGE_KINDS,
   STRATUS_PAGE,
   currencyFor,
   fetchedSaid,
@@ -11,6 +13,8 @@ import {
   setUpFor,
   sizeSaid,
   sizeSteps,
+  nothingSaid,
+  noneUsableSaid,
 } from './stratus.ts'
 import type { Comparison, StorageOption } from './stratus.ts'
 
@@ -146,4 +150,34 @@ test('the rows are cheapest first, with the cheapest Keevoro can use marked and 
 
 test('Stratus opens in the browser at its own page', () => {
   assert.equal(STRATUS_PAGE, 'https://stratus.adam-sparshott.workers.dev/')
+})
+
+test('the kinds to show are said plainly, everything first, and the big four are named', () => {
+  assert.deepEqual(STORAGE_KINDS.map((k) => [k.kind, k.said]), [
+    ['everything', 'Everything'],
+    ['subscriptions', 'Subscriptions'],
+    ['objectStorage', 'Object storage'],
+  ])
+  assert.equal(BIG_FOUR, 'Apple, Google, Amazon and Microsoft')
+})
+
+test('when a choice leaves nothing to show, it says which choice in a sentence', () => {
+  assert.equal(nothingSaid('everything', false, 240), 'Stratus has nothing that fits 240 GB just now.')
+  assert.equal(nothingSaid('subscriptions', false, 10000), 'Stratus has no subscription that holds 10 TB just now.')
+  assert.equal(nothingSaid('objectStorage', false, 240), 'Stratus has no object storage for 240 GB just now.')
+  assert.equal(nothingSaid('everything', true, 240), 'None of the big four has anything that fits 240 GB just now.')
+  assert.equal(nothingSaid('subscriptions', true, 10000), 'None of the big four has a subscription that holds 10 TB just now.')
+  assert.equal(nothingSaid('objectStorage', true, 2500), 'None of the big four has object storage for 2.5 TB just now.')
+})
+
+test('a list with nothing Keevoro can back up to says so once, and a list with something says nothing', () => {
+  const plans: Comparison = { ...comparison, options: comparison.options.filter((o) => o.kind === 'consumer') }
+  assert.equal(
+    noneUsableSaid(rowsOf(plans), 'subscriptions'),
+    'Keevoro can’t back up to any of these. Subscriptions are for your phone and computer; Keevoro backs up to object storage.',
+  )
+  const archive: Comparison = { ...comparison, options: comparison.options.filter((o) => o.id === 's3-deep') }
+  assert.equal(noneUsableSaid(rowsOf(archive), 'objectStorage'), 'Keevoro can’t back up to any of these.')
+  assert.equal(noneUsableSaid(rowsOf(comparison), 'everything'), null)
+  assert.equal(noneUsableSaid([], 'subscriptions'), null, 'an empty list says why it is empty instead')
 })
