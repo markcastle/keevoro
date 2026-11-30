@@ -10,10 +10,16 @@
 //! mounted and whichever socket it is in; the device number the computer
 //! gives it is none of those.
 //!
-//! Only a whole filesystem on a device says what it is. A share on another
-//! computer, a filesystem kept in memory and a folder of a disk mounted
-//! somewhere else on its own (a bind mount) say nothing, and are known as
-//! before.
+//! A share on another computer has no UUID to read. It is known by the
+//! server and the share it is mounted from, which the same list gives
+//! (`keevoro_core::recognise::share_said`), so nothing is asked of its
+//! server and nothing waits on one that is switched off.
+//!
+//! Only the whole of a filesystem says what it is. A filesystem kept in
+//! memory, a folder of a disk or of a share mounted somewhere else on its
+//! own (a bind mount), and a share opened from the file manager without
+//! being mounted (under `/run/user/.../gvfs`) say nothing, and are known
+//! as before.
 
 use std::path::{Path, PathBuf};
 
@@ -26,6 +32,9 @@ pub(super) struct Mount {
     pub(super) device: Option<PathBuf>,
     /// The kind of filesystem: `exfat`, `ext4`.
     pub(super) filesystem: String,
+    /// What it is known by, when it is the whole of a share on another
+    /// computer: `share //nas.example.net/photos`.
+    pub(super) share: Option<String>,
 }
 
 /// A field of the list as it was before the system wrote a space, a tab,
@@ -69,11 +78,15 @@ pub(super) fn mounts(mountinfo: &str) -> Vec<Mount> {
             let mut after = after.split(' ');
             let filesystem = after.next()?;
             let source = after.next()?;
-            // Only the whole of a filesystem, on a device.
-            let whole = root == "/" && source.starts_with("/dev/");
+            let source = unescaped(source);
+            // Only the whole of a filesystem: on a device, or a share.
+            let whole = root == "/";
             Some(Mount {
                 at: PathBuf::from(unescaped(at)),
-                device: whole.then(|| PathBuf::from(unescaped(source))),
+                device: (whole && source.starts_with("/dev/")).then(|| PathBuf::from(&source)),
+                share: whole
+                    .then(|| keevoro_core::recognise::share_said(filesystem, &source))
+                    .flatten(),
                 filesystem: filesystem.to_string(),
             })
         })
@@ -113,9 +126,15 @@ pub(super) fn bytes_of(device: &Path, sys_block: &Path) -> Option<u64> {
 }
 
 /// What a mounted disk says of itself, such as
-/// "exfat 1A2B-3C4D 63864569856": nothing without a UUID, and without its
-/// size when the system does not give one.
+/// "exfat 1A2B-3C4D 63864569856", or what a share is known by: nothing for
+/// a disk without a UUID, and without its size when the system does not
+/// give one.
 pub(super) fn said(mount: &Mount, by_uuid: &Path, sys_block: &Path) -> Option<String> {
+    // A share is known by its name, which the list of what is mounted
+    // gives: nothing is asked of its server.
+    if let Some(share) = &mount.share {
+        return Some(share.clone());
+    }
     let device = mount.device.as_deref()?;
     let uuid = uuid_of(device, by_uuid)?;
     Some(match bytes_of(device, sys_block) {
@@ -167,6 +186,8 @@ mod tests {
 24 27 0:6 / /dev rw,relatime - devtmpfs devtmpfs rw,size=8226480k
 88 27 8:17 / /media/you/Mum's\\040card rw,nosuid,nodev shared:52 master:3 - exfat /dev/sdb1 rw,uid=1000
 91 27 0:55 / /mnt/nas rw,relatime - cifs //nas.example.net/photos rw,vers=3.0
+95 27 0:57 / /mnt/attic rw,relatime - nfs4 attic.example.net:/export/Old\\040photos rw,vers=4.2
+96 27 0:58 /Dad /mnt/dad rw,relatime - cifs //nas.example.net/photos rw,vers=3.0
 93 27 8:17 /DCIM /home/you/camera rw,relatime - exfat /dev/sdb1 rw,uid=1000
 this line is not one of them
 ";
@@ -174,26 +195,37 @@ this line is not one of them
     #[test]
     fn the_list_of_what_is_mounted_is_read_as_the_system_writes_it() {
         let mounts = mounts(MOUNTINFO);
-        let read: Vec<(&str, Option<&str>, &str)> = mounts
+        let read: Vec<(&str, Option<&str>, Option<&str>)> = mounts
             .iter()
             .map(|m| {
                 (
                     m.at.to_str().unwrap(),
                     m.device.as_deref().and_then(Path::to_str),
-                    m.filesystem.as_str(),
+                    m.share.as_deref(),
                 )
             })
             .collect();
         assert_eq!(
             read,
             [
-                ("/", Some("/dev/nvme0n1p2"), "ext4"),
-                ("/dev", None, "devtmpfs"),
-                ("/media/you/Mum's card", Some("/dev/sdb1"), "exfat"),
-                // A share, and one folder of a disk, say nothing.
-                ("/mnt/nas", None, "cifs"),
-                ("/home/you/camera", None, "exfat"),
+                ("/", Some("/dev/nvme0n1p2"), None),
+                ("/dev", None, None),
+                ("/media/you/Mum's card", Some("/dev/sdb1"), None),
+                // A share is known by its server and its name.
+                ("/mnt/nas", None, Some("share //nas.example.net/photos")),
+                ("/mnt/attic", None, Some("share attic.example.net:/export/Old photos")),
+                // One folder of a share says nothing.
+                ("/mnt/dad", None, None),
+                // Nor does one folder of a disk.
+                ("/home/you/camera", None, None),
             ]
+        );
+        assert_eq!(mounts[2].filesystem, "exfat");
+        // A share says what it is known by with nothing read or asked.
+        let nowhere = Path::new("/not/there");
+        assert_eq!(
+            said(&mounts[3], nowhere, nowhere).as_deref(),
+            Some("share //nas.example.net/photos")
         );
         assert_eq!(unescaped(r"a\134b\011c\012d"), "a\\b\tc\nd");
         assert_eq!(unescaped(r"ends in a \04"), r"ends in a \04", "not a whole one");
@@ -219,6 +251,7 @@ this line is not one of them
             at: PathBuf::from("/media/you/Mum's card"),
             device: Some(PathBuf::from("/dev/sdc1")),
             filesystem: "vfat".into(),
+            share: None,
         });
         assert_eq!(
             mount_of(Path::new("/media/you/Mum's card"), &mounts).and_then(|m| m.device.clone()),
@@ -247,6 +280,7 @@ this line is not one of them
             at: PathBuf::from("/media/you/Mum's card"),
             device: device.map(|d| dev.join(d)),
             filesystem: "exfat".into(),
+            share: None,
         };
         let said = |mount: &Mount| said(mount, &by_uuid, &sys_block);
         assert_eq!(

@@ -57,6 +57,34 @@ pub fn disk_of(folder: &Path) -> Option<String> {
     imp::disk_of(folder)
 }
 
+/// Something mounted on a Mac, as the system lists it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Mounted {
+    /// Where it is mounted: `/Volumes/photos`.
+    pub at: std::path::PathBuf,
+    /// Where the system says it comes from: a device (`/dev/disk3s1`), or
+    /// for a share its server and name (`//you@nas.example.net/photos`).
+    pub from: String,
+    /// The kind of filesystem: `apfs`, `smbfs`.
+    pub filesystem: String,
+    /// Whether it is a disk in or plugged into this computer, rather than
+    /// a share on another.
+    pub local: bool,
+}
+
+/// Everything mounted now, on a Mac; nothing elsewhere. Asked without
+/// waiting: the system answers from what it already knows of each, so a
+/// share whose server is switched off does not hold this up.
+pub fn mounted_now() -> Vec<Mounted> {
+    imp::mounted_now()
+}
+
+/// What `folder` is mounted under, on a Mac; `None` elsewhere and for a
+/// folder that is not there.
+pub fn mounted_at(folder: &Path) -> Option<Mounted> {
+    imp::mounted_at(folder)
+}
+
 #[cfg(windows)]
 mod imp {
     use super::Notice;
@@ -223,6 +251,14 @@ mod imp {
             String::from_utf16_lossy(&filesystem[..len])
         ))
     }
+
+    pub fn mounted_now() -> Vec<super::Mounted> {
+        Vec::new()
+    }
+
+    pub fn mounted_at(_folder: &Path) -> Option<super::Mounted> {
+        None
+    }
 }
 
 #[cfg(not(windows))]
@@ -245,6 +281,79 @@ mod imp {
         None
     }
 
+    #[cfg(not(target_os = "macos"))]
+    pub fn mounted_now() -> Vec<super::Mounted> {
+        Vec::new()
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    pub fn mounted_at(_folder: &Path) -> Option<super::Mounted> {
+        None
+    }
+
+    /// The text in one of the fixed-length fields the system fills in, up
+    /// to its nul.
+    #[cfg(target_os = "macos")]
+    fn text(field: &[libc::c_char]) -> Vec<u8> {
+        field.iter().take_while(|c| **c != 0).map(|c| *c as u8).collect()
+    }
+
+    /// What the system says of one mounted filesystem, in our own words.
+    #[cfg(target_os = "macos")]
+    fn mounted(fs: &libc::statfs) -> super::Mounted {
+        use std::os::unix::ffi::OsStringExt;
+        super::Mounted {
+            at: std::ffi::OsString::from_vec(text(&fs.f_mntonname)).into(),
+            from: String::from_utf8_lossy(&text(&fs.f_mntfromname)).into_owned(),
+            filesystem: String::from_utf8_lossy(&text(&fs.f_fstypename)).into_owned(),
+            local: fs.f_flags & (libc::MNT_LOCAL as u32) != 0,
+        }
+    }
+
+    /// What the system says of the filesystem `folder` is on.
+    #[cfg(target_os = "macos")]
+    fn statfs_of(folder: &Path) -> Option<libc::statfs> {
+        use std::os::unix::ffi::OsStrExt;
+        let path = std::ffi::CString::new(folder.as_os_str().as_bytes()).ok()?;
+        let mut fs = std::mem::MaybeUninit::<libc::statfs>::uninit();
+        // SAFETY: the path ends in a nul, and `statfs` writes the whole of
+        // the struct it is given when it answers 0.
+        if unsafe { libc::statfs(path.as_ptr(), fs.as_mut_ptr()) } != 0 {
+            return None;
+        }
+        // SAFETY: `statfs` answered 0, so it filled the struct in.
+        Some(unsafe { fs.assume_init() })
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn mounted_at(folder: &Path) -> Option<super::Mounted> {
+        statfs_of(folder).map(|fs| mounted(&fs))
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn mounted_now() -> Vec<super::Mounted> {
+        // SAFETY: with no buffer, `getfsstat` only counts what is mounted.
+        let count = unsafe { libc::getfsstat(std::ptr::null_mut(), 0, libc::MNT_NOWAIT) };
+        let Ok(count) = usize::try_from(count) else {
+            return Vec::new();
+        };
+        // Room for a few more, in case something is mounted meanwhile.
+        let mut list: Vec<libc::statfs> = Vec::with_capacity(count + 8);
+        let Ok(bytes) = libc::c_int::try_from(list.capacity() * std::mem::size_of::<libc::statfs>()) else {
+            return Vec::new();
+        };
+        // SAFETY: the buffer has room for `bytes` bytes, as it is told, and
+        // `getfsstat` writes whole structs into it and says how many.
+        let filled = unsafe { libc::getfsstat(list.as_mut_ptr(), bytes, libc::MNT_NOWAIT) };
+        let Ok(filled) = usize::try_from(filled) else {
+            return Vec::new();
+        };
+        // SAFETY: `getfsstat` filled in that many, and never more than
+        // there was room for.
+        unsafe { list.set_len(filled.min(list.capacity())) };
+        list.iter().map(mounted).collect()
+    }
+
     /// The volume `folder` is on: the kind of filesystem, the volume's
     /// UUID and its size. The UUID is kept in the filesystem itself (or,
     /// for a card formatted FAT or exFAT, made by macOS from the serial
@@ -252,8 +361,6 @@ mod imp {
     /// reader and under any name.
     #[cfg(target_os = "macos")]
     pub fn disk_of(folder: &Path) -> Option<String> {
-        use std::os::unix::ffi::OsStrExt;
-
         /// What `getattrlist` writes for a volume's UUID alone: how long
         /// the answer is, then the sixteen bytes.
         #[repr(C)]
@@ -262,15 +369,7 @@ mod imp {
             uuid: [u8; 16],
         }
 
-        let path = std::ffi::CString::new(folder.as_os_str().as_bytes()).ok()?;
-        let mut mounted = std::mem::MaybeUninit::<libc::statfs>::uninit();
-        // SAFETY: the path ends in a nul, and `statfs` writes the whole of
-        // the struct it is given when it answers 0.
-        if unsafe { libc::statfs(path.as_ptr(), mounted.as_mut_ptr()) } != 0 {
-            return None;
-        }
-        // SAFETY: `statfs` answered 0, so it filled the struct in.
-        let mounted = unsafe { mounted.assume_init() };
+        let mounted = statfs_of(folder)?;
         // A share on another computer is known by its name, not asked.
         if mounted.f_flags & (libc::MNT_LOCAL as u32) == 0 {
             return None;
@@ -300,9 +399,7 @@ mod imp {
         if asked != 0 || (answer.length as usize) < std::mem::size_of::<Answer>() || answer.uuid == [0; 16] {
             return None;
         }
-        // SAFETY: the name of the kind of filesystem came back
-        // nul-terminated from `statfs`, inside the struct.
-        let filesystem = unsafe { std::ffi::CStr::from_ptr(mounted.f_fstypename.as_ptr()) }.to_string_lossy();
+        let filesystem = String::from_utf8_lossy(&text(&mounted.f_fstypename)).into_owned();
         let bytes = u64::from(mounted.f_bsize).saturating_mul(mounted.f_blocks);
         Some(format!("{filesystem} {} {bytes}", super::uuid_text(&answer.uuid)))
     }
@@ -365,6 +462,23 @@ mod tests {
             assert_eq!(said, None);
         }
         assert_eq!(disk_of(&dir.join("not there at all")), None);
+    }
+
+    #[test]
+    fn what_is_mounted_is_listed_on_a_mac_and_nowhere_else() {
+        let dir = std::env::temp_dir();
+        let mounted = mounted_now();
+        if cfg!(target_os = "macos") {
+            // The disk the computer starts from is always among them.
+            let root = mounted.iter().find(|m| m.at == Path::new("/"));
+            assert!(root.is_some_and(|m| m.local && !m.filesystem.is_empty()), "{mounted:?}");
+            let at = mounted_at(&dir);
+            assert!(at.is_some_and(|m| m.local && mounted.contains(&m)), "{mounted:?}");
+        } else {
+            assert!(mounted.is_empty());
+            assert_eq!(mounted_at(&dir), None);
+        }
+        assert_eq!(mounted_at(&dir.join("not there at all")), None);
     }
 
     #[test]

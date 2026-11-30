@@ -881,6 +881,46 @@ fn a_source_whose_place_on_its_disk_cannot_be_said_is_never_followed() {
 }
 
 #[test]
+fn a_share_is_followed_to_wherever_it_is_mounted_and_another_share_there_is_asked_about() {
+    let _turn = one_at_a_time();
+    let dir = tempfile::tempdir().unwrap();
+    let keevoro = keevoro(dir.path());
+    let named = keevoro.start_backup("Dad's photos").unwrap();
+    let photos = keevoro_core::recognise::share_said("smbfs", "//you@nas.example.net/photos").unwrap();
+    let mounted = card_on_a_disk(dir.path(), "photos", &photos);
+    let folder = mounted.join("Holidays");
+    last_scan(&keevoro, &keevoro.look(&named, &folder, None).unwrap());
+    let catalog = || Catalog::open_in_library(&named.home).unwrap();
+    let mark = catalog().source_mark(&folder).unwrap().unwrap();
+    assert_eq!(
+        (mark.disk.as_deref(), mark.under.as_deref()),
+        (Some("share //nas.example.net/photos"), Some("Holidays"))
+    );
+    let before = Backup::open(&named.home).unwrap().sources().unwrap().remove(0);
+
+    // Mounted again, the computer puts it somewhere else.
+    let again = mounted.with_file_name("photos-1");
+    plugged_in_elsewhere(&mounted, &again, &photos);
+    let last = last_scan(&keevoro, &keevoro.look_again(&named, None, None, None).unwrap());
+    assert!(last.problem.is_none() && last.different_drive.is_empty(), "{last:?}");
+    let now = Backup::open(&named.home).unwrap().sources().unwrap();
+    assert_eq!(
+        (now.len(), now[0].id, now[0].root.clone(), now[0].items),
+        (1, before.id, friendly_path(&again.join("Holidays")), before.items)
+    );
+
+    // Another server's share mounted there, with the same folder in it:
+    // it cannot be shown to be the same, so the person is asked.
+    let attic = keevoro_core::recognise::share_said("smbfs", "//attic.example.net/photos").unwrap();
+    keevoro_engine::reach::pretend_disk(&again, &attic);
+    let last = last_scan(&keevoro, &keevoro.look_again(&named, None, None, None).unwrap());
+    assert_eq!(last.different_drive.len(), 1, "{last:?}");
+    assert_eq!(last.different_drive[0].source, before.id);
+    let now = Backup::open(&named.home).unwrap().sources().unwrap();
+    assert_eq!((now.len(), now[0].items), (1, before.items), "nothing replaced");
+}
+
+#[test]
 fn a_folder_on_a_disk_is_followed_to_the_same_folder_wherever_the_disk_is() {
     let _turn = one_at_a_time();
     let dir = tempfile::tempdir().unwrap();
