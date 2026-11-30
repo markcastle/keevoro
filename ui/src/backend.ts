@@ -105,6 +105,8 @@ export type Survey = {
   /** Photos and videos only in online storage, everywhere it looked, and that in words. */
   onlineOnly?: number
   onlineOnlySaid?: string
+  /** For a cloud source, why its listing did not finish: it failed part-way, and nothing from it was kept. */
+  failed?: string
 }
 
 /** A folder Keevoro made (a backup, an old library, its own files), left out of a search or survey. */
@@ -218,6 +220,8 @@ export type Source = {
   bucket?: string
   /** For cloud storage, its files in Google's colder classes (Nearline, Coldline, Archive), which cost more to read, in words. */
   colderSaid?: string
+  /** For cloud storage, what listing it for the map and the look inside costs, in one sentence, said before it is listed. */
+  listingCost?: string
   /** Folders left out of this backup that are in it, or that it is in. */
   leftOut?: string[]
   /** Its own way of arranging its photos and videos; left out when it follows the backup. */

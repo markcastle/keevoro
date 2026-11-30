@@ -226,6 +226,22 @@ pub struct PlaceRequest {
     pub place: String,
 }
 
+/// `places.survey`
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SurveyRequest {
+    /// The drive or folder, written whole as the computer writes it, such
+    /// as `D:\DCIM` or `/Volumes/Card/DCIM`; or a cloud source as its
+    /// root is written, such as `s3://family-photos/Photos`.
+    pub place: String,
+    /// For a cloud source only: the person has agreed to what listing it
+    /// costs (about one request for each 1,000 files, which its storage
+    /// may charge for). Without it, a cloud source is refused, saying the
+    /// cost.
+    #[serde(default)]
+    pub cost_agreed: bool,
+}
+
 /// `sources.look_again`: one source by its id, or every one.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -717,14 +733,14 @@ pub fn call(keevoro: &Keevoro, op: Op, backup: Option<&str>, request: Value) -> 
         }
 
         Op::PlacesSurvey => {
-            let r: PlaceRequest = read(request)?;
+            let r: SurveyRequest = read(request)?;
             // A backup is only used to say which folders are already its
             // sources, so the open one is used if there is one.
             let named = match backup {
                 Some(_) => Some(keevoro.backups().named_or_open(backup)?),
                 None => keevoro.backups().current(),
             };
-            answer(keevoro.survey(Path::new(&r.place), named.as_ref(), None)?)
+            answer(keevoro.survey_agreed(Path::new(&r.place), named.as_ref(), r.cost_agreed, None)?)
         }
         Op::SourcesLook => {
             let r: PlaceRequest = read(request)?;

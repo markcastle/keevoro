@@ -50,7 +50,7 @@ pub mod own;
 mod publishing;
 mod putting_right;
 pub mod said;
-mod surveying;
+pub(crate) mod surveying;
 #[cfg(test)]
 pub(crate) mod tests;
 #[cfg(test)]
@@ -1540,6 +1540,25 @@ impl Keevoro {
     /// videos, reading listings only. `backup`, when given, is used to say
     /// which of them are already its sources; nothing is changed.
     pub fn survey(&self, place: &Path, backup: Option<&Named>, listener: Option<Listener>) -> Result<JobHandle> {
+        self.survey_agreed(place, backup, false, listener)
+    }
+
+    /// `places.survey`, saying whether the person has agreed to what
+    /// listing a cloud source costs. A cloud source (a bucket added as a
+    /// source of `backup`) is listed for its map rather than walked: one
+    /// request for each 1,000 files, which its storage may charge for, so
+    /// without `cost_agreed` it is refused, saying the cost and how to go
+    /// ahead. Nothing in it is read or changed.
+    pub fn survey_agreed(
+        &self,
+        place: &Path,
+        backup: Option<&Named>,
+        cost_agreed: bool,
+        listener: Option<Listener>,
+    ) -> Result<JobHandle> {
+        if keevoro_core::bucket::is_bucket_path(place) {
+            return self.list_cloud_source(place, backup, cost_agreed, listener);
+        }
         must_be_there(place)?;
         // A backup for photos only, say, is offered only those.
         let mut kinds = self.kinds_for(backup);
@@ -1557,6 +1576,88 @@ impl Keevoro {
             self.skip_rules_for(backup),
             listener,
         )
+    }
+
+    /// Lists a cloud source of `backup` for its map, once the cost is agreed.
+    fn list_cloud_source(
+        &self,
+        place: &Path,
+        backup: Option<&Named>,
+        cost_agreed: bool,
+        listener: Option<Listener>,
+    ) -> Result<JobHandle> {
+        let wanted = surveying::cloud_said(place);
+        let wanted = wanted.trim_end_matches('/');
+        let Some(named) = backup else {
+            return Err(Error::not_understood(format!(
+                "{wanted} is cloud storage. Open the backup it is a source of, then ask again."
+            )));
+        };
+        let catalog = keevoro_catalog::Catalog::open_in_library(&named.home)?;
+        let source = catalog
+            .sources()?
+            .into_iter()
+            .filter(|s| s.bucket.is_some())
+            .find(|s| {
+                let root = surveying::cloud_said(&s.root);
+                wanted == root || wanted.starts_with(&format!("{root}/"))
+            })
+            .ok_or_else(|| {
+                Error::not_found(format!(
+                    "{wanted} isn't a source of {}. Add it as a source first.",
+                    named.name
+                ))
+            })?;
+        let place = keevoro_engine::bucket::place_of(source.bucket.as_deref())
+            .ok_or_else(|| Error::failed("Keevoro couldn't read where that cloud storage is.".into()))?;
+        if !cost_agreed {
+            let how = match self.jobs.by() {
+                FrontEnd::CommandLine => "Add --yes to go ahead.",
+                FrontEnd::Agent => "Ask the person first, then ask again with costAgreed set to true.",
+                FrontEnd::App => "Agree to it, then ask again.",
+            };
+            return Err(Error::refused(format!(
+                "{} {how}",
+                keevoro_engine::bucket::listing_cost(&catalog, &source, &place)
+            )));
+        }
+        let store = self.cloud_store(&place)?;
+        let mut kinds = self.kinds_for(Some(named));
+        if let Ok(wants) = catalog.wants() {
+            kinds = kinds.wanted_by(wants);
+        }
+        surveying::start_cloud(
+            &self.context(),
+            surveying::CloudToList {
+                name: source.name,
+                place,
+                store,
+            },
+            Some(named),
+            kinds,
+            self.skip_rules_for(Some(named)),
+            listener,
+        )
+    }
+
+    /// A cloud source's storage, opened with its keys from the keychain (or
+    /// the environment), able only to list and read.
+    fn cloud_store(&self, place: &keevoro_core::bucket::BucketPlace) -> Result<keevoro_storage::ReadOnly> {
+        #[cfg(test)]
+        if let Some(store) = surveying::tests::STORE
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+        {
+            return Ok(store);
+        }
+        let environment = self.environment_shared();
+        let world = keevoro_engine::connect::World {
+            secrets: self.secrets(),
+            environment: &*environment,
+        };
+        let (keys, _) = keevoro_engine::bucket::keys_for(place, &world).map_err(|e| Error::failed(format!("{e:#}")))?;
+        keevoro_engine::bucket::open(place, &keys).map_err(|e| Error::failed(format!("{e:#}")))
     }
 
     /// `sources.look`: looks through a drive or folder quickly and adds it

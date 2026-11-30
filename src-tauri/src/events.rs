@@ -194,6 +194,9 @@ pub(crate) mod tests {
             }],
             online_only: 4,
             online_only_said: Some("4 files here are in OneDrive only.".into()),
+            failed: Some(
+                "Keevoro couldn't reach the Amazon S3 bucket family. Nothing from this listing was kept.".into(),
+            ),
         };
         assert_eq!(keys(&found), fields_of("Survey"));
         let gallery = keevoro_api::jobs::GalleryEvent {
