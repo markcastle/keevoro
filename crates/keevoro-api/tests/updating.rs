@@ -73,8 +73,13 @@ fn fixture(name: &str) -> String {
 
 /// Keevoro's folders as 0.37.1 left them, opened by the Keevoro of today.
 fn as_0_37_1_left_it(dir: &Path) -> (Keevoro, Places) {
+    as_0_37_1_left_it_with(dir, None)
+}
+
+/// As [`as_0_37_1_left_it`], with the card somewhere else if `card` says.
+fn as_0_37_1_left_it_with(dir: &Path, card: Option<PathBuf>) -> (Keevoro, Places) {
     let places = Places {
-        card: dir.join("Card"),
+        card: card.unwrap_or_else(|| dir.join("Card")),
         beach: dir.join("Beach"),
         usb: dir.join("USB"),
         folders: Folders::under(&dir.join("home")),
@@ -384,9 +389,10 @@ fn everything_a_person_set_and_keevoro_recorded_in_0_37_1_is_there_after_updatin
 #[test]
 fn a_source_0_37_1_looked_through_is_looked_through_as_before_and_its_drive_remembered() {
     let dir = tempfile::tempdir().unwrap();
-    // A source is kept under its real path, so the fixture's places are
-    // real ones here: the card looked through is the card the catalog has.
-    let (keevoro, places) = as_0_37_1_left_it(&std::fs::canonicalize(dir.path()).unwrap());
+    // A source is kept under its real path, so the card is at its real
+    // one here: the card looked through is the card the catalog has.
+    let card = std::fs::canonicalize(dir.path()).unwrap().join("Card");
+    let (keevoro, places) = as_0_37_1_left_it_with(dir.path(), Some(card));
     let family = Some("Family photos");
     let home = places.folders.data.join("backups").join("backup-1");
     let mark = || {
