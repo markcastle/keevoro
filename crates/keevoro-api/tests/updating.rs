@@ -486,7 +486,7 @@ fn a_source_0_37_1_looked_through_is_looked_through_as_before_and_its_drive_reme
     );
 }
 
-/// From 0.70 a source's mark also holds what its disk says of itself
+/// From 0.71 a source's mark also holds what its disk says of itself
 /// (`disk`) and where on the disk the source is (`under`), so a card given
 /// another letter is followed. A mark an earlier Keevoro wrote has
 /// neither: it reads as it did, the source is looked through as before,
@@ -501,7 +501,7 @@ fn a_mark_written_before_disks_said_what_they_are_reads_as_it_did() {
     let home = places.folders.data.join("backups").join("backup-1");
     std::fs::create_dir_all(card.join("DCIM")).unwrap();
     let catalog = || keevoro_catalog::Catalog::open_in_library(&home).unwrap();
-    // Exactly as 0.42 to 0.69 wrote it.
+    // Exactly as 0.42 to 0.70 wrote it.
     let volume = keevoro_engine::reach::volume_of(&card);
     let written = json!({ "volume": volume, "drive": "KINGSTON (E:)" });
     catalog()
