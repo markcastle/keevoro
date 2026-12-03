@@ -1096,6 +1096,16 @@ try {
   await page.getByRole('button', { name: 'Look through all 2 again for new photos' }).click()
   await page.getByRole('heading', { name: /^Found / }).waitFor()
   await page.getByRole('button', { name: 'Look through all 2 again for new photos' }).waitFor()
+  // It sits in the bar at the foot, beside See what was found, and nowhere else.
+  assert.deepEqual(
+    await page.locator('.next button').allInnerTexts(),
+    ['Look through all 2 again for new photos', 'See what was found'],
+    'Look again is in the bar at the foot, just before the main button',
+  )
+  assert.equal(await page.locator('.kept button', { hasText: 'again for new' }).count(), 0, 'and no longer above the list of sources')
+  await page.locator('.next').scrollIntoViewIfNeeded()
+  await shot('9q3-look-again-in-the-bar')
+  await fitsNarrow('Look again in the bar at the foot')
   assert.equal(await page.locator('.kept li.source').count(), 2, 'looking again adds no source twice')
 
   // --- Back from a collection lands where you were, not at the top.
