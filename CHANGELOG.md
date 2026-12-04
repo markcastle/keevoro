@@ -10,13 +10,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 - **A drive given another letter or name is still the same source.** Keevoro now remembers what each source's disk says of itself: what was written on it when it was formatted (its serial number on Windows, its UUID on a Mac and on Linux), with its kind and size. That stays the same whatever letter or name the disk is given and whichever reader or socket it is in. So if "Dad's photos" was looked through at `I:` and the drive comes back as `J:`, or on a Mac it was at `/Volumes/DADS PHOTOS` and comes back as `/Volumes/DADS PHOTOS 1`, Look again and Back up now follow it there by themselves and say so: "Dad's photos is at J:\ now, not I:\, so it was looked through there. What was found on it before is kept." Choosing the new place on "Where are your photos?" is taken as the same source too, never added a second time. A folder on a drive, such as `I:\Photos\Dad`, is followed to the same folder on that drive. Its name, what it is for, how it is arranged and whether it is backed up when plugged in all go with it. Each source's disk is remembered the next time it is looked through; until then it is known as before. A folder on another computer (a share) has no serial number to read, so on a Mac and on Linux it is known by its server and its name, such as `nas.example.net` and `photos`: mounted again somewhere else, say as `/Volumes/photos-1`, it is followed there in the same way. If a share from a different server is mounted where a source's share was, Keevoro cannot tell that it holds the same photos, so it asks before looking through it. On Windows a source on a share was already kept by the share's own name, whatever letter it is mapped to.
 
-### Changed
-
-- **Look again sits in the bar at the foot.** On the screen where you choose your sources, the button that looks through them again for anything new is now in the bar at the bottom, beside **See what was found**, so it is in reach however long the list of sources gets. Rest the pointer on it to read what it does. Thanks to Adam Sparshott for the idea.
-
 ### Fixed
 
 - **A different disk at a source's place is never taken for it, whatever is on it.** Where Keevoro knows the disk a source was looked through on (from the next look), another disk at the same letter is another disk, even if some of the same files are on it, as on a copy of a card. Keevoro asks what to do, as it does now, and does not look through it as the source by itself. If the source's own disk is plugged in somewhere else at the time, Keevoro follows it there instead of asking.
+
+## [0.70.1] - 2026-12-04
+
+### Changed
+
+- **Look again sits in the bar at the foot.** On the screen where you choose your sources, the button that looks through them again for anything new is now in the bar at the bottom, beside **See what was found**, so it is in reach however long the list of sources gets. Rest the pointer on it to read what it does. Thanks to Adam Sparshott for the idea.
 
 ## [0.70.0] - 2026-11-30
 
@@ -1123,7 +1125,8 @@ Posters and conversion use ffmpeg, which needs to be installed on the computer. 
 - **An index of every backup.** Each backup ends by writing one file that lists every album and photo, under a long random name that cannot be guessed, plus a `gallery.json` for the existing gallery site.
 - **Install in one line, update in one command.** A one-line installer for Windows, macOS and Linux, and `keevoro update` to move to the newest version. Every download is checked against the release's checksum before it is installed. Keevoro only contacts the internet for this when you ask it to.
 
-[Unreleased]: https://github.com/markcastle/keevoro/compare/v0.70.0...HEAD
+[Unreleased]: https://github.com/markcastle/keevoro/compare/v0.70.1...HEAD
+[0.70.1]: https://github.com/markcastle/keevoro/compare/v0.70.0...v0.70.1
 [0.70.0]: https://github.com/markcastle/keevoro/compare/v0.69.0...v0.70.0
 [0.69.0]: https://github.com/markcastle/keevoro/compare/v0.68.0...v0.69.0
 [0.68.0]: https://github.com/markcastle/keevoro/compare/v0.67.0...v0.68.0
