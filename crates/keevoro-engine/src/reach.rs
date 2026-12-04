@@ -8,7 +8,7 @@
 //! sign of which it is from its name alone: `Z:\Backups` may be a disk in
 //! the machine or storage in another country.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// How many files to send at once to a folder across a network. Fewer than
 /// to cloud storage: a file share copes less well with many writers.
@@ -42,6 +42,79 @@ pub fn volume_of(folder: &Path) -> Option<String> {
         let _ = folder;
         None
     }
+}
+
+/// Disks pretended for a test: a folder, and what a disk mounted there
+/// would say of itself. No computer this is tested on lets a test plug a
+/// card into another reader, so a test says where one "is" instead.
+static PRETENDED: std::sync::Mutex<Vec<(PathBuf, String)>> = std::sync::Mutex::new(Vec::new());
+
+/// For tests only: from now on the folder `at` reads as the root of a
+/// disk that says `disk` of itself, while that folder is there.
+#[doc(hidden)]
+pub fn pretend_disk(at: &Path, disk: &str) {
+    let mut pretended = PRETENDED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    pretended.retain(|(place, _)| place != at);
+    pretended.push((at.to_path_buf(), disk.to_string()));
+}
+
+/// The pretended disks whose folders are there now.
+fn pretended() -> Vec<(PathBuf, String)> {
+    let pretended = PRETENDED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    pretended.iter().filter(|(place, _)| place.is_dir()).cloned().collect()
+}
+
+/// What the disk a folder is on says of itself, as a name to remember and
+/// compare: the kind of filesystem, the serial number written into it when
+/// it was formatted, and its size (`keevoro_frame::drives::disk_of`). It is
+/// on the disk, not given by this computer, so it is the same under any
+/// letter and in any reader. `None` when the system cannot say: a folder
+/// that is not there, a folder across a network (a share is known by its
+/// name, and asking can wait on a server that is switched off), and, for
+/// now, anywhere but Windows.
+pub fn disk_of(folder: &Path) -> Option<String> {
+    if let Some((_, disk)) = pretended()
+        .into_iter()
+        .filter(|(place, _)| folder.starts_with(place))
+        .max_by_key(|(place, _)| place.as_os_str().len())
+    {
+        return folder.exists().then_some(disk);
+    }
+    if is_across_a_network(folder) {
+        return None;
+    }
+    keevoro_frame::drives::disk_of(folder)
+}
+
+/// The disks in this computer now that say what they are: where each is
+/// mounted, in its real form (as a source's place is kept), and what it
+/// says of itself. From the system's quick list, which leaves out drive
+/// letters that lead across a network, so it never waits on a server.
+pub fn disks_now() -> Vec<(PathBuf, String)> {
+    let disks = sysinfo::Disks::new_with_refreshed_list_specifics(sysinfo::DiskRefreshKind::nothing());
+    let mut now: Vec<(PathBuf, String)> = disks
+        .list()
+        .iter()
+        .filter_map(|disk| {
+            let at = std::fs::canonicalize(disk.mount_point()).ok()?;
+            let said = keevoro_frame::drives::disk_of(&at)?;
+            Some((at, said))
+        })
+        .collect();
+    now.extend(pretended());
+    now
+}
+
+/// The disk `place` is on, among `disks`, and where on that disk it is:
+/// nothing for the whole disk, else its path under the disk's root, such
+/// as "Photos/Dad". `None` when it is on none of them.
+pub fn on_which<'a>(place: &Path, disks: &'a [(PathBuf, String)]) -> Option<(&'a (PathBuf, String), Option<String>)> {
+    let disk = disks
+        .iter()
+        .filter(|(root, _)| place.starts_with(root))
+        .max_by_key(|(root, _)| root.as_os_str().len())?;
+    let under = place.strip_prefix(&disk.0).ok()?.to_string_lossy().into_owned();
+    Some((disk, (!under.is_empty()).then_some(under)))
 }
 
 /// Is a source there to be read: the one rule for "plugged in", used by a
@@ -90,6 +163,42 @@ mod tests {
         if cfg!(any(unix, windows)) {
             assert!(volume_of(dir.path()).is_some());
         }
+    }
+
+    #[test]
+    fn a_pretended_disk_says_what_it_is_while_its_folder_is_there() {
+        let dir = tempfile::tempdir().unwrap();
+        let card = dir.path().join("reader");
+        let inside = card.join("Photos").join("Dad");
+        std::fs::create_dir_all(&inside).unwrap();
+        pretend_disk(&card, "exFAT 1A2B3C4D 63864569856");
+        assert_eq!(disk_of(&inside).as_deref(), Some("exFAT 1A2B3C4D 63864569856"));
+        assert_eq!(disk_of(&card.join("not there")), None);
+
+        // It is among the disks here now, and a folder on it is known by
+        // where it is on the disk.
+        let disks = disks_now();
+        let ((root, said), under) = on_which(&inside, &disks).unwrap();
+        assert_eq!((root, said.as_str()), (&card, "exFAT 1A2B3C4D 63864569856"));
+        assert_eq!(
+            under,
+            Some(Path::new("Photos").join("Dad").to_string_lossy().into_owned())
+        );
+        assert_eq!(on_which(&card, &disks).unwrap().1, None, "the whole disk");
+
+        // Another card in the same reader says something else.
+        pretend_disk(&card, "exFAT 5E6F7A8B 63864569856");
+        assert_eq!(disk_of(&card).as_deref(), Some("exFAT 5E6F7A8B 63864569856"));
+
+        // Pulled out: it says nothing, and is not among the disks.
+        std::fs::remove_dir_all(&card).unwrap();
+        assert_eq!(disk_of(&card), None);
+        assert!(disks_now().iter().all(|(root, _)| root != &card));
+    }
+
+    #[test]
+    fn a_folder_across_a_network_is_not_asked_what_disk_it_is_on() {
+        assert_eq!(disk_of(Path::new(r"\\nas.example.net\photos\Dad")), None);
     }
 
     #[test]
