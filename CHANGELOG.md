@@ -10,6 +10,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 - **A drive given another letter is still the same source.** On Windows, Keevoro now remembers what each source's disk says of itself: the serial number written on it when it was formatted, with its kind and size. That stays the same whatever letter the disk is given and whichever reader or socket it is in. So if "Dad's photos" was looked through at `I:` and the drive comes back as `J:`, Look again and Back up now follow it there by themselves and say so: "Dad's photos is at J:\ now, not I:\, so it was looked through there. What was found on it before is kept." Choosing `J:` on "Where are your photos?" is taken as the same source too, never added a second time. A folder on a drive, such as `I:\Photos\Dad`, is followed to the same folder on that drive. Its name, what it is for, how it is arranged and whether it is backed up when plugged in all go with it. Each source's disk is remembered the next time it is looked through; until then it is known as before. A drive across a network is not followed yet, nor is one on a Mac or Linux.
 
+### Changed
+
+- **Look again sits in the bar at the foot.** On the screen where you choose your sources, the button that looks through them again for anything new is now in the bar at the bottom, beside **See what was found**, so it is in reach however long the list of sources gets. Rest the pointer on it to read what it does. Thanks to Adam Sparshott for the idea.
+
 ### Fixed
 
 - **A different disk at a source's place is never taken for it, whatever is on it.** Where Keevoro knows the disk a source was looked through on (on Windows, from the next look), another disk at the same letter is another disk, even if some of the same files are on it, as on a copy of a card. Keevoro asks what to do, as it does now, and does not look through it as the source by itself. If the source's own disk is plugged in somewhere else at the time, Keevoro follows it there instead of asking.
