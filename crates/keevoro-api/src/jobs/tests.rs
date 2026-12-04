@@ -792,7 +792,7 @@ fn a_source_whose_disk_is_plugged_in_at_another_place_is_followed_there() {
     let sources = || Backup::open(&named.home).unwrap().sources().unwrap();
     // What its disk says of itself is remembered, from the first look.
     let mark = catalog().source_mark(&at_i).unwrap().unwrap();
-    assert_eq!((mark.disk.as_deref(), mark.under.as_deref()), (Some(dads), None));
+    assert_eq!((mark.disk.as_deref(), mark.under.as_deref()), (Some(dads), Some("")));
     let before = sources().remove(0);
     catalog().set_setting(&keevoro_core::arrival::key(&at_i), "go").unwrap();
 
@@ -849,6 +849,34 @@ fn a_source_whose_disk_is_plugged_in_at_another_place_is_followed_there() {
     assert_eq!(
         (now.len(), now[0].id, now[0].root.clone()),
         (1, before.id, friendly_path(&at_l))
+    );
+}
+
+#[test]
+fn a_source_whose_place_on_its_disk_cannot_be_said_is_never_followed() {
+    let _turn = one_at_a_time();
+    let dir = tempfile::tempdir().unwrap();
+    let keevoro = keevoro(dir.path());
+    let named = keevoro.start_backup("Dad's photos").unwrap();
+    let disk = "apfs 1A2B3C4D-5E6F-4708-91A2-B3C4D5E6F708 494384795648";
+    let at_i = card_on_a_disk(dir.path(), "I", disk);
+    last_scan(&keevoro, &keevoro.look(&named, &at_i, None).unwrap());
+    let catalog = || Catalog::open_in_library(&named.home).unwrap();
+    let before = Backup::open(&named.home).unwrap().sources().unwrap().remove(0);
+    // As for a home folder on a Mac, which is on one volume and shown
+    // under another: known by its disk, but not where on it.
+    let mut mark = catalog().source_mark(&at_i).unwrap().unwrap();
+    mark.under = None;
+    catalog().set_source_mark(&at_i, &mark).unwrap();
+
+    let at_j = at_i.with_file_name("J");
+    plugged_in_elsewhere(&at_i, &at_j, disk);
+    let e = keevoro.look_again(&named, None, None, None).unwrap_err();
+    assert_eq!(e.kind, Kind::Unreachable, "{e:?}");
+    let now = Backup::open(&named.home).unwrap().sources().unwrap();
+    assert_eq!(
+        (now.len(), now[0].root.clone(), now[0].items),
+        (1, friendly_path(&at_i), before.items)
     );
 }
 

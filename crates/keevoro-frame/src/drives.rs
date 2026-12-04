@@ -44,13 +44,15 @@ pub fn volume_of(folder: &Path) -> Option<String> {
     imp::volume_of(folder)
 }
 
-/// What the disk `folder` is on says of itself, on Windows: the kind of
-/// filesystem, the serial number written into it when it was formatted,
+/// What the disk `folder` is on says of itself: the kind of filesystem,
+/// what is written into it to tell it from any other (on Windows the
+/// serial number from when it was formatted, on a Mac the volume's UUID),
 /// and its size, such as "exFAT 1A2B3C4D 63864569856". Unlike the volume's
 /// name, which this computer gives, this is on the disk, so it is the same
-/// in any reader, under any letter and on any computer, and two cards in
-/// turn in one reader differ. `None` elsewhere, for a folder that is not
-/// there, and for a disk that gives no serial number.
+/// in any reader and under any letter or name, and two cards in turn in
+/// one reader differ. `None` on Linux (read in `keevoro_engine::reach`),
+/// for a folder that is not there or across a network, and for a disk
+/// that says nothing of itself.
 pub fn disk_of(folder: &Path) -> Option<String> {
     imp::disk_of(folder)
 }
@@ -236,9 +238,88 @@ mod imp {
         None
     }
 
+    /// On Linux the system's own files say it, with no call into the
+    /// system, so it is read in `keevoro_engine::reach`.
+    #[cfg(not(target_os = "macos"))]
     pub fn disk_of(_folder: &Path) -> Option<String> {
         None
     }
+
+    /// The volume `folder` is on: the kind of filesystem, the volume's
+    /// UUID and its size. The UUID is kept in the filesystem itself (or,
+    /// for a card formatted FAT or exFAT, made by macOS from the serial
+    /// number written when it was formatted), so it is the same in any
+    /// reader and under any name.
+    #[cfg(target_os = "macos")]
+    pub fn disk_of(folder: &Path) -> Option<String> {
+        use std::os::unix::ffi::OsStrExt;
+
+        /// What `getattrlist` writes for a volume's UUID alone: how long
+        /// the answer is, then the sixteen bytes.
+        #[repr(C)]
+        struct Answer {
+            length: u32,
+            uuid: [u8; 16],
+        }
+
+        let path = std::ffi::CString::new(folder.as_os_str().as_bytes()).ok()?;
+        let mut mounted = std::mem::MaybeUninit::<libc::statfs>::uninit();
+        // SAFETY: the path ends in a nul, and `statfs` writes the whole of
+        // the struct it is given when it answers 0.
+        if unsafe { libc::statfs(path.as_ptr(), mounted.as_mut_ptr()) } != 0 {
+            return None;
+        }
+        // SAFETY: `statfs` answered 0, so it filled the struct in.
+        let mounted = unsafe { mounted.assume_init() };
+        // A share on another computer is known by its name, not asked.
+        if mounted.f_flags & (libc::MNT_LOCAL as u32) == 0 {
+            return None;
+        }
+        // SAFETY: a struct of plain numbers, for which all zeros is "ask
+        // for nothing".
+        let mut wanted: libc::attrlist = unsafe { std::mem::zeroed() };
+        wanted.bitmapcount = libc::ATTR_BIT_MAP_COUNT;
+        wanted.volattr = libc::ATTR_VOL_INFO | libc::ATTR_VOL_UUID;
+        let mut answer = Answer {
+            length: 0,
+            uuid: [0; 16],
+        };
+        // SAFETY: the mount point came back nul-terminated from `statfs`;
+        // `wanted` and `answer` outlive the call, and the size given is
+        // the size of `answer`, which is laid out as the system writes it.
+        let asked = unsafe {
+            libc::getattrlist(
+                mounted.f_mntonname.as_ptr(),
+                std::ptr::from_mut(&mut wanted).cast(),
+                std::ptr::from_mut(&mut answer).cast(),
+                std::mem::size_of::<Answer>(),
+                0,
+            )
+        };
+        // No UUID says nothing of which disk this is.
+        if asked != 0 || (answer.length as usize) < std::mem::size_of::<Answer>() || answer.uuid == [0; 16] {
+            return None;
+        }
+        // SAFETY: the name of the kind of filesystem came back
+        // nul-terminated from `statfs`, inside the struct.
+        let filesystem = unsafe { std::ffi::CStr::from_ptr(mounted.f_fstypename.as_ptr()) }.to_string_lossy();
+        let bytes = u64::from(mounted.f_bsize).saturating_mul(mounted.f_blocks);
+        Some(format!("{filesystem} {} {bytes}", super::uuid_text(&answer.uuid)))
+    }
+}
+
+/// A UUID's sixteen bytes as they are written: `1A2B3C4D-5E6F-...`.
+#[cfg(any(target_os = "macos", test))]
+fn uuid_text(uuid: &[u8; 16]) -> String {
+    let hex: Vec<String> = uuid.iter().map(|byte| format!("{byte:02X}")).collect();
+    format!(
+        "{}-{}-{}-{}-{}",
+        hex[..4].concat(),
+        hex[4..6].concat(),
+        hex[6..8].concat(),
+        hex[8..10].concat(),
+        hex[10..].concat()
+    )
 }
 
 #[cfg(test)]
@@ -265,15 +346,18 @@ mod tests {
     fn a_disk_says_what_it_is_where_the_system_reads_it() {
         let dir = std::env::temp_dir();
         let said = disk_of(&dir);
-        if cfg!(windows) {
-            // The kind of filesystem, its serial number and its size.
+        if cfg!(any(windows, target_os = "macos")) {
+            // The kind of filesystem, what tells it apart and its size.
             let said = said.unwrap_or_default();
             let parts: Vec<&str> = said.split(' ').collect();
             assert_eq!(parts.len(), 3, "{said}");
-            assert!(
-                parts[1].len() == 8 && u32::from_str_radix(parts[1], 16).is_ok(),
-                "{said}"
-            );
+            // A serial number on Windows, a UUID on a Mac.
+            let told_apart = if cfg!(windows) {
+                parts[1].len() == 8 && u32::from_str_radix(parts[1], 16).is_ok()
+            } else {
+                parts[1].len() == 36
+            };
+            assert!(told_apart, "{said}");
             assert!(parts[2].parse::<u64>().is_ok_and(|bytes| bytes > 0), "{said}");
             // The same for a folder on it, and nothing for one not there.
             assert_eq!(disk_of(&dir.join(".")), Some(said));
@@ -281,5 +365,13 @@ mod tests {
             assert_eq!(said, None);
         }
         assert_eq!(disk_of(&dir.join("not there at all")), None);
+    }
+
+    #[test]
+    fn a_uuid_is_written_as_the_system_writes_it() {
+        let uuid = [
+            0x1a, 0x2b, 0x3c, 0x4d, 0x5e, 0x6f, 0x47, 0x08, 0x91, 0xa2, 0xb3, 0xc4, 0xd5, 0xe6, 0xf7, 0x08,
+        ];
+        assert_eq!(uuid_text(&uuid), "1A2B3C4D-5E6F-4708-91A2-B3C4D5E6F708");
     }
 }
