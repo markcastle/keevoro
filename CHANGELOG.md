@@ -6,7 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
-Nothing yet.
+### Changed
+
+- **Look again sits in the bar at the foot.** On the screen where you choose your sources, the button that looks through them again for anything new is now in the bar at the bottom, beside **See what was found**, so it is in reach however long the list of sources gets. Rest the pointer on it to read what it does. Thanks to Adam Sparshott for the idea.
 
 ## [0.70.0] - 2026-11-30
 
