@@ -874,13 +874,16 @@ export function App() {
               setJustFound(null)
               void refresh(api)
             }}
-            next={
+            next={(again) =>
               anythingFound && !scan ? (
                 <Next
                   say={`${foundFor(holds, found?.photos ?? 0, found?.videos ?? 0, found?.others ?? 0, found?.music ?? 0)} found so far.`}
+                  also={again}
                   button="See what was found"
                   onClick={() => go('choose')}
                 />
+              ) : again && !scan ? (
+                <Next say="Nothing found so far." also={again} />
               ) : null
             }
           />
@@ -985,7 +988,14 @@ function nextToDo(found: Discover, sendingTo: string | null): Step {
  * One filled button per screen: when the screen above already shows one
  * (Back up again, say, or a question's answer), this one is quiet.
  */
-function Next(props: { back?: () => void; say?: ReactNode; button?: string; onClick?: () => void }) {
+function Next(props: {
+  back?: () => void
+  say?: ReactNode
+  /** A second, quieter thing to do, drawn just before the main button. */
+  also?: ReactNode
+  button?: string
+  onClick?: () => void
+}) {
   const bar = useRef<HTMLDivElement>(null)
   const quiet = useFilledAbove(bar)
   return (
@@ -996,6 +1006,7 @@ function Next(props: { back?: () => void; say?: ReactNode; button?: string; onCl
         </button>
       )}
       <span className="say">{props.say}</span>
+      {props.also}
       {props.button && (
         <button className={quiet ? 'button big' : 'primary big'} onClick={props.onClick}>
           {props.button}
@@ -1204,7 +1215,8 @@ function FindScreen(props: {
   onWantsChanged: (view: WantsView) => void
   /** Opens the log, in Settings. */
   onLog: () => void
-  next: ReactNode
+  /** The bar at the foot, given the "Look again" button to hold (null when there is nothing to look through again). */
+  next: (again: ReactNode) => ReactNode
 }) {
   const { api, found, scan, justFound, onProblem } = props
   const holds = useHolds()
@@ -1695,20 +1707,6 @@ function FindScreen(props: {
           <p className="quiet small sources-said">
             Keevoro never changes anything in these. Removing one only takes it off this list.
           </p>
-          {!scan && !survey && (
-            <Explained
-              className="again"
-              action={
-                <button className="button small" onClick={lookAgain}>
-                  {found.sources.length === 1
-                    ? `Look again for new ${heading(holds)}`
-                    : `Look through all ${found.sources.length} again for new ${heading(holds)}`}
-                </button>
-              }
-            >
-              {musicOnly(holds) ? 'Added more music' : 'Taken more photos'} since last time? This finds just what is new.
-            </Explained>
-          )}
           <ul className="kept">
             {found.sources.map((s) => (
               <li key={s.id} className="source">
@@ -1832,7 +1830,19 @@ function FindScreen(props: {
           </ul>
         </>
       )}
-      {props.next}
+      {props.next(
+        found && found.sources.length > 0 && !scan && !survey ? (
+          <button
+            className="button big"
+            onClick={lookAgain}
+            title={`${musicOnly(holds) ? 'Added more music' : 'Taken more photos'} since last time? This finds just what is new.`}
+          >
+            {found.sources.length === 1
+              ? `Look again for new ${heading(holds)}`
+              : `Look through all ${found.sources.length} again for new ${heading(holds)}`}
+          </button>
+        ) : null,
+      )}
     </section>
   )
 }
