@@ -72,10 +72,12 @@ fn pretended() -> Vec<(PathBuf, String)> {
 /// from any other (the serial number from when it was formatted on
 /// Windows, the volume's UUID on a Mac, the filesystem's UUID on Linux),
 /// and its size. It is on the disk, not given by this computer, so it is
-/// the same under any letter or name and in any reader. `None` when the
-/// system cannot say: a folder that is not there, a folder across a
-/// network (a share is known by its name, and asking can wait on a server
-/// that is switched off), and a disk that says nothing of itself.
+/// the same under any letter or name and in any reader. A share mounted
+/// on a Mac or on Linux has no such thing to read, and is known by its
+/// server and its name instead (`keevoro_core::recognise::share_said`).
+/// `None` when the system cannot say: a folder that is not there, a share
+/// named in the path itself (`\\server\share`, as Windows keeps one, which
+/// is its name already), and a disk that says nothing of itself.
 pub fn disk_of(folder: &Path) -> Option<String> {
     if let Some((_, disk)) = pretended()
         .into_iter()
@@ -90,8 +92,20 @@ pub fn disk_of(folder: &Path) -> Option<String> {
     read_disk_of(folder)
 }
 
+/// What a Mac says of something mounted there: a disk's own words, or
+/// what a share is known by.
+#[cfg(not(target_os = "linux"))]
+fn said_of(mounted: &keevoro_frame::drives::Mounted) -> Option<String> {
+    if mounted.local {
+        keevoro_frame::drives::disk_of(&mounted.at)
+    } else {
+        keevoro_core::recognise::share_said(&mounted.filesystem, &mounted.from)
+    }
+}
+
 /// What this computer reads of the disk `folder` is on: from the system's
-/// own files on Linux, by asking the system on Windows and a Mac.
+/// own files on Linux, by asking the system on Windows and a Mac. A share
+/// mounted on a Mac or on Linux is known by its server and its name.
 fn read_disk_of(folder: &Path) -> Option<String> {
     #[cfg(target_os = "linux")]
     {
@@ -99,18 +113,30 @@ fn read_disk_of(folder: &Path) -> Option<String> {
     }
     #[cfg(not(target_os = "linux"))]
     {
-        keevoro_frame::drives::disk_of(folder)
+        keevoro_frame::drives::disk_of(folder).or_else(|| {
+            keevoro_frame::drives::mounted_at(folder)
+                .filter(|mounted| !mounted.local)
+                .and_then(|mounted| said_of(&mounted))
+        })
     }
 }
 
-/// The disks this computer has now that say what they are, and where each
-/// is mounted in its real form.
+/// The disks and shares this computer has now that say what they are, and
+/// where each is mounted in its real form.
 fn read_disks_now() -> Vec<(PathBuf, String)> {
     #[cfg(target_os = "linux")]
     {
         linux::disks_now()
     }
-    #[cfg(not(target_os = "linux"))]
+    // A Mac's own list, which has the shares in it and waits on no server.
+    #[cfg(target_os = "macos")]
+    {
+        keevoro_frame::drives::mounted_now()
+            .into_iter()
+            .filter_map(|mounted| Some((mounted.at.clone(), said_of(&mounted)?)))
+            .collect()
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
         let disks = sysinfo::Disks::new_with_refreshed_list_specifics(sysinfo::DiskRefreshKind::nothing());
         disks
@@ -125,11 +151,13 @@ fn read_disks_now() -> Vec<(PathBuf, String)> {
     }
 }
 
-/// The disks in this computer now that say what they are: where each is
-/// mounted, in its real form (as a source's place is kept), and what it
-/// says of itself. From the system's own list, which leaves out drive
-/// letters and folders that lead across a network, so it never waits on a
-/// server.
+/// The disks in this computer now that say what they are, and the shares
+/// mounted on it: where each is mounted, in its real form (as a source's
+/// place is kept), and what it says of itself or is known by. From the
+/// system's own list, with nothing asked of any server, so it never waits
+/// on one that is switched off. On Windows a share is not among them: a
+/// source on one is kept by the share's own name whatever letter it is
+/// mapped to, so there is nowhere to follow it.
 pub fn disks_now() -> Vec<(PathBuf, String)> {
     let mut now = read_disks_now();
     now.extend(pretended());

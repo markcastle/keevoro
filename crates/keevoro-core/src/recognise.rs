@@ -127,6 +127,47 @@ pub fn found_at<'a, P>(disk: &str, mounted: &'a [(P, String)]) -> Option<&'a P> 
     places.next().is_none().then_some(first)
 }
 
+/// What a share on another computer is known by, from the kind of
+/// filesystem it is mounted as and where the computer says it comes from:
+/// the server and the share, such as "share //nas.example.net/photos".
+/// That is the name it is mounted by, so it is the same wherever on this
+/// computer it is mounted, and it stands where a disk's own words would in
+/// a [`Mark`]'s `disk`: a share has no serial number to read.
+///
+/// The name a person signs in with is left out, since the same share
+/// reached as someone else is the same share, and capitals are not told
+/// apart in the name of a server or of a Windows share. `None` for
+/// anything that is not a share Keevoro knows how to name.
+pub fn share_said(filesystem: &str, from: &str) -> Option<String> {
+    // Without whoever signed in: "user@", or "DOMAIN;user@", before the
+    // server's name.
+    let without_user = |server: &str| server.rsplit('@').next().unwrap_or(server).to_string();
+    let named = match filesystem.to_ascii_lowercase().as_str() {
+        // Windows shares: //server/share, and anything under it.
+        "smbfs" | "cifs" | "smb3" => {
+            let rest = from.replace('\\', "/");
+            let rest = rest.strip_prefix("//")?.trim_end_matches('/');
+            let (server, share) = rest.split_once('/')?;
+            let server = without_user(server);
+            if server.is_empty() || share.is_empty() {
+                return None;
+            }
+            format!("//{server}/{share}").to_lowercase()
+        }
+        // NFS, and a folder reached over SSH: server:/folder.
+        "nfs" | "nfs4" | "fuse.sshfs" => {
+            let (server, folder) = from.split_once(':')?;
+            let server = without_user(server);
+            if server.is_empty() || folder.is_empty() {
+                return None;
+            }
+            format!("{}:{folder}", server.to_lowercase())
+        }
+        _ => return None,
+    };
+    Some(format!("share {named}"))
+}
+
 /// Which of `of` files to look for, at most [`FILES_LOOKED_FOR`], spread
 /// evenly through them, by their place in the list.
 pub fn files_to_look_for(of: usize) -> Vec<usize> {
@@ -166,6 +207,46 @@ mod tests {
             ("J:", "exFAT 1A2B3C4D 1".to_string()),
         ];
         assert_eq!(found_at("exFAT 1A2B3C4D 1", &copies), None);
+    }
+
+    #[test]
+    fn a_share_is_known_by_its_server_and_its_name_whoever_signed_in() {
+        let photos = Some("share //nas.example.net/photos".to_string());
+        // As Linux and a Mac each write the same share.
+        assert_eq!(share_said("cifs", "//nas.example.net/photos"), photos);
+        assert_eq!(share_said("smbfs", "//you@nas.example.net/photos"), photos);
+        assert_eq!(share_said("smbfs", "//HOME;You@NAS.example.net/Photos/"), photos);
+        assert_eq!(share_said("smb3", r"\\nas.example.net\photos"), photos);
+        // A folder of the share mounted on its own is not the whole share.
+        assert_eq!(
+            share_said("cifs", "//nas.example.net/photos/Dad").as_deref(),
+            Some("share //nas.example.net/photos/dad")
+        );
+        // Another share, and another server.
+        assert_ne!(share_said("cifs", "//nas.example.net/videos"), photos);
+        assert_ne!(share_said("cifs", "//attic.example.net/photos"), photos);
+        // NFS and SSH keep the capitals of the folder, which matter there.
+        assert_eq!(
+            share_said("nfs4", "NAS.example.net:/export/Photos").as_deref(),
+            Some("share nas.example.net:/export/Photos")
+        );
+        assert_eq!(
+            share_said("fuse.sshfs", "you@nas.example.net:/home/you/Photos").as_deref(),
+            Some("share nas.example.net:/home/you/Photos")
+        );
+        // Not a share, or not one that says where it comes from.
+        for (filesystem, from) in [
+            ("ext4", "/dev/sdb1"),
+            ("apfs", "/dev/disk3s1"),
+            ("cifs", "//nas.example.net"),
+            ("cifs", "//you@/photos"),
+            ("cifs", "nas.example.net/photos"),
+            ("nfs", "nas.example.net"),
+            ("nfs", ":/export"),
+            ("webdav", "https://nas.example.net/photos"),
+        ] {
+            assert_eq!(share_said(filesystem, from), None, "{filesystem} {from}");
+        }
     }
 
     #[test]
