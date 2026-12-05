@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.71.0] - 2026-12-05
+
 ### Added
 
 - **A summary when you look inside cloud storage.** Look inside a bucket now opens on a **Summary**: one row for each folder, with how many files it holds and how big it is, so a large bucket is no longer one long list of names. Press a folder to see just its files, or choose **Every file** beside it for the whole list as before. Nothing more is asked of the bucket for it. Thanks to Adam Sparshott for the idea.
@@ -1126,7 +1130,8 @@ Posters and conversion use ffmpeg, which needs to be installed on the computer. 
 - **An index of every backup.** Each backup ends by writing one file that lists every album and photo, under a long random name that cannot be guessed, plus a `gallery.json` for the existing gallery site.
 - **Install in one line, update in one command.** A one-line installer for Windows, macOS and Linux, and `keevoro update` to move to the newest version. Every download is checked against the release's checksum before it is installed. Keevoro only contacts the internet for this when you ask it to.
 
-[Unreleased]: https://github.com/markcastle/keevoro/compare/v0.70.1...HEAD
+[Unreleased]: https://github.com/markcastle/keevoro/compare/v0.71.0...HEAD
+[0.71.0]: https://github.com/markcastle/keevoro/compare/v0.70.1...v0.71.0
 [0.70.1]: https://github.com/markcastle/keevoro/compare/v0.70.0...v0.70.1
 [0.70.0]: https://github.com/markcastle/keevoro/compare/v0.69.0...v0.70.0
 [0.69.0]: https://github.com/markcastle/keevoro/compare/v0.68.0...v0.69.0
