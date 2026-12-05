@@ -94,6 +94,11 @@ export function LookInside(props: {
   // Pictures or a list. Until the person chooses, a place with no photos
   // or videos is a list: a tile of music shows nothing a name does not.
   const [view, setView] = useState<'tiles' | 'list' | null>(null)
+  // Cloud storage opens on a summary, one row to a folder, so a big bucket
+  // is not a wall of names. "Every file" shows the list; a folder pressed in
+  // the summary shows that folder's files alone.
+  const [cloudView, setCloudView] = useState<'summary' | 'files'>('summary')
+  const [opened, setOpened] = useState<string | null>(null)
   // What has been fetched, so the closer look can move to the next one.
   const fetched = useRef(new Map<string, Map<number, FileView>>())
   const [looking, setLooking] = useState<{ folder: string; at: number; file: FileView } | null>(null)
@@ -151,8 +156,10 @@ export function LookInside(props: {
       (show.value !== 'music' || musicHere) &&
       ((show.value !== 'photos' && show.value !== 'videos') || picturesHere),
   )
-  const sections: TileSection<FileView>[] = (outline?.folders ?? [])
-    .filter((folder) => shownOf(folder) > 0)
+  const summary = cloud && cloudView === 'summary'
+  const foldersShown = (outline?.folders ?? []).filter((folder) => shownOf(folder) > 0)
+  const openedFolder = foldersShown.find((folder) => folder.folder === opened)
+  const sections: TileSection<FileView>[] = (summary ? [] : openedFolder ? [openedFolder] : foldersShown)
     .map((folder) => ({
       key: folder.folder,
       count: shownOf(folder),
@@ -288,6 +295,35 @@ export function LookInside(props: {
               </div>
             </span>
             )}
+            {cloud && (
+            <span className="sort">
+              <span className="quiet small" id="inside-view">
+                View
+              </span>
+              <div className="segmented" role="radiogroup" aria-labelledby="inside-view">
+                <button
+                  role="radio"
+                  aria-checked={summary}
+                  onClick={() => {
+                    setCloudView('summary')
+                    setOpened(null)
+                  }}
+                >
+                  Summary
+                </button>
+                <button
+                  role="radio"
+                  aria-checked={!summary}
+                  onClick={() => {
+                    setCloudView('files')
+                    setOpened(null)
+                  }}
+                >
+                  Every file
+                </button>
+              </div>
+            </span>
+            )}
             {!cloud && (
             <span className="sort">
               <span className="quiet small" id="inside-view">
@@ -303,6 +339,7 @@ export function LookInside(props: {
               </div>
             </span>
             )}
+            {!summary && (
             <label className="sort">
               <span className="quiet small">Sort by</span>
               <select value={sort} onChange={(e) => choose({ sort: e.target.value as FilesSort })}>
@@ -313,11 +350,12 @@ export function LookInside(props: {
                 ))}
               </select>
             </label>
+            )}
             {/* Looking is only looking: what is backed up is chosen elsewhere. */}
             <span className="quiet small only-looking">This only changes what you see here.</span>
           </div>
         )}
-        {sort !== 'name' && (
+        {sort !== 'name' && !summary && (
           <p className="quiet small">
             {cloud ? 'By when each file was put in the bucket.' : 'By when each file was last changed or copied.'}
             <InfoTip about="the dates shown">
@@ -333,9 +371,43 @@ export function LookInside(props: {
           {musicOnly(holds) ? 'No music was found here.' : 'No photos or videos were found here.'}
         </div>
       )}
-      {outline.folders.length > 0 && sections.length === 0 && <div className="empty quiet">There are no {only} here.</div>}
+      {summary && foldersShown.length > 0 && (
+        <ul className="folder-summary" aria-label={`Folders inside ${name}`}>
+          {foldersShown.map((folder) => (
+            <li key={folder.folder}>
+              <button
+                className="file-row"
+                onClick={() => {
+                  setCloudView('files')
+                  setOpened(folder.folder)
+                }}
+                aria-label={`Show the files in ${folder.relative || name}`}
+              >
+                <span className="file-row-name">{folder.relative || name}</span>
+                {folder.leftOut && <span className="badge">Left out</span>}
+                <span className="folder-summary-files quiet small">
+                  {only === 'all'
+                    ? files(folder.photos, folder.videos, folder.others ?? 0, folder.music ?? 0)
+                    : `${thousands(shownOf(folder))} ${shownOf(folder) === 1 ? 'file' : 'files'}`}
+                </span>
+                {/* A folder's size is all of it, so it is said only when all of it is shown. */}
+                {only === 'all' && <span className="file-row-size quiet small">{size(folder.bytes)}</span>}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {openedFolder && !summary && (
+        <p className="quiet small opened-folder">
+          Only the files in {openedFolder.relative || name}.{' '}
+          <button className="link" onClick={() => setOpened(null)}>
+            Show every folder
+          </button>
+        </p>
+      )}
+      {outline.folders.length > 0 && foldersShown.length === 0 && <div className="empty quiet">There are no {only} here.</div>}
       <VirtualTiles
-        key={`${sort} ${only} ${version}`}
+        key={`${sort} ${only} ${version} ${summary ? '' : (openedFolder?.folder ?? '')}`}
         label={musicOnly(holds) ? `Music inside ${name}` : `Photos and videos inside ${name}`}
         sections={sections}
         list={asList}

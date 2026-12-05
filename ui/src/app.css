@@ -7579,6 +7579,45 @@ fieldset.what-to-back-up > p {
   line-height: 1.2;
 }
 
+/* Cloud storage summarised: one folder to a row, pressed to see its files. */
+.folder-summary {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.folder-summary-files {
+  flex: none;
+  white-space: nowrap;
+  text-align: right;
+}
+
+.opened-folder {
+  margin: var(--space-3) 0;
+}
+
+@media (max-width: 560px) {
+  .folder-summary .file-row {
+    height: auto;
+    min-height: 44px;
+    padding-top: var(--space-2);
+    padding-bottom: var(--space-2);
+    flex-wrap: wrap;
+  }
+
+  .folder-summary .file-row-name {
+    flex-basis: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .folder-summary-files {
+    flex: 1;
+    text-align: left;
+    white-space: normal;
+  }
+}
+
 /* The logo is the way home: a button that looks exactly like the logo. */
 button.brand.home {
   height: auto;
