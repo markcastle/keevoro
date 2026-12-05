@@ -6,7 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
-Nothing yet.
+### Added
+
+- **A summary when you look inside cloud storage.** Look inside a bucket now opens on a **Summary**: one row for each folder, with how many files it holds and how big it is, so a large bucket is no longer one long list of names. Press a folder to see just its files, or choose **Every file** beside it for the whole list as before. Nothing more is asked of the bucket for it. Thanks to Adam Sparshott for the idea.
 
 ## [0.70.1] - 2026-12-04
 
