@@ -64,6 +64,12 @@ pub fn different_drive_said(name: &str, place: &str) -> String {
     )
 }
 
+/// A source whose own disk is at another place now (another letter, say),
+/// followed there.
+pub fn found_elsewhere(name: &str, was: &str, now: &str) -> String {
+    format!("{name} is at {now} now, not {was}, so it was looked through there. What was found on it before is kept.")
+}
+
 /// A source set aside because its own drive is back at its place, and the
 /// source that took that place meanwhile is not.
 pub fn set_aside_for(other: &str, name: &str, place: &str) -> String {

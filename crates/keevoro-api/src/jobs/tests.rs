@@ -12,8 +12,9 @@ use crate::backup::Backup;
 use crate::destinations::{AddDestinationRequest, DestinationKind};
 use crate::{call, Kind};
 use keevoro_catalog::Catalog;
+use keevoro_engine::friendly_path;
 use serde_json::{json, Value};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 /// Pausing is one switch for the whole program, and stopping a search
@@ -760,6 +761,234 @@ fn a_source_not_plugged_in_is_passed_over_when_looking_again_and_nothing_found_o
     assert!(last.passed_over.is_empty() && last.problem.is_none(), "{last:?}");
 }
 
+/// A card made in `dir` at `name`, as a disk that says `disk` of itself.
+fn card_on_a_disk(dir: &Path, name: &str, disk: &str) -> PathBuf {
+    let made = card_in(dir);
+    let at = std::fs::canonicalize(dir).unwrap().join(name);
+    if made != at {
+        std::fs::rename(&made, &at).unwrap();
+    }
+    keevoro_engine::reach::pretend_disk(&at, disk);
+    at
+}
+
+/// Plugs the disk at `from` in at `to` instead: another letter, say.
+fn plugged_in_elsewhere(from: &Path, to: &Path, disk: &str) {
+    std::fs::rename(from, to).unwrap();
+    keevoro_engine::reach::pretend_disk(to, disk);
+}
+
+#[test]
+fn a_source_whose_disk_is_plugged_in_at_another_place_is_followed_there() {
+    let _turn = one_at_a_time();
+    let dir = tempfile::tempdir().unwrap();
+    let keevoro = keevoro(dir.path());
+    let named = keevoro.start_backup("Dad's photos").unwrap();
+    let dads = "exFAT 1A2B3C4D 63864569856";
+    let at_i = card_on_a_disk(dir.path(), "I", dads);
+    let last = last_scan(&keevoro, &keevoro.look(&named, &at_i, None).unwrap());
+    assert!(last.problem.is_none(), "{last:?}");
+    let catalog = || Catalog::open_in_library(&named.home).unwrap();
+    let sources = || Backup::open(&named.home).unwrap().sources().unwrap();
+    // What its disk says of itself is remembered, from the first look.
+    let mark = catalog().source_mark(&at_i).unwrap().unwrap();
+    assert_eq!((mark.disk.as_deref(), mark.under.as_deref()), (Some(dads), Some("")));
+    let before = sources().remove(0);
+    catalog().set_setting(&keevoro_core::arrival::key(&at_i), "go").unwrap();
+
+    // Pulled out and plugged in again, the computer gives it another
+    // letter. Looking again follows it there, and says so.
+    let at_j = at_i.with_file_name("J");
+    plugged_in_elsewhere(&at_i, &at_j, dads);
+    let last = last_scan(&keevoro, &keevoro.look_again(&named, None, None, None).unwrap());
+    assert!(last.problem.is_none() && last.different_drive.is_empty(), "{last:?}");
+    assert_eq!(
+        last.passed_over,
+        [crate::words::found_elsewhere(
+            &before.name,
+            &friendly_path(&at_i),
+            &friendly_path(&at_j)
+        )]
+    );
+    let now = sources();
+    assert_eq!(now.len(), 1, "followed, not added again: {now:?}");
+    assert_eq!(
+        (now[0].id, now[0].name.as_str(), now[0].items, now[0].bytes),
+        (before.id, before.name.as_str(), before.items, before.bytes)
+    );
+    assert_eq!(now[0].root, friendly_path(&at_j));
+    assert!(now[0].on_arrival, "its choices went with it");
+    assert_eq!(
+        catalog().source_mark(&at_j).unwrap().unwrap().disk.as_deref(),
+        Some(dads)
+    );
+
+    // Another card takes the letter it has now, and it is given a third.
+    // It is followed again, and the other card is not asked about: it is
+    // nobody's source.
+    let at_k = at_i.with_file_name("K");
+    plugged_in_elsewhere(&at_j, &at_k, dads);
+    std::fs::create_dir_all(at_j.join("DCIM")).unwrap();
+    std::fs::write(at_j.join("DCIM/IMG_20210101_120000.jpg"), large_photo(60)).unwrap();
+    keevoro_engine::reach::pretend_disk(&at_j, "exFAT 5E6F7A8B 63864569856");
+    let last = last_scan(&keevoro, &keevoro.look_again(&named, None, None, None).unwrap());
+    assert!(last.different_drive.is_empty(), "{last:?}");
+    let now = sources();
+    assert_eq!(
+        (now.len(), now[0].id, now[0].root.clone(), now[0].items),
+        (1, before.id, friendly_path(&at_k), before.items)
+    );
+
+    // Choosing the place it is at now, rather than looking again, is the
+    // same source too, never a second one.
+    let at_l = at_i.with_file_name("L");
+    plugged_in_elsewhere(&at_k, &at_l, dads);
+    let last = last_scan(&keevoro, &keevoro.look(&named, &at_l, None).unwrap());
+    assert!(last.problem.is_none(), "{last:?}");
+    let now = sources();
+    assert_eq!(
+        (now.len(), now[0].id, now[0].root.clone()),
+        (1, before.id, friendly_path(&at_l))
+    );
+}
+
+#[test]
+fn a_source_whose_place_on_its_disk_cannot_be_said_is_never_followed() {
+    let _turn = one_at_a_time();
+    let dir = tempfile::tempdir().unwrap();
+    let keevoro = keevoro(dir.path());
+    let named = keevoro.start_backup("Dad's photos").unwrap();
+    let disk = "apfs 1A2B3C4D-5E6F-4708-91A2-B3C4D5E6F708 494384795648";
+    let at_i = card_on_a_disk(dir.path(), "I", disk);
+    last_scan(&keevoro, &keevoro.look(&named, &at_i, None).unwrap());
+    let catalog = || Catalog::open_in_library(&named.home).unwrap();
+    let before = Backup::open(&named.home).unwrap().sources().unwrap().remove(0);
+    // As for a home folder on a Mac, which is on one volume and shown
+    // under another: known by its disk, but not where on it.
+    let mut mark = catalog().source_mark(&at_i).unwrap().unwrap();
+    mark.under = None;
+    catalog().set_source_mark(&at_i, &mark).unwrap();
+
+    let at_j = at_i.with_file_name("J");
+    plugged_in_elsewhere(&at_i, &at_j, disk);
+    let e = keevoro.look_again(&named, None, None, None).unwrap_err();
+    assert_eq!(e.kind, Kind::Unreachable, "{e:?}");
+    let now = Backup::open(&named.home).unwrap().sources().unwrap();
+    assert_eq!(
+        (now.len(), now[0].root.clone(), now[0].items),
+        (1, friendly_path(&at_i), before.items)
+    );
+}
+
+#[test]
+fn a_share_is_followed_to_wherever_it_is_mounted_and_another_share_there_is_asked_about() {
+    let _turn = one_at_a_time();
+    let dir = tempfile::tempdir().unwrap();
+    let keevoro = keevoro(dir.path());
+    let named = keevoro.start_backup("Dad's photos").unwrap();
+    let photos = keevoro_core::recognise::share_said("smbfs", "//you@nas.example.net/photos").unwrap();
+    let mounted = card_on_a_disk(dir.path(), "photos", &photos);
+    let folder = mounted.join("Holidays");
+    last_scan(&keevoro, &keevoro.look(&named, &folder, None).unwrap());
+    let catalog = || Catalog::open_in_library(&named.home).unwrap();
+    let mark = catalog().source_mark(&folder).unwrap().unwrap();
+    assert_eq!(
+        (mark.disk.as_deref(), mark.under.as_deref()),
+        (Some("share //nas.example.net/photos"), Some("Holidays"))
+    );
+    let before = Backup::open(&named.home).unwrap().sources().unwrap().remove(0);
+
+    // Mounted again, the computer puts it somewhere else.
+    let again = mounted.with_file_name("photos-1");
+    plugged_in_elsewhere(&mounted, &again, &photos);
+    let last = last_scan(&keevoro, &keevoro.look_again(&named, None, None, None).unwrap());
+    assert!(last.problem.is_none() && last.different_drive.is_empty(), "{last:?}");
+    let now = Backup::open(&named.home).unwrap().sources().unwrap();
+    assert_eq!(
+        (now.len(), now[0].id, now[0].root.clone(), now[0].items),
+        (1, before.id, friendly_path(&again.join("Holidays")), before.items)
+    );
+
+    // Another server's share mounted there, with the same folder in it:
+    // it cannot be shown to be the same, so the person is asked.
+    let attic = keevoro_core::recognise::share_said("smbfs", "//attic.example.net/photos").unwrap();
+    keevoro_engine::reach::pretend_disk(&again, &attic);
+    let last = last_scan(&keevoro, &keevoro.look_again(&named, None, None, None).unwrap());
+    assert_eq!(last.different_drive.len(), 1, "{last:?}");
+    assert_eq!(last.different_drive[0].source, before.id);
+    let now = Backup::open(&named.home).unwrap().sources().unwrap();
+    assert_eq!((now.len(), now[0].items), (1, before.items), "nothing replaced");
+}
+
+#[test]
+fn a_folder_on_a_disk_is_followed_to_the_same_folder_wherever_the_disk_is() {
+    let _turn = one_at_a_time();
+    let dir = tempfile::tempdir().unwrap();
+    let keevoro = keevoro(dir.path());
+    let named = keevoro.start_backup("Dad's photos").unwrap();
+    let disk = "NTFS 0A0B0C0D 2000398934016";
+    let at_i = card_on_a_disk(dir.path(), "I", disk);
+    let folder = at_i.join("Holidays");
+    last_scan(&keevoro, &keevoro.look(&named, &folder, None).unwrap());
+    let catalog = || Catalog::open_in_library(&named.home).unwrap();
+    let mark = catalog().source_mark(&folder).unwrap().unwrap();
+    assert_eq!(
+        (mark.disk.as_deref(), mark.under.as_deref()),
+        (Some(disk), Some("Holidays"))
+    );
+    let before = Backup::open(&named.home).unwrap().sources().unwrap().remove(0);
+
+    let at_j = at_i.with_file_name("J");
+    plugged_in_elsewhere(&at_i, &at_j, disk);
+    last_scan(&keevoro, &keevoro.look_again(&named, None, None, None).unwrap());
+    let now = Backup::open(&named.home).unwrap().sources().unwrap();
+    assert_eq!(
+        (now.len(), now[0].id, now[0].root.clone(), now[0].items),
+        (1, before.id, friendly_path(&at_j.join("Holidays")), before.items)
+    );
+
+    // The disk is here but the folder is not on it any more: not followed
+    // to somewhere else on it, and nothing found in it is forgotten.
+    let at_k = at_i.with_file_name("K");
+    plugged_in_elsewhere(&at_j, &at_k, disk);
+    std::fs::rename(at_k.join("Holidays"), at_k.join("Trips")).unwrap();
+    let e = keevoro.look_again(&named, None, None, None).unwrap_err();
+    assert_eq!(e.kind, Kind::Unreachable, "{e:?}");
+    let now = Backup::open(&named.home).unwrap().sources().unwrap();
+    assert_eq!(
+        (now[0].root.clone(), now[0].items),
+        (friendly_path(&at_j.join("Holidays")), before.items)
+    );
+}
+
+#[test]
+fn another_disk_at_a_sources_place_is_another_disk_whatever_files_are_on_it() {
+    let _turn = one_at_a_time();
+    let dir = tempfile::tempdir().unwrap();
+    let keevoro = keevoro(dir.path());
+    let named = keevoro.start_backup("Dad's photos").unwrap();
+    let at_i = card_on_a_disk(dir.path(), "I", "exFAT 1A2B3C4D 63864569856");
+    last_scan(&keevoro, &keevoro.look(&named, &at_i, None).unwrap());
+    let before = Backup::open(&named.home).unwrap().sources().unwrap().remove(0);
+
+    // A copy of the card, on another disk, in its place: every file the
+    // same, and still not the source. The person is asked.
+    keevoro_engine::reach::pretend_disk(&at_i, "exFAT 5E6F7A8B 63864569856");
+    let last = last_scan(&keevoro, &keevoro.look_again(&named, None, None, None).unwrap());
+    assert_eq!(last.different_drive.len(), 1, "{last:?}");
+    assert_eq!(last.different_drive[0].source, before.id);
+    let now = Backup::open(&named.home).unwrap().sources().unwrap();
+    assert_eq!((now.len(), now[0].id, now[0].items), (1, before.id, before.items));
+
+    // Its own disk back, it is looked through as ever.
+    keevoro_engine::reach::pretend_disk(&at_i, "exFAT 1A2B3C4D 63864569856");
+    let last = last_scan(&keevoro, &keevoro.look_again(&named, None, None, None).unwrap());
+    assert!(
+        last.different_drive.is_empty() && last.passed_over.is_empty(),
+        "{last:?}"
+    );
+}
+
 #[test]
 fn a_different_card_at_a_sources_place_never_replaces_what_was_found_on_the_source() {
     use keevoro_core::recognise::Mark;
@@ -790,6 +1019,9 @@ fn a_different_card_at_a_sources_place_never_replaces_what_was_found_on_the_sour
     // The same card given a new number by the computer is still the card.
     let elsewhere = Mark {
         volume: Some("another drive".into()),
+        // As a source looked through before disks said what they are,
+        // which is what leaves it to the volume and the files.
+        disk: None,
         ..mark.clone()
     };
     catalog().set_source_mark(&root, &elsewhere).unwrap();
@@ -950,6 +1182,9 @@ fn a_sources_own_name_is_kept_by_every_way_of_looking_through_it_again() {
     let mark = catalog().source_mark(&root).unwrap().unwrap();
     let elsewhere = Mark {
         volume: Some("another drive".into()),
+        // As a source looked through before disks said what they are,
+        // which is what leaves it to the volume and the files.
+        disk: None,
         ..mark
     };
     catalog().set_source_mark(&root, &elsewhere).unwrap();
