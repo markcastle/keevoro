@@ -42,6 +42,9 @@ pub(super) enum Step {
     /// Brings a source that was set aside back to its place, setting aside
     /// whatever source is there meanwhile, then looks through it.
     BringBack { id: i64, place: PathBuf },
+    /// Follows the source with this id to the place its own disk is at
+    /// now (another letter, another reader), then looks through it there.
+    Follow { id: i64, place: PathBuf },
 }
 
 /// What a search will do, and what it passes over and why.
@@ -65,7 +68,10 @@ impl ToLook {
     /// The place the first step looks through, if any.
     fn first_place(&self) -> Option<&Path> {
         self.steps.first().map(|step| match step {
-            Step::Look(place) | Step::SetAsideAndLook { place, .. } | Step::BringBack { place, .. } => place.as_path(),
+            Step::Look(place)
+            | Step::SetAsideAndLook { place, .. }
+            | Step::BringBack { place, .. }
+            | Step::Follow { place, .. } => place.as_path(),
         })
     }
 }
@@ -73,7 +79,10 @@ impl ToLook {
 /// The place a step looks through.
 pub(super) fn place_of(step: &Step) -> &Path {
     match step {
-        Step::Look(place) | Step::SetAsideAndLook { place, .. } | Step::BringBack { place, .. } => place,
+        Step::Look(place)
+        | Step::SetAsideAndLook { place, .. }
+        | Step::BringBack { place, .. }
+        | Step::Follow { place, .. } => place,
     }
 }
 
@@ -95,9 +104,18 @@ pub(super) fn called(source: &keevoro_catalog::Source, mark: Option<&Mark>) -> (
 }
 
 /// Whether the drive at `place` now is `source`, which was last looked
-/// through at its own root: by its volume, and when that differs, by a few
-/// of the files found on it.
+/// through at its own root: by what its disk says of itself, where that is
+/// known; else by its volume, and when that differs, by a few of the files
+/// found on it.
 fn recognised_at(catalog: &Catalog, source: &keevoro_catalog::Source, mark: Option<&Mark>, place: &Path) -> Recognised {
+    // What the disks say of themselves decides alone, when both are known:
+    // no file still there makes another disk this one.
+    let disk = keevoro_engine::reach::disk_of(place);
+    if let Some(by_disk) =
+        keevoro_core::recognise::recognise_by_disk(mark.and_then(|m| m.disk.as_deref()), disk.as_deref())
+    {
+        return by_disk;
+    }
     let now = keevoro_engine::reach::volume_of(place);
     keevoro_core::recognise::recognise(mark.and_then(|m| m.volume.as_deref()), now.as_deref(), || {
         let files = catalog.some_files_of(source.id).unwrap_or_default();
@@ -112,6 +130,27 @@ fn recognised_at(catalog: &Catalog, source: &keevoro_catalog::Source, mark: Opti
             .count();
         (files.len(), there)
     })
+}
+
+/// Where `source` is now, when its own disk is in this computer at
+/// another place than the one it was looked through at: the same disk
+/// under another letter or in another reader, with the source's folder on
+/// it. `None` when its disk was never remembered, is not here, seems to be
+/// here twice, or is where another source of this backup already is.
+fn found_elsewhere(
+    source: &keevoro_catalog::Source,
+    mark: Option<&Mark>,
+    sources: &[keevoro_catalog::Source],
+) -> Option<PathBuf> {
+    let mark = mark?;
+    let disks = keevoro_engine::reach::disks_now();
+    let at = keevoro_core::recognise::found_at(mark.disk.as_deref()?, &disks)?;
+    let place = match &mark.under {
+        Some(under) => at.join(under),
+        None => at.clone(),
+    };
+    let place = std::fs::canonicalize(&place).ok()?;
+    (place.is_dir() && place != source.root && !sources.iter().any(|s| s.root == place)).then_some(place)
 }
 
 /// The question about a source whose place holds another drive.
@@ -190,6 +229,9 @@ pub(super) fn what_to_look_again(
                     id: s.id,
                     place: was_at,
                 });
+            } else if let Some(place) = found_elsewhere(s, mark.as_ref(), &sources) {
+                // Its own disk is back, at another place than it left.
+                to_look.steps.push(Step::BringBack { id: s.id, place });
             } else {
                 let (name, drive) = called(s, mark.as_ref());
                 to_look.passed_over.push(crate::words::not_plugged_in(&name, drive));
@@ -197,6 +239,12 @@ pub(super) fn what_to_look_again(
             continue;
         }
         if !keevoro_engine::reach::is_there(&s.root) {
+            // Not at its place: followed to where its own disk is now, if
+            // that is in this computer.
+            if let Some(place) = found_elsewhere(s, mark.as_ref(), &sources) {
+                to_look.steps.push(Step::Follow { id: s.id, place });
+                continue;
+            }
             let (name, drive) = called(s, mark.as_ref());
             to_look.passed_over.push(crate::words::not_plugged_in(&name, drive));
             continue;
@@ -209,7 +257,12 @@ pub(super) fn what_to_look_again(
                 id: s.id,
                 place: s.root.clone(),
             }),
-            (Recognised::Different, None) => to_look.different.push(different(s)),
+            // Another drive is at its place. Its own, found elsewhere, is
+            // followed there without asking; else the person is asked.
+            (Recognised::Different, None) => match found_elsewhere(s, mark.as_ref(), &sources) {
+                Some(place) => to_look.steps.push(Step::Follow { id: s.id, place }),
+                None => to_look.different.push(different(s)),
+            },
             _ => to_look.steps.push(Step::Look(s.root.clone())),
         }
     }
@@ -227,7 +280,27 @@ pub(super) fn what_to_look_again(
 pub(super) fn place_to_look(backup: &Named, place: &Path) -> Result<ToLook> {
     let real = std::fs::canonicalize(place).unwrap_or_else(|_| place.to_path_buf());
     let catalog = Catalog::open_in_library(&backup.home)?;
-    let Some(source) = catalog.sources()?.into_iter().find(|s| s.root == real) else {
+    let sources = catalog.sources()?;
+    let Some(source) = sources.iter().find(|s| s.root == real).cloned() else {
+        // Not a source's place, but it may be where a source's own disk is
+        // now: then it is that source, followed here, not a new one.
+        for s in sources
+            .iter()
+            .filter(|s| !keevoro_core::bucket::is_bucket_path(&s.root))
+        {
+            let mark = catalog.source_mark(&s.root)?;
+            if mark.as_ref().is_some_and(|m| m.was_at.is_some()) {
+                continue;
+            }
+            let gone = !keevoro_engine::reach::is_there(&s.root)
+                || recognised_at(&catalog, s, mark.as_ref(), &s.root) == Recognised::Different;
+            if gone && found_elsewhere(s, mark.as_ref(), &sources).as_deref() == Some(real.as_path()) {
+                return Ok(ToLook {
+                    steps: vec![Step::Follow { id: s.id, place: real }],
+                    ..ToLook::default()
+                });
+            }
+        }
         return Ok(ToLook::one(place.to_path_buf()));
     };
     let mark = catalog.source_mark(&source.root)?;
@@ -264,6 +337,15 @@ pub(super) fn get_ready(ctx: &Context, home: &Path, step: &Step) -> Result<Optio
                 friendly_path(place)
             ));
             Ok(None)
+        }
+        Step::Follow { id, place } => {
+            let Some(source) = catalog.sources()?.into_iter().find(|s| s.id == *id) else {
+                return Ok(None);
+            };
+            catalog.move_source(*id, place)?;
+            let said = crate::words::found_elsewhere(&source.name, &friendly_path(&source.root), &friendly_path(place));
+            ctx.log.say(&said);
+            Ok(Some(said))
         }
         Step::BringBack { id, place } => {
             let sources = catalog.sources()?;
@@ -475,8 +557,10 @@ pub(super) fn start(
             let said = match get_ready(ctx, &backup.home, step) {
                 Ok(said) => {
                     passed_over.extend(said);
-                    let (Step::Look(place) | Step::SetAsideAndLook { place, .. } | Step::BringBack { place, .. }) =
-                        step;
+                    let (Step::Look(place)
+                    | Step::SetAsideAndLook { place, .. }
+                    | Step::BringBack { place, .. }
+                    | Step::Follow { place, .. }) = step;
                     let said = look_through(ctx, job, &backup.home, place, &kinds, &skip, false);
                     // A remembered map of anywhere this search covers may
                     // now be out of date, so it is surveyed again the next
@@ -699,10 +783,16 @@ pub(super) fn look_through(
                         ));
                     }
                 }
+                // And what its disk says of itself, with where on the
+                // disk the source is, so it is known under another letter.
+                let disks = keevoro_engine::reach::disks_now();
+                let on = keevoro_engine::reach::on_which(&report.root, &disks);
                 let mark = Mark {
                     volume: keevoro_engine::reach::volume_of(&report.root),
                     drive: drive.clone(),
                     was_at: None,
+                    disk: on.as_ref().map(|((_, said), _)| said.clone()),
+                    under: on.and_then(|(_, under)| under),
                 };
                 let kept = Catalog::open_in_library(home).and_then(|c| c.set_source_mark(&report.root, &mark));
                 if let Err(e) = kept {

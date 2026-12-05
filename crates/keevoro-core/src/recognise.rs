@@ -14,6 +14,15 @@
 //! of the files found there before: if any is there at the same size, it is
 //! the same source with a new number. [`recognise`] decides; it is pure, and
 //! the looking is done by whoever calls it.
+//!
+//! Better than either is what the disk says of itself: the serial number
+//! written into its filesystem when it was formatted, with the kind of
+//! filesystem and its size (a [`Mark`]'s `disk`). That travels with the
+//! disk, whatever letter, reader or computer it is in, and no file on it
+//! need still be there. Where the computer gives it, it decides alone
+//! ([`recognise_by_disk`]): the same disk is the source, another is not,
+//! and a source whose disk is found at another place is followed there
+//! ([`found_at`]). Files are only looked for where no disk is known.
 
 use serde::{Deserialize, Serialize};
 
@@ -38,6 +47,17 @@ pub struct Mark {
     /// place it was looked through at, where it is looked for again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub was_at: Option<String>,
+    /// What the disk says of itself, as `keevoro_engine::reach::disk_of`
+    /// gives it, such as "exFAT 1A2B3C4D 63864569856": the same whatever
+    /// letter or reader the disk is in. A source looked through before
+    /// this was remembered has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub disk: Option<String>,
+    /// Where the source is on its disk, for a folder rather than a whole
+    /// drive, such as "Photos/Dad": what is looked for on the disk when it
+    /// is found at another place.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub under: Option<String>,
 }
 
 /// Whether the drive at a source's place now is the source.
@@ -83,6 +103,29 @@ pub fn recognise(
     }
 }
 
+/// Decides by what the disks say of themselves, when both the one
+/// remembered and the one there now do: the same is the source, and
+/// another is not, whatever files are on it. `None` when either is
+/// unknown, which leaves it to [`recognise`].
+pub fn recognise_by_disk(remembered: Option<&str>, now: Option<&str>) -> Option<Recognised> {
+    let (remembered, now) = (remembered?, now?);
+    Some(if remembered == now {
+        Recognised::Same
+    } else {
+        Recognised::Different
+    })
+}
+
+/// Where the disk remembered as `disk` is now, among the `mounted` places
+/// and what each says of itself. `None` when it is nowhere, and when it
+/// seems to be at more than one place (a disk and its exact copy), which
+/// is never guessed between.
+pub fn found_at<'a, P>(disk: &str, mounted: &'a [(P, String)]) -> Option<&'a P> {
+    let mut places = mounted.iter().filter(|(_, d)| d == disk).map(|(place, _)| place);
+    let first = places.next()?;
+    places.next().is_none().then_some(first)
+}
+
 /// Which of `of` files to look for, at most [`FILES_LOOKED_FOR`], spread
 /// evenly through them, by their place in the list.
 pub fn files_to_look_for(of: usize) -> Vec<usize> {
@@ -93,6 +136,42 @@ pub fn files_to_look_for(of: usize) -> Vec<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_the_disks_say_of_themselves_decides_when_both_are_known() {
+        let card = "exFAT 1A2B3C4D 63864569856";
+        assert_eq!(recognise_by_disk(Some(card), Some(card)), Some(Recognised::Same));
+        // Another disk is another disk, whatever is on it.
+        assert_eq!(
+            recognise_by_disk(Some(card), Some("exFAT 5E6F7A8B 63864569856")),
+            Some(Recognised::Different)
+        );
+        // Unknown either way: left to the volume and the files.
+        assert_eq!(recognise_by_disk(None, Some(card)), None);
+        assert_eq!(recognise_by_disk(Some(card), None), None);
+    }
+
+    #[test]
+    fn a_disk_is_found_at_the_one_place_it_is_and_never_guessed_between_two() {
+        let mounted = [
+            ("C:", "NTFS 0A0B0C0D 512000000000".to_string()),
+            ("J:", "exFAT 1A2B3C4D 63864569856".to_string()),
+        ];
+        assert_eq!(found_at("exFAT 1A2B3C4D 63864569856", &mounted), Some(&"J:"));
+        assert_eq!(found_at("exFAT 5E6F7A8B 63864569856", &mounted), None);
+        // A disk and its exact copy, both plugged in.
+        let copies = [
+            ("I:", "exFAT 1A2B3C4D 1".to_string()),
+            ("J:", "exFAT 1A2B3C4D 1".to_string()),
+        ];
+        assert_eq!(found_at("exFAT 1A2B3C4D 1", &copies), None);
+    }
+
+    #[test]
+    fn a_mark_from_before_disks_were_remembered_reads_as_it_was() {
+        let mark: Mark = serde_json::from_str(r#"{"volume":"device 5","drive":"KINGSTON (E:)"}"#).unwrap();
+        assert_eq!((mark.disk, mark.under), (None, None));
+    }
 
     #[test]
     fn a_source_with_no_volume_remembered_is_looked_through_as_before() {
