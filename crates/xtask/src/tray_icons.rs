@@ -148,9 +148,9 @@ fn badge(icon: &mut RgbaImage, mood: Mood, fill: [u8; 3], sign: Option<[u8; 3]>)
                 let under = f32::from(pixel.0[3]) / 255.0;
                 let out = alpha + under * (1.0 - alpha);
                 if out > 0.0 {
-                    for c in 0..3 {
-                        let blended = (colour[c] * alpha + f32::from(pixel.0[c]) * under * (1.0 - alpha)) / out;
-                        pixel.0[c] = blended.round().clamp(0.0, 255.0) as u8;
+                    for (channel, colour) in pixel.0.iter_mut().zip(colour) {
+                        let blended = (colour * alpha + f32::from(*channel) * under * (1.0 - alpha)) / out;
+                        *channel = blended.round().clamp(0.0, 255.0) as u8;
                     }
                 }
                 pixel.0[3] = (out * 255.0).round() as u8;
